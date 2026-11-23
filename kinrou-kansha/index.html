@@ -1,0 +1,573 @@
+<!DOCTYPE html>
+<!--
+AI Model: Claude Opus 5.5
+User Prompt: 勤労感謝の日なので、あらゆる勤労に感謝するサイトを作って
+AI Approach: 単一HTMLファイル。職業・家事・見えない仕事・人間以外の働き（心臓や微生物など）まで、
+  カテゴリ別カードで「あらゆる勤労」を並べ、クリックで感謝を送る。Canvasで「ありがとう」が舞い上がる
+  パーティクル演出、時刻に応じて「いま働いている人」を表示するティッカー、自由入力で感謝を追加する機能、
+  感謝数のlocalStorage保存を実装。
+Implementation Intent: 普段意識しない仕事も含め、世の中を回しているあらゆる働きに目を向けて感謝できる体験を作る。
+  最後は「あなた自身の勤労」に感謝して終わる構成。
+-->
+<html lang="ja">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>あらゆる勤労に、ありがとう</title>
+<style>
+  :root {
+    --bg: #fbf6ee;
+    --ink: #3b2f2a;
+    --sub: #8a7468;
+    --accent: #d9603b;
+    --gold: #e7a83e;
+    --card: #ffffff;
+    --line: #eadfd2;
+  }
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  html { scroll-behavior: smooth; }
+  body {
+    background: var(--bg);
+    color: var(--ink);
+    font-family: "Hiragino Mincho ProN", "Yu Mincho", "YuMincho", serif;
+    line-height: 1.8;
+    overflow-x: hidden;
+  }
+  #fx { position: fixed; inset: 0; pointer-events: none; z-index: 50; }
+
+  header {
+    min-height: 92vh;
+    display: flex; flex-direction: column; align-items: center; justify-content: center;
+    text-align: center; padding: 48px 16px;
+    background: radial-gradient(ellipse at 50% 30%, #fff3dc 0%, var(--bg) 70%);
+  }
+  .date { letter-spacing: .4em; color: var(--accent); font-size: 14px; margin-bottom: 18px; }
+  h1 { font-size: clamp(32px, 7vw, 64px); font-weight: 600; line-height: 1.4; }
+  h1 span { color: var(--accent); }
+  .lead { margin-top: 24px; color: var(--sub); font-size: clamp(14px, 2.4vw, 17px); max-width: 640px; }
+  .big-btn {
+    margin-top: 40px; padding: 18px 40px; border-radius: 999px; border: none;
+    background: var(--accent); color: #fff; font-size: 18px; font-family: inherit; cursor: pointer;
+    box-shadow: 0 6px 0 #a8432a; transition: transform .1s, box-shadow .1s;
+  }
+  .big-btn:active { transform: translateY(4px); box-shadow: 0 2px 0 #a8432a; }
+  .counter { margin-top: 22px; font-size: 14px; color: var(--sub); }
+  .counter b { color: var(--accent); font-size: 22px; font-variant-numeric: tabular-nums; }
+
+  .now {
+    background: var(--ink); color: #f6ebdd; padding: 28px 16px; text-align: center;
+  }
+  .now small { display: block; letter-spacing: .3em; color: var(--gold); font-size: 12px; }
+  .now p { font-size: clamp(15px, 2.8vw, 20px); min-height: 2em; transition: opacity .6s; }
+
+  main { max-width: 1100px; margin: 0 auto; padding: 56px 16px; }
+  section.cat { margin-bottom: 64px; }
+  section.cat h2 {
+    font-size: clamp(20px, 3.6vw, 28px); font-weight: 600; margin-bottom: 6px;
+    display: flex; align-items: baseline; gap: 12px; flex-wrap: wrap;
+  }
+  section.cat h2 em { font-style: normal; font-size: 13px; color: var(--sub); font-weight: normal; }
+  .cat-desc { color: var(--sub); font-size: 14px; margin-bottom: 20px; }
+  .grid {
+    display: grid; gap: 14px;
+    grid-template-columns: repeat(auto-fill, minmax(220px, 1fr));
+  }
+  .card {
+    background: var(--card); border: 1px solid var(--line); border-radius: 14px;
+    padding: 16px 16px 14px; cursor: pointer; position: relative; user-select: none;
+    transition: transform .15s, box-shadow .15s, border-color .3s, background .3s;
+    font-family: "Hiragino Sans", "Yu Gothic", "Meiryo", sans-serif;
+  }
+  .card:hover { transform: translateY(-3px); box-shadow: 0 8px 20px rgba(80,50,30,.08); }
+  .card .emoji { font-size: 30px; line-height: 1; }
+  .card .name { font-weight: 700; margin-top: 8px; font-size: 16px; }
+  .card .what { font-size: 13px; color: var(--sub); line-height: 1.6; margin-top: 4px; }
+  .card .cnt {
+    position: absolute; top: 12px; right: 14px; font-size: 12px; color: var(--accent);
+    font-variant-numeric: tabular-nums; opacity: 0; transition: opacity .3s;
+  }
+  .card.thanked { border-color: #f0c49a; background: #fffaf2; }
+  .card.thanked .cnt { opacity: 1; }
+  .card.pop { animation: pop .45s; }
+  @keyframes pop {
+    0% { transform: scale(1); } 40% { transform: scale(1.06); } 100% { transform: scale(1); }
+  }
+
+  .custom {
+    background: #fff; border: 1px dashed #d8c4ae; border-radius: 16px; padding: 28px 20px; text-align: center;
+  }
+  .custom h2 { font-size: clamp(20px, 3.6vw, 26px); font-weight: 600; }
+  .custom p { color: var(--sub); font-size: 14px; }
+  .custom form { margin-top: 18px; display: flex; gap: 8px; justify-content: center; flex-wrap: wrap; }
+  .custom input {
+    flex: 1 1 240px; max-width: 420px; padding: 12px 16px; border-radius: 999px;
+    border: 1px solid var(--line); font-size: 16px; font-family: inherit; background: var(--bg);
+  }
+  .custom button {
+    padding: 12px 24px; border-radius: 999px; border: none; background: var(--ink); color: #fff;
+    font-size: 15px; font-family: inherit; cursor: pointer;
+  }
+  .custom .grid { margin-top: 22px; text-align: left; }
+
+  footer {
+    text-align: center; padding: 96px 16px 120px;
+    background: linear-gradient(var(--bg), #f3e4cf);
+  }
+  footer h2 { font-size: clamp(24px, 5vw, 40px); font-weight: 600; line-height: 1.6; }
+  footer p { margin-top: 18px; color: var(--sub); }
+  footer .you-btn { margin-top: 32px; }
+  footer .rest { margin-top: 28px; font-size: 15px; opacity: 0; transition: opacity 1.2s; }
+  footer .rest.show { opacity: 1; }
+
+  @media (max-width: 480px) {
+    .grid { grid-template-columns: 1fr 1fr; gap: 10px; }
+    .card { padding: 12px; }
+    .card .what { font-size: 12px; }
+  }
+</style>
+</head>
+<body>
+<canvas id="fx"></canvas>
+
+<header>
+  <div class="date">11月23日 ・ 勤労感謝の日</div>
+  <h1>あらゆる勤労に、<br><span>ありがとう。</span></h1>
+  <p class="lead">
+    蛇口をひねれば水が出る。夜道に灯りがついている。朝、パンが焼けている。<br>
+    そのひとつひとつの向こう側に、誰かの（ときには何かの）働きがあります。<br>
+    カードを押して、感謝を届けてください。
+  </p>
+  <button class="big-btn" id="allBtn">ぜんぶに、まとめて感謝する</button>
+  <div class="counter">これまでに届けた「ありがとう」<b id="total">0</b> 回</div>
+</header>
+
+<div class="now">
+  <small id="nowTime">いま、この瞬間も</small>
+  <p id="nowText"></p>
+</div>
+
+<main id="main"></main>
+
+<main style="padding-top:0">
+  <div class="custom">
+    <h2>ここにない勤労にも</h2>
+    <p>あなたが思い浮かべた「あの人の仕事」を書いて、感謝を送ってください。</p>
+    <form id="customForm">
+      <input id="customInput" maxlength="40" placeholder="例：近所のパン屋さん、毎朝の通学路の見守りの方" autocomplete="off">
+      <button type="submit">ありがとうを送る</button>
+    </form>
+    <div class="grid" id="customGrid"></div>
+  </div>
+</main>
+
+<footer>
+  <h2>そして最後に、<br>あなたの勤労にも。</h2>
+  <p>仕事も、家事も、勉強も、誰かを支えることも、今日を生き延びたことも。</p>
+  <button class="big-btn you-btn" id="youBtn">自分に、ありがとう</button>
+  <p class="rest" id="rest">いつも、おつかれさまです。今日はどうか、ゆっくり休んでください。</p>
+</footer>
+
+<script>
+const CATEGORIES = [
+  {
+    title: "くらしの土台", sub: "インフラ", desc: "当たり前すぎて、止まったときにしか気づかない仕事。",
+    items: [
+      ["💧", "水道局の人", "蛇口から安全な水が出るのは、毎日の水質検査のおかげ。"],
+      ["⚡", "電力会社の人", "嵐の夜も、電線の上で復旧作業をしてくれる。"],
+      ["🔥", "ガス会社の人", "お風呂が温かいのは、この人たちのおかげ。"],
+      ["🚽", "下水処理場の人", "流したあとの世界を、ずっと引き受けてくれている。"],
+      ["🗑️", "ごみ収集の人", "朝、出したごみが消えている奇跡。"],
+      ["🛣️", "道路工事の人", "夜中に道路を直して、朝には何もなかったように。"],
+      ["📡", "通信設備の人", "このページが表示されているのも、この人たちのおかげ。"],
+      ["🌉", "橋やトンネルの点検員", "ハンマーで叩いて、見えないひびを探している。"],
+    ]
+  },
+  {
+    title: "いのちを守る", sub: "医療・福祉・安全", desc: "誰かの一番つらい日に、そばにいてくれる仕事。",
+    items: [
+      ["🩺", "お医者さん", "何十年も学び続けて、目の前の一人を診ている。"],
+      ["💉", "看護師さん", "夜勤明けでも、患者さんには笑顔で。"],
+      ["🚑", "救急隊員", "119番から数分で、全力で駆けつける。"],
+      ["🚒", "消防士", "みんなが逃げる方向と、逆に向かっていく。"],
+      ["👮", "警察官", "夜の交番に、ずっと灯りがついている。"],
+      ["🧓", "介護士さん", "誰かの人生の最終章を、丁寧に支えている。"],
+      ["💊", "薬剤師さん", "飲み合わせまで確認して、薬を手渡してくれる。"],
+      ["🦷", "歯科衛生士さん", "怖い歯医者を、少しだけ怖くなくしてくれる。"],
+      ["🌊", "海上保安官", "荒れた海の上で、命を探している。"],
+      ["📞", "相談窓口の人", "眠れない夜の電話に、耳を傾けてくれる。"],
+    ]
+  },
+  {
+    title: "食卓に届くまで", sub: "食", desc: "「いただきます」の向こう側にいる人たち。",
+    items: [
+      ["🌾", "お米農家さん", "八十八の手間をかけて、一粒のお米をつくる。"],
+      ["🥬", "野菜農家さん", "天気とにらめっこしながら、毎日畑へ。"],
+      ["🐟", "漁師さん", "夜明け前の海に、船を出している。"],
+      ["🐄", "酪農家さん", "牛は休まないので、365日搾乳している。"],
+      ["🚚", "トラックドライバー", "日本中のスーパーの棚を、夜通し満たしている。"],
+      ["🏪", "コンビニ店員さん", "24時間、いつ行っても開いている安心。"],
+      ["🍳", "料理人さん", "仕込みは、お客さんが来るずっと前から。"],
+      ["🍞", "パン屋さん", "まだ暗いうちから、生地をこねている。"],
+      ["🍱", "給食調理員さん", "何百人分を、時間ぴったりに。"],
+      ["🧑‍🔬", "食品検査員", "「安全」を、数字で確かめてくれている。"],
+    ]
+  },
+  {
+    title: "移動と物流", sub: "運ぶ", desc: "人もモノも、誰かが運んでくれている。",
+    items: [
+      ["🚃", "電車の運転士・車掌", "秒単位で、何百万人を運んでいる。"],
+      ["🚌", "バスの運転手さん", "「発車します、ご注意ください」の優しさ。"],
+      ["✈️", "パイロット・CA", "空の上でも、安全と快適を守っている。"],
+      ["🛫", "空港の整備士", "飛行機が飛ぶ前に、何百項目を点検している。"],
+      ["📦", "宅配ドライバー", "再配達にも、嫌な顔せず来てくれる。"],
+      ["📮", "郵便配達の人", "雨の日も雪の日も、手紙を届けてくれる。"],
+      ["🏭", "倉庫で働く人", "ポチった荷物を、見つけて箱に詰めてくれた人。"],
+      ["🚦", "交通誘導員さん", "炎天下でも寒空でも、旗を振っている。"],
+      ["❄️", "除雪車の運転手", "雪国の朝、道ができているのはこの人のおかげ。"],
+    ]
+  },
+  {
+    title: "学びと文化", sub: "育てる・伝える", desc: "人の心と未来をつくる仕事。",
+    items: [
+      ["👩‍🏫", "先生", "子どもが帰ったあとも、明日の準備をしている。"],
+      ["🧸", "保育士さん", "小さな命を、何人も同時に見守っている。"],
+      ["📚", "司書さん", "探していた本を、魔法みたいに見つけてくれる。"],
+      ["🔬", "研究者", "答えが出るかわからない問いに、何年も向き合う。"],
+      ["🎨", "アーティスト", "見たことのない景色を、世界に足してくれる。"],
+      ["🎵", "音楽家", "あの日のあの曲に、救われた。"],
+      ["✍️", "作家・漫画家", "締め切りと戦いながら、物語を生んでいる。"],
+      ["📰", "記者", "知らないままだったことを、教えてくれる。"],
+      ["🎭", "裏方スタッフ", "舞台の上の輝きは、袖の暗がりから生まれる。"],
+    ]
+  },
+  {
+    title: "見えにくい仕事", sub: "でも、ないと困る", desc: "あまり名前を呼ばれないけれど、確かにある仕事。",
+    items: [
+      ["🧹", "清掃スタッフさん", "駅のトイレがきれいなのは、当たり前じゃない。"],
+      ["🏢", "ビルの管理人さん", "エレベーターも空調も、黙って見守っている。"],
+      ["🛡️", "警備員さん", "何も起きない夜こそ、最高の仕事。"],
+      ["💻", "システムエンジニア", "障害を、あなたが気づく前に直している。"],
+      ["📋", "事務・経理の人", "会社の血液みたいな仕事。止まると全部止まる。"],
+      ["☎️", "コールセンターの人", "怒っている人にも、丁寧に応えている。"],
+      ["🔧", "修理屋さん", "壊れたものに、もう一度命を吹き込む。"],
+      ["🧺", "クリーニング屋さん", "シミと、思い出を両方あずかってくれる。"],
+      ["⚰️", "葬儀の仕事の人", "最後のお別れを、静かに整えてくれる。"],
+      ["🌐", "翻訳者・通訳者", "言葉の壁の向こうと、こちらをつないでいる。"],
+    ]
+  },
+  {
+    title: "お給料の出ない勤労", sub: "家とまち", desc: "対価はなくても、まぎれもない勤労。",
+    items: [
+      ["🍙", "毎日ごはんを作る人", "献立を考えるところから、すでに仕事。"],
+      ["👶", "子育てしている人", "24時間、休みのない現場。"],
+      ["🫂", "家族を介護している人", "誰にも見えないところで、支え続けている。"],
+      ["🧦", "洗濯物をたたむ人", "引き出しに服があるのは、自然発生じゃない。"],
+      ["🧾", "名もなき家事をする人", "トイレットペーパーの補充、ありがとう。"],
+      ["🏘️", "町内会・PTAの人", "誰かがやらないと、まちは回らない。"],
+      ["🙋", "ボランティアの人", "困っている誰かのために、自分の時間を使う。"],
+      ["👀", "見守りをしている人", "通学路の角に立つ、あのおじいさん。"],
+    ]
+  },
+  {
+    title: "人間以外の働き者", sub: "ついでに", desc: "せっかくなので、こちらにも。",
+    items: [
+      ["❤️", "あなたの心臓", "生まれてから一度も休まず、今も動いている。"],
+      ["🫁", "あなたの肺", "寝ている間も、ちゃんと息をしてくれている。"],
+      ["🦠", "腸内細菌", "数十兆個で、あなたのお腹を守っている。"],
+      ["🐝", "ミツバチ", "世界の食べ物の多くは、この子たちの受粉のおかげ。"],
+      ["🪱", "ミミズ", "黙々と、土を豊かにしている。"],
+      ["🍶", "麹菌・酵母", "味噌も醤油もお酒もパンも、この子たちの作品。"],
+      ["🌳", "森の木々", "酸素をつくり、水をたくわえ、山を支えている。"],
+      ["🐕", "盲導犬・介助犬", "誰かの目や手となって、毎日働いている。"],
+      ["🤖", "AI", "このサイトを作ったのも、実は。どういたしまして。"],
+    ]
+  },
+];
+
+// 時間帯ごとに「いま働いている人」を表示
+const NOW_LINES = {
+  night: [
+    "夜勤の看護師さんが、病室をひとつずつ見回っています。",
+    "長距離トラックが、明日の朝の食卓に向けて走っています。",
+    "コンビニの灯りの中で、店員さんが品出しをしています。",
+    "線路の上で、保線作業員が明日の始発のために点検しています。",
+    "警備員さんが、誰もいないビルを巡回しています。",
+  ],
+  dawn: [
+    "パン屋さんが、まだ暗いうちから生地をこねています。",
+    "漁師さんが、港から船を出しています。",
+    "新聞配達の人が、バイクで街を走っています。",
+    "酪農家さんが、朝の搾乳をしています。",
+    "市場で、セリの声が響きはじめています。",
+  ],
+  morning: [
+    "運転士さんが、満員電車を秒単位で走らせています。",
+    "先生が、教室で子どもたちを迎えています。",
+    "保育士さんが、泣いている子をあやしています。",
+    "交通誘導員さんが、工事現場の前で旗を振っています。",
+    "ごみ収集車が、あなたの出したごみを運んでいます。",
+  ],
+  day: [
+    "給食調理員さんが、何百人分の昼ごはんを仕上げています。",
+    "宅配ドライバーさんが、次の配達先に急いでいます。",
+    "コールセンターで、誰かが困りごとに耳を傾けています。",
+    "研究室で、誰かが答えの出ない実験を繰り返しています。",
+    "家で、誰かが洗濯物を取り込んでいます。",
+  ],
+  evening: [
+    "台所で、誰かが今日の晩ごはんを作っています。",
+    "学童の先生が、子どもたちのお迎えを待っています。",
+    "料理人さんが、ディナーの仕込みを終えようとしています。",
+    "駅員さんが、帰宅ラッシュのホームを見守っています。",
+    "電力会社で、夕方の電力需要の山を見張っています。",
+  ],
+};
+function nowBucket(h) {
+  if (h < 4) return "night";
+  if (h < 7) return "dawn";
+  if (h < 11) return "morning";
+  if (h < 17) return "day";
+  if (h < 21) return "evening";
+  return "night";
+}
+
+// ---------- 保存 ----------
+const STORE_KEY = "kinrou-kansha-v1";
+let state = { total: 0, counts: {}, custom: [] };
+try {
+  const saved = JSON.parse(localStorage.getItem(STORE_KEY));
+  if (saved) state = Object.assign(state, saved);
+} catch (e) {}
+function save() {
+  try { localStorage.setItem(STORE_KEY, JSON.stringify(state)); } catch (e) {}
+}
+
+const totalEl = document.getElementById("total");
+function renderTotal() { totalEl.textContent = state.total.toLocaleString(); }
+
+// ---------- カード描画 ----------
+const mainEl = document.getElementById("main");
+const allCards = [];
+
+function makeCard([emoji, name, what], key) {
+  const card = document.createElement("div");
+  card.className = "card";
+  card.innerHTML = `<div class="cnt"></div><div class="emoji"></div><div class="name"></div><div class="what"></div>`;
+  card.querySelector(".emoji").textContent = emoji;
+  card.querySelector(".name").textContent = name;
+  card.querySelector(".what").textContent = what;
+  const cntEl = card.querySelector(".cnt");
+  const refresh = () => {
+    const c = state.counts[key] || 0;
+    cntEl.textContent = c ? `ありがとう ×${c}` : "";
+    card.classList.toggle("thanked", c > 0);
+  };
+  refresh();
+  card.addEventListener("click", (e) => {
+    thank(key, card, e.clientX, e.clientY);
+    refresh();
+  });
+  allCards.push({ card, key, refresh });
+  return card;
+}
+
+CATEGORIES.forEach((cat, ci) => {
+  const sec = document.createElement("section");
+  sec.className = "cat";
+  const h2 = document.createElement("h2");
+  h2.textContent = cat.title;
+  const em = document.createElement("em");
+  em.textContent = cat.sub;
+  h2.appendChild(em);
+  const p = document.createElement("p");
+  p.className = "cat-desc";
+  p.textContent = cat.desc;
+  const grid = document.createElement("div");
+  grid.className = "grid";
+  cat.items.forEach((item, ii) => grid.appendChild(makeCard(item, `${ci}-${ii}`)));
+  sec.append(h2, p, grid);
+  mainEl.appendChild(sec);
+});
+
+// 自由入力の感謝
+const customGrid = document.getElementById("customGrid");
+function addCustomCard(text) {
+  customGrid.prepend(makeCard(["🙏", text, "あなたが思い浮かべた、大切な勤労。"], "c:" + text));
+}
+state.custom.forEach(addCustomCard);
+document.getElementById("customForm").addEventListener("submit", (e) => {
+  e.preventDefault();
+  const input = document.getElementById("customInput");
+  const text = input.value.trim();
+  if (!text) return;
+  if (!state.custom.includes(text)) {
+    state.custom.push(text);
+    addCustomCard(text);
+  }
+  const entry = allCards.find(c => c.key === "c:" + text);
+  const r = entry.card.getBoundingClientRect();
+  thank(entry.key, entry.card, r.left + r.width / 2, r.top + r.height / 2);
+  entry.refresh();
+  input.value = "";
+});
+
+// ---------- 感謝する ----------
+const WORDS = ["ありがとう", "おつかれさま", "感謝", "ありがとう", "助かってます", "いつもありがとう"];
+function thank(key, card, x, y, quiet) {
+  state.counts[key] = (state.counts[key] || 0) + 1;
+  state.total++;
+  renderTotal();
+  save();
+  if (card) {
+    card.classList.remove("pop");
+    void card.offsetWidth;
+    card.classList.add("pop");
+  }
+  burst(x, y, quiet ? 4 : 14);
+  if (!quiet) floatWord(x, y);
+}
+
+document.getElementById("allBtn").addEventListener("click", () => {
+  document.getElementById("main").scrollIntoView();
+  allCards.forEach((entry, i) => {
+    setTimeout(() => {
+      const r = entry.card.getBoundingClientRect();
+      thank(entry.key, entry.card, r.left + r.width / 2, r.top + r.height / 2, true);
+      entry.refresh();
+    }, i * 35);
+  });
+});
+
+document.getElementById("youBtn").addEventListener("click", (e) => {
+  thank("you", null, e.clientX, e.clientY);
+  for (let i = 0; i < 6; i++) {
+    setTimeout(() => burst(Math.random() * innerWidth, innerHeight * (0.3 + Math.random() * 0.4), 24), i * 180);
+  }
+  document.getElementById("rest").classList.add("show");
+});
+
+// ---------- いま働いている人 ----------
+const nowText = document.getElementById("nowText");
+const nowTime = document.getElementById("nowTime");
+let nowIdx = Math.floor(Math.random() * 5);
+function updateNow() {
+  const d = new Date();
+  const lines = NOW_LINES[nowBucket(d.getHours())];
+  nowTime.textContent = `いま、${d.getHours()}時${String(d.getMinutes()).padStart(2, "0")}分。この瞬間も`;
+  nowText.style.opacity = 0;
+  setTimeout(() => {
+    nowText.textContent = lines[nowIdx++ % lines.length];
+    nowText.style.opacity = 1;
+  }, 600);
+}
+updateNow();
+setInterval(updateNow, 5000);
+
+// ---------- Canvas エフェクト ----------
+const canvas = document.getElementById("fx");
+const ctx = canvas.getContext("2d");
+let dpr = 1;
+function resize() {
+  dpr = window.devicePixelRatio || 1;
+  canvas.width = innerWidth * dpr;
+  canvas.height = innerHeight * dpr;
+  canvas.style.width = innerWidth + "px";
+  canvas.style.height = innerHeight + "px";
+  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+}
+addEventListener("resize", resize);
+resize();
+
+const particles = [];
+const COLORS = ["#d9603b", "#e7a83e", "#f2c76e", "#e98b6d", "#c9a27a"];
+
+function burst(x, y, n) {
+  for (let i = 0; i < n; i++) {
+    const a = Math.random() * Math.PI * 2;
+    const s = 2 + Math.random() * 4;
+    particles.push({
+      type: Math.random() < 0.5 ? "heart" : "dot",
+      x, y, vx: Math.cos(a) * s, vy: Math.sin(a) * s - 2,
+      life: 1, decay: 0.012 + Math.random() * 0.015,
+      size: 4 + Math.random() * 6,
+      color: COLORS[(Math.random() * COLORS.length) | 0],
+      rot: Math.random() * Math.PI,
+    });
+  }
+}
+function floatWord(x, y) {
+  particles.push({
+    type: "word", text: WORDS[(Math.random() * WORDS.length) | 0],
+    x, y, vx: (Math.random() - 0.5) * 0.6, vy: -1.4,
+    life: 1, decay: 0.008, size: 20, color: "#d9603b", rot: 0,
+  });
+}
+
+function drawHeart(s) {
+  ctx.beginPath();
+  ctx.moveTo(0, s * 0.3);
+  ctx.bezierCurveTo(-s, -s * 0.4, -s * 0.4, -s * 1.1, 0, -s * 0.45);
+  ctx.bezierCurveTo(s * 0.4, -s * 1.1, s, -s * 0.4, 0, s * 0.3);
+  ctx.fill();
+}
+
+// 背景にゆっくり舞う感謝の言葉
+const ambient = [];
+function spawnAmbient() {
+  ambient.push({
+    text: WORDS[(Math.random() * WORDS.length) | 0],
+    x: Math.random() * innerWidth, y: innerHeight + 20,
+    vy: -(0.25 + Math.random() * 0.35), sway: Math.random() * Math.PI * 2,
+    size: 12 + Math.random() * 10, alpha: 0.06 + Math.random() * 0.08,
+  });
+}
+setInterval(() => { if (ambient.length < 18) spawnAmbient(); }, 900);
+
+function loop() {
+  ctx.clearRect(0, 0, innerWidth, innerHeight);
+  ctx.textAlign = "center";
+  ctx.textBaseline = "middle";
+
+  for (let i = ambient.length - 1; i >= 0; i--) {
+    const a = ambient[i];
+    a.y += a.vy;
+    a.sway += 0.01;
+    ctx.globalAlpha = a.alpha;
+    ctx.fillStyle = "#b5703f";
+    ctx.font = `${a.size}px "Hiragino Mincho ProN","Yu Mincho",serif`;
+    ctx.fillText(a.text, a.x + Math.sin(a.sway) * 20, a.y);
+    if (a.y < -30) ambient.splice(i, 1);
+  }
+
+  for (let i = particles.length - 1; i >= 0; i--) {
+    const p = particles[i];
+    p.x += p.vx; p.y += p.vy;
+    if (p.type !== "word") { p.vy += 0.08; p.vx *= 0.98; p.rot += 0.05; }
+    p.life -= p.decay;
+    if (p.life <= 0) { particles.splice(i, 1); continue; }
+    ctx.globalAlpha = Math.max(0, p.life);
+    ctx.fillStyle = p.color;
+    ctx.save();
+    ctx.translate(p.x, p.y);
+    if (p.type === "word") {
+      ctx.font = `bold ${p.size}px "Hiragino Mincho ProN","Yu Mincho",serif`;
+      ctx.fillText(p.text, 0, 0);
+    } else if (p.type === "heart") {
+      ctx.rotate(Math.sin(p.rot) * 0.4);
+      drawHeart(p.size);
+    } else {
+      ctx.beginPath();
+      ctx.arc(0, 0, p.size * 0.4, 0, Math.PI * 2);
+      ctx.fill();
+    }
+    ctx.restore();
+  }
+  ctx.globalAlpha = 1;
+  requestAnimationFrame(loop);
+}
+
+renderTotal();
+loop();
+</script>
+</body>
+</html>
