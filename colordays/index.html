@@ -1,0 +1,631 @@
+<!doctype html>
+<!--
+AI Model: Claude (claude.ai Artifact)
+User Prompt: 色×曜日の組み合わせを楽しむアプリ（ブラックフライデーのような「色＋曜日」の見本帳）
+AI Approach: 単一HTMLファイル。22色×7曜日＝154通りを塗料見本（スウォッチ）風カードで一覧表示し、実在する色曜日と架空の色曜日をスタンプで区別。実在か架空かを当てるクイズ機能付き。CSS変数によるライト/ダークテーマ対応。
+Implementation Intent: 「ブラックフライデー」等の実在の色曜日と架空の色曜日を並べて楽しむパロディ図鑑。見分けクイズで遊べるエンタメアプリ。
+-->
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="description" content="ブラックフライデーなど実在する「色＋曜日」と、勝手に作った架空の色曜日。22色×7曜日の全154通りを収めたパロディ見本帳。実在か架空かを当てるクイズ付き。">
+<meta property="og:title" content="色曜日図鑑">
+<meta property="og:description" content="22色×7曜日、全154通りの色曜日。実在か架空か、あなたは見分けられる？">
+<meta property="og:type" content="website">
+<meta name="twitter:card" content="summary">
+<style>
+:root{color-scheme:light;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}
+body{margin:0}
+img{max-width:100%}
+[hidden]{display:none!important}
+</style>
+<title>色曜日図鑑</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Dela+Gothic+One&family=Zen+Kaku+Gothic+New:wght@400;500;700&family=DM+Mono:wght@400;500&display=swap">
+<style>
+/* Layout: paint-swatch catalogue. A week strip overview, then one chip per "color + weekday", real ones stamped in ink, fake ones stamped in red. */
+:root{
+  --bg:#eef0f3;
+  --card:#ffffff;
+  --ink:#1b1e26;
+  --muted:#5e6472;
+  --line:#d5d9e0;
+  --real:#1f3f8f;
+  --fake:#d23a2a;
+  --check-a:#ffffff;
+  --check-b:#dfe3ea;
+  --f-display:"Dela Gothic One","Hiragino Kaku Gothic StdN","Yu Gothic",sans-serif;
+  --f-body:"Zen Kaku Gothic New","Hiragino Sans","Yu Gothic",system-ui,sans-serif;
+  --f-mono:"DM Mono",ui-monospace,"SFMono-Regular",Menlo,monospace;
+}
+@media (prefers-color-scheme: dark){
+  :root:not([data-theme="light"]){
+    --bg:#14161b;--card:#1e2128;--ink:#eceef3;--muted:#a1a7b4;--line:#323743;
+    --real:#8fb0ff;--fake:#ff7b6b;--check-a:#2a2e37;--check-b:#1e2128;color-scheme:dark;
+  }
+}
+:root[data-theme="dark"]{
+  --bg:#14161b;--card:#1e2128;--ink:#eceef3;--muted:#a1a7b4;--line:#323743;
+  --real:#8fb0ff;--fake:#ff7b6b;--check-a:#2a2e37;--check-b:#1e2128;color-scheme:dark;
+}
+*{box-sizing:border-box}
+body{
+  background:var(--bg);color:var(--ink);font-family:var(--f-body);font-size:15px;line-height:1.75;
+  padding-left:max(16px,env(safe-area-inset-left,0px));
+  padding-right:max(16px,env(safe-area-inset-right,0px));
+  padding-block:40px 64px;
+}
+.wrap{max-width:1120px;margin:0 auto;display:flex;flex-direction:column;gap:44px}
+
+/* hero */
+header{display:grid;gap:18px}
+.eyebrow{font-family:var(--f-mono);font-size:12px;letter-spacing:.14em;color:var(--muted);text-transform:uppercase}
+h1{font-family:var(--f-display);font-weight:400;font-size:clamp(40px,9vw,84px);line-height:1.05;margin:0;letter-spacing:.02em;text-wrap:balance}
+h1 .stripe{display:inline-flex;gap:4px;vertical-align:middle;margin-left:.15em}
+h1 .stripe i{display:block;width:.16em;height:.8em;border-radius:2px}
+.lead{max-width:40em;margin:0;color:var(--muted)}
+.legend{display:flex;flex-wrap:wrap;gap:12px 24px;align-items:center;font-size:14px}
+.legend span{display:inline-flex;align-items:center;gap:8px}
+
+/* stamps */
+.stamp{font-family:var(--f-display);font-size:13px;line-height:1;padding:6px 8px 5px;border-radius:4px;letter-spacing:.08em;white-space:nowrap}
+.stamp.real{color:var(--real);border:2px solid var(--real)}
+.stamp.fake{color:var(--fake);border:2px dashed var(--fake);transform:rotate(-6deg);display:inline-block}
+
+/* filters */
+.filters{display:flex;gap:8px;flex-wrap:wrap}
+.filters button{
+  font:500 14px var(--f-body);color:var(--ink);background:var(--card);border:1px solid var(--line);
+  border-radius:999px;padding:7px 16px;cursor:pointer;
+}
+.filters button[aria-pressed="true"]{background:var(--ink);color:var(--bg);border-color:var(--ink)}
+.filters button:focus-visible{outline:2px solid var(--real);outline-offset:2px}
+
+/* week strip */
+h2{font-family:var(--f-display);font-weight:400;font-size:22px;margin:0 0 14px;letter-spacing:.03em}
+.sec-lead{margin:-6px 0 14px;color:var(--muted);font-size:14px}
+.matrix-scroll{overflow-x:auto;border:1px solid var(--line);border-radius:10px;background:var(--card)}
+.matrix{border-collapse:collapse;width:100%;min-width:640px;font-size:13px}
+.matrix th,.matrix td{border-bottom:1px solid var(--line);padding:0}
+.matrix tr:last-child th,.matrix tr:last-child td{border-bottom:0}
+.matrix thead th{font-family:var(--f-display);font-weight:400;font-size:17px;padding:10px 4px 8px;text-align:center;position:sticky;top:0;background:var(--card)}
+.matrix thead th small{display:block;font-family:var(--f-mono);font-size:10px;color:var(--muted);letter-spacing:.1em}
+.matrix thead th.sat{color:var(--real)} .matrix thead th.sun{color:var(--fake)}
+.matrix tbody th{text-align:left;font-weight:500;padding:6px 12px;white-space:nowrap;width:1%;position:sticky;left:0;background:var(--card);z-index:1}
+.matrix thead th:first-child{position:sticky;left:0;z-index:2}
+.dot.checker{background:repeating-conic-gradient(var(--check-a) 0 25%,var(--check-b) 0 50%) 0 0/7px 7px}
+@media (max-width:640px){.matrix tbody th small{display:none}.matrix tbody th{padding:6px 8px}}
+.matrix tbody th .dot{display:inline-block;vertical-align:-2px;margin-right:8px}
+.matrix tbody th small{color:var(--muted);font-family:var(--f-mono);font-size:10px;margin-left:6px;letter-spacing:.06em}
+.matrix td{text-align:center}
+.cell{display:flex;align-items:center;justify-content:center;height:34px;margin:4px;text-decoration:none;font-family:var(--f-display);font-size:12px;letter-spacing:.06em;border-radius:4px}
+.cell{color:var(--muted);border:1px solid var(--line);transition:background .12s}
+.cell .a{display:none}
+.cell:hover .q,.cell:focus-visible .q{display:none}
+.cell:hover .a,.cell:focus-visible .a{display:inline}
+.cell.r:hover,.cell.r:focus-visible{color:var(--real);border:2px solid var(--real);background:color-mix(in srgb,var(--real) 10%,transparent)}
+.cell.f:hover,.cell.f:focus-visible{color:var(--fake);border:1.5px dashed var(--fake);background:color-mix(in srgb,var(--fake) 10%,transparent)}
+.cell:focus-visible{outline:2px solid var(--real);outline-offset:2px}
+.tally{font-family:var(--f-mono);font-size:12px;color:var(--muted);font-variant-numeric:tabular-nums}
+.filters + .filters{margin-top:-8px}
+.grid-empty{color:var(--muted)}
+.dot{flex:none;width:14px;height:14px;border-radius:50%;box-shadow:inset 0 0 0 1px rgba(127,127,127,.35)}
+
+/* chips */
+.grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(280px,1fr));gap:20px}
+.chip{background:var(--card);border:1px solid var(--line);border-radius:6px;display:flex;flex-direction:column;overflow:hidden;min-width:0;scroll-margin-top:16px}
+.chip.fake{border-style:dashed;border-color:color-mix(in srgb,var(--fake) 45%,var(--line))}
+.chip:target{box-shadow:0 0 0 3px var(--real)}
+.swatch{height:120px;position:relative;border-bottom:1px solid var(--line)}
+.swatch.clear{background:repeating-conic-gradient(var(--check-a) 0 25%,var(--check-b) 0 50%) 0 0/20px 20px}
+.swatch .stamp{position:absolute;right:12px;bottom:12px;background:var(--card)}
+.swatch .hex{position:absolute;left:12px;bottom:12px;font-family:var(--f-mono);font-size:11px;background:var(--card);color:var(--muted);padding:2px 6px;border-radius:3px}
+.body{padding:14px 16px 18px;display:flex;flex-direction:column;gap:10px;flex:1}
+.code{font-family:var(--f-mono);font-size:11px;letter-spacing:.12em;color:var(--muted);text-transform:uppercase}
+.name{font-family:var(--f-display);font-weight:400;font-size:22px;line-height:1.25;margin:0;text-wrap:balance}
+.en{font-family:var(--f-mono);font-size:12px;color:var(--muted);margin-top:-6px}
+dl{margin:0;display:grid;grid-template-columns:auto 1fr;gap:4px 12px;font-size:13px}
+dt{color:var(--muted);white-space:nowrap}
+dd{margin:0;font-variant-numeric:tabular-nums}
+.desc{margin:0;font-size:14.5px}
+.note{margin:auto 0 0;font-size:13px;color:var(--muted);border-top:1px solid var(--line);padding-top:10px}
+.note b{color:var(--ink);font-weight:700;margin-right:6px}
+.chip.fake .note b{color:var(--fake)}
+.chip.real .note b{color:var(--real)}
+
+/* quiz */
+.quiz{background:var(--card);border:1px solid var(--line);border-radius:10px;overflow:hidden;display:grid;grid-template-columns:minmax(0,220px) minmax(0,1fr)}
+@media (max-width:640px){.quiz{grid-template-columns:1fr}.quiz .swatch{height:110px}}
+.quiz .swatch{height:auto;min-height:150px;border-bottom:0;border-right:1px solid var(--line)}
+@media (max-width:640px){.quiz .swatch{border-right:0;border-bottom:1px solid var(--line)}}
+.q-main{padding:18px 20px 20px;display:flex;flex-direction:column;gap:12px;min-width:0}
+.q-top{display:flex;justify-content:space-between;align-items:center;gap:12px;font-family:var(--f-mono);font-size:12px;color:var(--muted);letter-spacing:.08em}
+.q-progress{display:flex;gap:4px}
+.q-progress i{width:14px;height:6px;border-radius:2px;background:var(--line)}
+.q-progress i.ok{background:var(--real)} .q-progress i.ng{background:var(--fake)}
+.q-name{font-family:var(--f-display);font-weight:400;font-size:clamp(22px,4.5vw,30px);line-height:1.25;margin:0;text-wrap:balance}
+.q-q{margin:0;font-weight:700}
+.q-btns{display:flex;gap:10px;flex-wrap:wrap}
+.q-btns button,.q-sub button{font:700 16px var(--f-body);padding:10px 22px;border-radius:8px;cursor:pointer;background:var(--card);min-width:120px}
+.q-btns .a-real{color:var(--real);border:2px solid var(--real)}
+.q-btns .a-fake{color:var(--fake);border:2px dashed var(--fake)}
+.q-btns button:disabled{opacity:.35;cursor:default}
+.q-btns button.picked{opacity:1;box-shadow:0 0 0 3px color-mix(in srgb,currentColor 25%,transparent)}
+.q-sub{display:flex;gap:10px;flex-wrap:wrap;align-items:center}
+.q-sub button{font-size:14px;font-weight:500;padding:7px 14px;min-width:0;border:1px solid var(--line);color:var(--ink)}
+.q-sub button.primary{background:var(--ink);color:var(--bg);border-color:var(--ink)}
+.q-hint{margin:0;font-size:14px;color:var(--muted)}
+.q-result{display:flex;flex-direction:column;gap:8px;border-top:1px solid var(--line);padding-top:12px}
+.q-verdict{display:flex;align-items:center;gap:12px;font-family:var(--f-display);font-size:20px}
+.q-verdict.ok{color:var(--real)} .q-verdict.ng{color:var(--fake)}
+.q-result p{margin:0;font-size:14.5px}
+.q-result a{color:var(--real);font-size:13px}
+.q-final{font-family:var(--f-display);font-size:clamp(40px,8vw,64px);line-height:1;margin:0}
+.q-btns button:focus-visible,.q-sub button:focus-visible{outline:2px solid var(--real);outline-offset:2px}
+
+/* share */
+.code-row{display:flex;justify-content:space-between;align-items:center;gap:8px}
+.share{font:500 12px var(--f-body);color:var(--real);background:transparent;border:1px solid var(--line);border-radius:999px;padding:3px 10px;cursor:pointer;white-space:nowrap}
+.share:hover{border-color:var(--real)}
+.share:focus-visible{outline:2px solid var(--real);outline-offset:2px}
+.toast{position:fixed;left:50%;transform:translateX(-50%);bottom:calc(20px + env(safe-area-inset-bottom,0px));background:var(--ink);color:var(--bg);font-size:14px;padding:10px 16px;border-radius:8px;max-width:calc(100% - 32px);text-align:center;z-index:20;box-shadow:0 6px 24px rgba(0,0,0,.2)}
+
+footer{font-size:13px;color:var(--muted);border-top:1px solid var(--line);padding-top:18px;max-width:46em}
+@media (prefers-reduced-motion:no-preference){.chip{transition:transform .15s}.chip:hover{transform:translateY(-2px)}}
+</style>
+</head>
+<body>
+
+
+<div class="wrap">
+  <header>
+    <div class="eyebrow">Color × Weekday Swatch Book — 2026 Edition</div>
+    <h1>色曜日図鑑<span class="stripe" aria-hidden="true"><i style="background:#111"></i><i style="background:#2a4f9a"></i><i style="background:#2e8b57"></i><i style="background:#e98aa6"></i><i style="background:#d4a72c"></i></span></h1>
+    <p class="lead">ブラックフライデー、ブラックマンデー、ブルーマンデー。世の中には「色＋曜日」の組み合わせがたくさんあります。本書は実在するものを正しく紹介しつつ、まだ誰も名付けていない色曜日を勝手に登録した、非公式の見本帳です。</p>
+    <div class="legend">
+      <span><span class="stamp real">実在</span>歴史や暦に実際にある呼び名</span>
+      <span><span class="stamp fake">架空</span>本書が勝手に作った呼び名</span>
+      <span class="tally" id="tally"></span>
+    </div>
+  </header>
+
+  <section>
+    <h2>実在？ 架空？ クイズ</h2>
+    <div class="quiz" id="quiz" aria-live="polite"></div>
+  </section>
+
+  <section>
+    <h2>全組み合わせ表</h2>
+    <p class="sec-lead" id="matrix-lead"></p>
+    <div class="matrix-scroll"><table class="matrix" id="matrix"></table></div>
+  </section>
+
+  <section>
+    <h2>見本帳</h2>
+    <div class="filters" role="group" aria-label="実在・架空で絞り込む" style="margin-bottom:10px">
+      <button type="button" id="f-all" data-f="all" aria-pressed="true">すべて</button>
+      <button type="button" id="f-real" data-f="real" aria-pressed="false">実在だけ</button>
+      <button type="button" id="f-fake" data-f="fake" aria-pressed="false">架空だけ</button>
+    </div>
+    <div class="filters" role="group" aria-label="曜日で絞り込む" id="dayfilters" style="margin:0 0 18px"></div>
+    <div class="grid" id="grid"></div>
+  </section>
+
+  <div class="toast" id="toast" role="status" hidden></div>
+  <footer>「架空」の項目はすべてジョークで、効能・統計・調査結果も含めて実在しません。同じ名前の商品やイベントが世界のどこかにあったとしても、本書の説明とは関係ありません。「実在」の項目は一般的な説明をまとめたもので、由来には諸説あるものもあります。次回の日付は2026年11月時点の暦から計算しています。</footer>
+</div>
+
+<script>
+const DAYS=[["mon","月","MON"],["tue","火","TUE"],["wed","水","WED"],["thu","木","THU"],["fri","金","FRI"],["sat","土","SAT"],["sun","日","SUN"]];
+const E=[
+ // ---- 実在 ----
+ {id:"black-monday",real:1,day:"mon",color:"#111111",name:"ブラックマンデー",en:"Black Monday",code:"1987.10.19",
+  when:"1987年10月19日",next:"なし（歴史上の日）",
+  desc:"ニューヨーク株式市場でダウ平均が1日で約22.6%下落した、世界的な株価暴落の日。1929年10月28日の暴落を指すこともあります。",
+  note:"翌日の東京市場でも日経平均が過去最大級の下げ幅を記録しました。"},
+ {id:"blue-monday",real:1,day:"mon",color:"#2a4f9a",name:"ブルーマンデー",en:"Blue Monday",code:"JAN · 3rd MON",
+  when:"1月の第3月曜日",next:"2027年1月18日",
+  desc:"「一年で最も憂うつな日」とされる日。2005年に英国の旅行会社のPRで発表された“計算式”が起源で、科学的な根拠はないとされています。",
+  note:"「月曜日の憂うつ」を表す英語表現 blue Monday 自体は、それよりずっと古くからあります。"},
+ {id:"green-monday",real:1,day:"mon",color:"#2e8b57",name:"グリーンマンデー",en:"Green Monday",code:"DEC · 2nd MON",
+  when:"12月の第2月曜日ごろ",next:"2026年12月14日",
+  desc:"米eBayが2007年に名付けた、クリスマス前のオンライン商戦の山場。駆け込みで贈り物を注文する人が増える日です。",
+  note:"香港では同じ名前で「月曜は肉を控えよう」という菜食推進の運動もあります。"},
+ {id:"black-tuesday",real:1,day:"tue",color:"#1a1a1a",name:"ブラックチューズデー",en:"Black Tuesday",code:"1929.10.29",
+  when:"1929年10月29日",next:"なし（歴史上の日）",
+  desc:"ウォール街大暴落のなかで最も大量の売りが出た日。世界恐慌の始まりを象徴する日として知られています。",
+  note:"5日前の「ブラックサーズデー」から続く一連の暴落の、いちばん底にあたります。"},
+ {id:"black-wednesday",real:1,day:"wed",color:"#161616",name:"ブラックウェンズデー",en:"Black Wednesday",code:"1992.09.16",
+  when:"1992年9月16日",next:"なし（歴史上の日）",
+  desc:"英ポンドが投機的な売りを浴び、英国が欧州為替相場メカニズム（ERM）からの離脱に追い込まれた日。",
+  note:"ポンドの空売りを仕掛けたジョージ・ソロスが巨額の利益を得たことで有名です。"},
+ {id:"ash-wednesday",real:1,day:"wed",color:"#8a8580",name:"灰の水曜日",en:"Ash Wednesday",code:"EASTER − 46",
+  when:"復活祭の46日前（毎年変わる）",next:"2027年2月10日",
+  desc:"キリスト教の四旬節が始まる日。教会で額に灰の十字のしるしを受ける習慣があります。",
+  note:"前日は「マルディグラ（太った火曜日）」。お祭り騒ぎの翌日が灰、という落差があります。"},
+ {id:"black-thursday",real:1,day:"thu",color:"#141414",name:"ブラックサーズデー",en:"Black Thursday",code:"1929.10.24",
+  when:"1929年10月24日",next:"なし（歴史上の日）",
+  desc:"ニューヨーク株式市場で大暴落が始まった日。日本では「暗黒の木曜日」とも呼ばれます。",
+  note:"「ブラック◯曜日」の多くは株価暴落の日。市場にとって黒は縁起の悪い色です。"},
+ {id:"green-thursday",real:1,day:"thu",color:"#6b8e23",name:"緑の木曜日",en:"Gründonnerstag",code:"EASTER − 3",
+  when:"復活祭直前の木曜日",next:"2027年3月25日",
+  desc:"ドイツ語圏での聖木曜日（最後の晩餐を記念する日）の呼び名。この日にほうれん草などの緑の野菜を食べる風習があります。",
+  note:"「緑」の由来には諸説あり、色とは関係ない古い言葉から来たという説もあります。"},
+ {id:"black-friday",real:1,day:"fri",color:"#0d0d0d",name:"ブラックフライデー",en:"Black Friday",code:"THANKSGIVING + 1",
+  when:"米国の感謝祭（11月第4木曜）の翌日",next:"2027年11月26日",
+  desc:"年末商戦の幕開けとなる大規模セールの日。日本でも2010年代半ばから広まりました。",
+  note:"1950〜60年代、フィラデルフィア警察が買い物客で大混雑する日をこう呼んだのが始まりとされます。「小売店が黒字になる日」という説明は後付けとも。"},
+ {id:"rose-monday",real:1,day:"mon",color:"#e8577b",name:"ローゼンモンターク（バラの月曜日）",en:"Rosenmontag",code:"EASTER − 48",
+  when:"灰の水曜日の2日前の月曜日",next:"2027年2月8日",
+  desc:"ドイツのカーニバルの最高潮となる月曜日。ケルンやデュッセルドルフなどライン地方で、仮装パレードの山車からお菓子やチューリップが投げられます。",
+  note:"「バラ」と訳されがちですが、名前の由来は「はしゃぐ」を意味する方言の言葉だとされています。"},
+ {id:"orange-wednesday",real:1,day:"wed",color:"#ff7900",name:"オレンジウェンズデー",en:"Orange Wednesdays",code:"2004 – 2015",
+  when:"毎週水曜日（英国、2015年2月で終了）",next:"なし（終了）",
+  desc:"英国の携帯電話会社Orange（のちのEE）が契約者向けに行っていた、水曜日の映画館チケット2枚で1枚分のキャンペーン。約10年続いた水曜の定番でした。",
+  note:"終了が発表されたとき、英国では「国民的な楽しみが消える」と惜しまれました。"},
+ {id:"red-wednesday",real:1,day:"wed",color:"#b3122e",name:"レッドウェンズデー",en:"Red Wednesday",code:"NOV · WED",
+  when:"毎年11月の水曜日（日付は年ごとに決定）",next:"2027年11月（主催団体が発表）",
+  desc:"信仰を理由に迫害を受けるキリスト教徒に連帯を示す日。カトリック系の支援団体の呼びかけで、各地の教会や名所が赤くライトアップされます。",
+  note:"パリのノートルダム大聖堂などの有名な建物も、赤い光に照らされたことがあります。"},
+ {id:"gray-thursday",real:1,day:"thu",color:"#8e939a",name:"グレーサーズデー",en:"Gray Thursday",code:"THANKSGIVING DAY",
+  when:"米国の感謝祭当日（11月第4木曜日）",next:"2027年11月25日",
+  desc:"ブラックフライデーのセールが前倒しになり、本来は家族と過ごす感謝祭の当日から大型店が開くようになったことを指す呼び名。2010年代の米国で広まりました。",
+  note:"祝日なのか買い物の日なのか、どっちつかずの「灰色」の日というわけです。"},
+ {id:"red-friday",real:1,day:"fri",color:"#d4252b",name:"レッドフライデー",en:"Red Friday",code:"EVERY FRI",
+  when:"毎週金曜日（カナダほか）",next:"今週の金曜日",
+  desc:"海外に派遣されている軍の隊員への支援を示すため、金曜日に赤い服を着る運動。カナダでよく知られています。",
+  note:"赤はカナダの公式の色であり、戦没者を悼むポピーの花の色でもあります。"},
+ {id:"black-saturday",real:1,day:"sat",color:"#1c1c1c",name:"ブラックサタデー",en:"Black Saturday",code:"EASTER − 1",
+  when:"復活祭の前日（フィリピン）",next:"2027年3月27日",
+  desc:"フィリピンで聖土曜日を指す呼び名。聖週間の中でも静かな一日で、祈りや休息にあてられ、夜には復活徹夜祭のミサが行われます。祝日にもなっています。",
+  note:"同じ名前でも、国によってまったく別の出来事を指すことがあります。"},
+ {id:"white-sunday",real:1,day:"sun",color:"#fafafa",name:"ホワイトサンデー",en:"White Sunday",code:"OCT · 2nd SUN",
+  when:"10月の第2日曜日（サモアなど）",next:"2027年10月10日",
+  desc:"サモアやトンガなど南太平洋の国々で、子どもたちをたたえる日。教会では子どもが聖書の暗唱や劇、踊りを披露し、家族そろって白い服を着ます。",
+  note:"この日だけは子どもが家族の食事で最初に料理を取り分けてもらえるなど、普段は大人のものとされる特権が与えられます。"},
+ {id:"black-sunday",real:1,day:"sun",color:"#2a241f",name:"ブラックサンデー",en:"Black Sunday",code:"1935.04.14",
+  when:"1935年4月14日",next:"なし（歴史上の日）",
+  desc:"米国中部の大平原を巨大な砂嵐が南下し、昼間なのに空が真っ暗になった日。干ばつと農地の荒廃が重なった「ダストボウル」時代を象徴する出来事です。",
+  note:"砂嵐はネブラスカ州からメキシコ国境付近まで、およそ1,300kmにわたって移動しました。"},
+ // ---- 架空 ----
+ {id:"red-monday",real:0,day:"mon",color:"#c8322a",name:"レッドマンデー",en:"Red Monday",code:"BLACK FRIDAY + 3",
+  when:"ブラックフライデーの3日後",next:"2026年11月30日（たぶん）",
+  desc:"金曜に「安いから」と買ったものの合計金額を、月曜の朝に初めて計算する日。家計簿が真っ赤に染まります。サイバーマンデーと重なるため、傷口が広がりやすいのが特徴です。",
+  note:"届いた段ボールを開ける前に、まず深呼吸。",tip:"対処法"},
+ {id:"yellow-tuesday",real:0,day:"tue",color:"#e8b923",name:"イエローチューズデー",en:"Yellow-card Tuesday",code:"EVERY TUE",
+  when:"毎週火曜日",next:"来週の火曜日",
+  desc:"月曜なら「週の初めだから」と許された寝坊や遅刻に、イエローカードが出される日。火曜は言い訳の在庫が切れる曜日として知られています。",
+  note:"目覚ましを月曜より1個多くセットする。",tip:"対処法"},
+ {id:"white-wednesday",real:0,day:"wed",color:"#f4f4f1",name:"ホワイトウェンズデー",en:"White-out Wednesday",code:"EVERY WED · 15:00",
+  when:"毎週水曜日の午後",next:"今週の水曜日",
+  desc:"週の真ん中、会議中に頭が真っ白になる現象。「で、何の話でしたっけ」の発言率が一週間で最も高いとされます（自社調べ・調査対象1名）。",
+  note:"議事録係に任命されると、症状が一時的に治まります。",tip:"対処法"},
+ {id:"pink-thursday",real:0,day:"thu",color:"#e98aa6",name:"ピンクサーズデー",en:"Pink Thursday",code:"EVERY THU · 19:00",
+  when:"毎週木曜日の夜",next:"今週の木曜日",
+  desc:"「明日はもう金曜だし」と一杯だけのつもりで飲み始め、頬がピンクに染まる夜。翌日の金曜日はたいていグレーになります。",
+  note:"「一杯だけ」と口にした時点で、帰り支度を始める。",tip:"対処法"},
+ {id:"beige-thursday",real:0,day:"thu",color:"#d8c7a8",name:"ベージュサーズデー",en:"Beige Thursday",code:"EVERY THU",
+  when:"特に何もない木曜日",next:"気づいたら過ぎている",
+  desc:"特筆すべきことが何も起きない木曜日。本書に載せるにあたって説明を書こうとしたところ、書くことがなくて30分悩みました。",
+  note:"特になし。",tip:"対処法"},
+ {id:"orange-friday",real:0,day:"fri",color:"#f07f2e",name:"オレンジフライデー",en:"Orange Friday",code:"FRI · 17:30",
+  when:"金曜日の定時直後",next:"定時に帰れた金曜日",
+  desc:"定時で退社できた人だけが見られる、駅前の夕焼けの色。存在は語り継がれていますが、目撃者は多くありません。",
+  note:"水曜から「17時59分にPCを閉じる」練習を始める。",tip:"対処法"},
+ {id:"clear-friday",real:0,day:"fri",color:"clear",name:"クリアフライデー",en:"Clear Friday",code:"PAID LEAVE",
+  when:"有給休暇を取った金曜日",next:"申請が通り次第",
+  desc:"職場から存在が完全に透明になる金曜日。チャットの既読もつかず、3連休という名の別世界へ移動します。",
+  note:"不要。むしろ推奨されています。",tip:"対処法"},
+ {id:"grey-saturday",real:0,day:"sat",color:"#9aa0a6",name:"グレーサタデー",en:"Grey Saturday",code:"SAT · LAUNDRY",
+  when:"洗濯物を干した土曜日",next:"次に洗濯した土曜日",
+  desc:"洗濯物を干した瞬間に空が曇り始める土曜日。平日はずっと晴れていたことが、あとから判明します。",
+  note:"部屋干し用の洗剤を常備する。",tip:"対処法"},
+ {id:"brown-saturday",real:0,day:"sat",color:"#8b5a2b",name:"ブラウンサタデー",en:"Brown Saturday",code:"SAT · LUNCH",
+  when:"土曜日の昼ごはん",next:"今週の土曜日",
+  desc:"お昼がすべて茶色い土曜日。唐揚げ、生姜焼き、コロッケ。栄養バランスは週で最も悪く、満足度は週で最も高い日です。",
+  note:"ミニトマトを1個のせると、罪悪感が少しだけ減ります。",tip:"対処法"},
+ {id:"sepia-monday",real:0,day:"mon",color:"#a47e5b",name:"セピアマンデー",en:"Sepia Monday",code:"MON · 08:12",
+  when:"月曜日の通勤電車",next:"来週の月曜日",
+  desc:"通勤電車で週末の写真を見返すと、たった2日前のことがすべて遠い昔の思い出に見えてくる現象。昨日のバーベキューが、すでに昭和の香りをまとっています。",
+  note:"写真フォルダを開くのは、昼休みまで我慢する。",tip:"対処法"},
+ {id:"silver-tuesday",real:0,day:"tue",color:"#b8bec6",name:"シルバーチューズデー",en:"Silver Tuesday",code:"TUE · CANS & BOTTLES",
+  when:"資源ごみ（缶）の日が火曜の地域",next:"地域のごみ出しカレンダーを参照",
+  desc:"週末に飲んだ缶の量が、ごみ置き場で銀色に輝く日。袋の透け具合によって、ご近所に週末の過ごし方がだいたい知られてしまいます。",
+  note:"袋をもう一枚重ねる。根本的な解決にはなりません。",tip:"対処法"},
+ {id:"marble-wednesday",real:0,day:"wed",color:"linear-gradient(115deg,#7a8fb8 0%,#e7e2d6 35%,#d98a6c 60%,#e7e2d6 80%,#7a8fb8 100%)",name:"マーブルウェンズデー",en:"Marble Wednesday",code:"WED · 50%",
+  when:"毎週水曜日の正午",next:"今週の水曜日",
+  desc:"「もう半分終わった」という喜びと「まだ半分ある」という絶望が、絵の具のように混ざり合う日。昼休みにどちらの気分になるかで午後が決まります。",
+  note:"コップに水を半分入れて眺め、多いと思えたら勝ち。",tip:"対処法"},
+ {id:"mint-wednesday",real:0,day:"wed",color:"#8fd6c3",name:"ミントウェンズデー",en:"Mint Wednesday",code:"WED · 14:00",
+  when:"水曜日の14時ごろ",next:"今週の水曜日",
+  desc:"昼食後の眠気に抗うため、ミントガムを次々と口に入れる時間帯。気づくと机の上に包み紙が7枚並び、口の中が冬になっています。",
+  note:"5分だけ外の空気を吸う。ガムの消費量が半分になります。",tip:"対処法"},
+ {id:"platinum-friday",real:0,day:"fri",color:"#d9d6cf",name:"プラチナフライデー",en:"Platinum Friday",code:"LAST FRI · 15:00",
+  when:"月末の金曜日、15時に本当に帰れた日",next:"未定",
+  desc:"かつて推奨された「月末金曜は早めに帰ろう」を、実際に達成できた金曜日。ゴールドよりも希少で、社内での目撃情報はほぼ伝説扱いです。",
+  note:"月末の締め作業を水曜までに終わらせる。言うのは簡単です。",tip:"対処法"},
+ {id:"green-saturday",real:0,day:"sat",color:"#4f9a5a",name:"グリーンサタデー",en:"Green Saturday",code:"SAT · HOME CENTER",
+  when:"ホームセンターに行った土曜日",next:"次に観葉植物を枯らしたあと",
+  desc:"「今度こそ部屋に緑を」と観葉植物を買って帰る土曜日。その鉢はおよそ1か月後、ブラウンサタデーの仲間入りを果たします。",
+  note:"サボテンから始める。それでも枯れる人はいます。",tip:"対処法"},
+ {id:"lavender-sunday",real:0,day:"sun",color:"#b9a7d6",name:"ラベンダーサンデー",en:"Lavender Sunday",code:"SUN · SHEETS",
+  when:"シーツを洗った日曜日",next:"たぶん3週間後",
+  desc:"シーツを洗い、柔軟剤の香りに包まれる優雅な日曜日。ただし乾くのを待っているうちに夕方になり、その日はほかに何もしていません。",
+  note:"朝のうちに洗濯機を回す。起きられればの話です。",tip:"対処法"},
+ {id:"indigo-sunday",real:0,day:"sun",color:"#2f3a6b",name:"インディゴサンデー",en:"Indigo Sunday",code:"SUN · 22:00",
+  when:"日曜日の夜",next:"今度の日曜日",
+  desc:"明日の準備をしながら、空の色と気分が同時に藍色へ沈んでいく時間帯。カバンに入れたはずの社員証を3回確認します。",
+  note:"月曜に着る服を決めたら、その場で寝る。",tip:"対処法"},
+ {"id": "purple-tuesday", "real": 1, "day": "tue", "color": "#6f4a8e", "name": "パープルチューズデー", "en": "Purple Tuesday", "code": "UK · NOV", "when": "毎年11月の火曜日（英国）", "next": "2027年11月", "desc": "障害のある人にとって買い物をしやすくすることを呼びかける、英国の「アクセシブルな買い物の日」。障害者支援団体のPurpleが2018年に始めました。", "note": "お店やサービスが、段差や表示、接客の工夫などを見直すきっかけの日になっています。"},
+ {"id": "golden-sunday", "real": 1, "day": "sun", "color": "#d4a72c", "name": "ゴールデンサンデー（黄金の日曜日）", "en": "Goldener Sonntag", "code": "CHRISTMAS SHOPPING", "when": "クリスマス前の日曜日（ドイツ語圏、かつての習慣）", "next": "なし（1960年代初めまで）", "desc": "ドイツ語圏で、クリスマス前に店が日曜営業をした買い物の日の呼び名。「銀の日曜日」に続く、クリスマス直前の日曜日を指しました。", "note": "1960年代初めごろまで続き、その後は土曜日の営業時間延長に置き換わりました。"},
+ {"id": "white-friday", "real": 1, "day": "fri", "color": "#f4f4f1", "name": "ホワイトフライデー", "en": "White Friday", "code": "MENA · 2014", "when": "ブラックフライデーと同じ時期（中東）", "next": "2027年11月ごろ", "desc": "中東の通販サイトSouq.comが2014年に始めた、ブラックフライデーの中東版セール。のちにほかの通販サイトにも広がりました。", "note": "アラブ圏では金曜日が礼拝と家族の日なので、「黒」ではなく「白」と名付けたとされます。"},
+ {"id": "green-wednesday", "real": 1, "day": "wed", "color": "#2e8b57", "name": "グリーンウェンズデー", "en": "Green Wednesday", "code": "THANKSGIVING − 1", "when": "米国の感謝祭の前日", "next": "2027年11月24日", "desc": "大麻が合法化された米国の州で、大麻販売店が打ち出すセールの日。感謝祭前日の売上は普段の水曜日の約2倍になるという調査があります。", "note": "業界では、4月20日に次ぐ大きな販売日とされています。日本では大麻の所持は違法です。"},
+ {"id": "green-friday", "real": 1, "day": "fri", "color": "#2e8b57", "name": "グリーンフライデー", "en": "Green Friday", "code": "ALT BLACK FRIDAY", "when": "ブラックフライデーの日（欧米ほか）", "next": "2027年11月26日", "desc": "ブラックフライデーの大量消費に対抗して、環境に配慮した買い物や、外で過ごすこと、寄付などを呼びかける動き。参加するブランドもあります。", "note": "セールを休んで、売上の一部を環境団体に寄付するお店もあります。"},
+ {"id": "silver-sunday", "real": 1, "day": "sun", "color": "#b8bec6", "name": "シルバーサンデー", "en": "Silver Sunday", "code": "OCT · 1st SUN", "when": "10月の第1日曜日（英国）", "next": "2027年10月3日", "desc": "高齢者をたたえ、孤立しがちな人を地域のイベントに招く英国の日。ロンドンのウェストミンスターで始まり、現在は慈善団体のAge UKが運営しています。", "note": "ドイツ語圏にも「銀の日曜日」がありましたが、こちらはクリスマス前の買い物の日で、まったく別物です。"},
+ {"id": "white-monday", "real": 1, "day": "mon", "color": "#f4f4f1", "name": "ウィットマンデー（聖霊降臨祭の月曜日）", "en": "Whit Monday", "code": "EASTER + 50", "when": "聖霊降臨祭（ペンテコステ）の翌日", "next": "2027年5月17日", "desc": "キリスト教の聖霊降臨祭の翌日の月曜日。ドイツ、オーストリア、ベルギー、スイスなどヨーロッパの多くの国で祝日になっています。", "note": "英語の「Whit」は「White」が由来とされ、この日に洗礼を受ける人が白い衣を着たことにちなみます。"},
+ {"id": "brown-friday", "real": 1, "day": "fri", "color": "#8b5a2b", "name": "ブラウンフライデー", "en": "Brown Friday", "code": "THANKSGIVING + 1", "when": "米国の感謝祭の翌日", "next": "2027年11月26日", "desc": "感謝祭の翌日は、排水管の詰まりなどで水道業者の出動が一年で最も多くなる日。それを指して米国の水道業者が呼び始めました。", "note": "大勢の料理で出る油やジャガイモの皮、来客によるトイレの使用増加が原因とされます。ブラックフライデーと同じ日です。"},
+ {"id": "pink-saturday", "real": 1, "day": "sat", "color": "#e98aa6", "name": "ピンクサタデー", "en": "Pink Saturday", "code": "SF PRIDE − 1", "when": "サンフランシスコのプライドパレード前日", "next": "なし（2015年に主催団体が撤退）", "desc": "サンフランシスコのカストロ地区で、プライドパレードの前夜に開かれていた大規模なストリートパーティー。約20年にわたって続きました。", "note": "混雑や安全上の問題から、2015年に主催団体が運営をやめました。現在は別の形のイベントが開かれています。"},
+ {"id": "rose-sunday", "real": 1, "day": "sun", "color": "#e8577b", "name": "ローズサンデー（バラの日曜日）", "en": "Laetare Sunday", "code": "EASTER − 21", "when": "四旬節の第4日曜日", "next": "2027年3月7日", "desc": "カトリックで四旬節の折り返し地点にあたる日曜日。この日は、普段の紫の祭服の代わりにバラ色の祭服を着ることができます。", "note": "ローマ教皇が国王などに贈る「黄金のバラ」が、この日に祝福されたことも呼び名の由来とされます。"},
+ {"id": "blue-tuesday", "real": 0, "day": "tue", "color": "#2a4f9a", "name": "ブルーチューズデー", "en": "Blue Tuesday", "code": "MON + 1 DAY", "when": "月曜日の翌日", "next": "次の火曜日", "desc": "月曜に届くはずだったブルーな気分が、1日遅れで配達される日。月曜を元気に乗り切った人ほど、受け取ったときの衝撃が大きくなります。", "note": "受け取り拒否はできません。せめて置き配にしておく。", "tip": "対処法"},
+ {"id": "blue-wednesday", "real": 0, "day": "wed", "color": "#2a4f9a", "name": "ブルーウェンズデー", "en": "Blue Wednesday", "code": "WED · 水", "when": "毎週水曜日", "next": "次の水曜日", "desc": "曜日の名前に「水」が入っているので、なんとなく青い日。根拠はそれだけで、本書の編集会議でも誰も反論しませんでした。", "note": "コップ1杯の水を飲む。曜日の趣旨に沿っています。", "tip": "対処法"},
+ {"id": "blue-thursday", "real": 0, "day": "thu", "color": "#2a4f9a", "name": "ブルーサーズデー", "en": "Blue Thursday", "code": "THU · 16:47", "when": "毎週木曜日", "next": "次の木曜日", "desc": "パソコンが突然青い画面になって止まる木曜日。最後に保存したのは、だいたい3時間前です。", "note": "この説明を読み終えたら、すぐ保存する。", "tip": "対処法"},
+ {"id": "blue-friday", "real": 0, "day": "fri", "color": "#2a4f9a", "name": "ブルーフライデー", "en": "Blue Friday", "code": "FRI · 18:02", "when": "金曜日の夕方", "next": "次の金曜日", "desc": "金曜の18時に「月曜朝までに確認お願いします」というメールが届き、画面の青白い光を浴びたまま固まる日。", "note": "金曜17時以降はメールを開かない、という強い意志。", "tip": "対処法"},
+ {"id": "blue-saturday", "real": 0, "day": "sat", "color": "#2a4f9a", "name": "ブルーサタデー", "en": "Blue Saturday", "code": "SAT · SEA", "when": "海に行くと決めた土曜日", "next": "次の土曜日", "desc": "「海に行こう」と決めた土曜日。渋滞を抜けて海が見えたのは夕方で、青い海はもうオレンジ色でした。", "note": "出発は朝6時。言うのは簡単です。", "tip": "対処法"},
+ {"id": "blue-sunday", "real": 0, "day": "sun", "color": "#2a4f9a", "name": "ブルーサンデー", "en": "Blue Sunday", "code": "SUN · SCREEN TIME", "when": "毎週日曜日", "next": "次の日曜日", "desc": "一日中スマホを眺め、ブルーライトを浴び続ける日曜日。夜に届く「スクリーンタイムが先週より34%増えました」の通知までが一連の流れです。", "note": "通知をそっとオフにする。根本的な解決にはなりません。", "tip": "対処法"},
+ {"id": "green-tuesday", "real": 0, "day": "tue", "color": "#2e8b57", "name": "グリーンチューズデー", "en": "Green Tuesday", "code": "TUE · SALAD", "when": "毎週火曜日", "next": "次の火曜日", "desc": "月曜の「今週こそ健康的に」という決意が、早くも揺らぐ日。冷蔵庫の中で、手つかずのサラダが静かにしおれていきます。", "note": "ドレッシングを先に買う。サラダを食べる理由が生まれます。", "tip": "対処法"},
+ {"id": "green-sunday", "real": 0, "day": "sun", "color": "#2e8b57", "name": "グリーンサンデー", "en": "Green Sunday", "code": "SUN · PICNIC", "when": "晴れた日曜日の公園", "next": "次の日曜日", "desc": "公園の芝生でピクニックをする日曜日。レジャーシートを広げた瞬間、なぜかアリが最初に到着します。", "note": "おにぎりは食べる直前まで出さない。", "tip": "対処法"},
+ {"id": "gray-monday", "real": 0, "day": "mon", "color": "#8e939a", "name": "グレーマンデー", "en": "Gray Monday", "code": "MON · HOLIDAY?", "when": "祝日の翌週の月曜日", "next": "次の月曜日", "desc": "振替休日なのか出勤日なのか、カレンダーを3回確かめる月曜日。確かめた結果、出勤日でした。", "note": "前の週の金曜日に確認しておく。", "tip": "対処法"},
+ {"id": "gray-tuesday", "real": 0, "day": "tue", "color": "#8e939a", "name": "グレーチューズデー", "en": "Gray Tuesday", "code": "TUE · TBD", "when": "毎週火曜日", "next": "次の火曜日", "desc": "会議の結論が「いったん持ち帰って検討します」で終わり、すべてが灰色のまま翌週へ持ち越される火曜日。持ち帰ったものは、たいてい戻ってきません。", "note": "会議の最後に「で、誰がいつまでに？」と聞く勇気。", "tip": "対処法"},
+ {"id": "gray-friday", "real": 0, "day": "fri", "color": "#8e939a", "name": "グレーフライデー", "en": "Gray Friday", "code": "PINK THU + 1", "when": "ピンクサーズデーの翌日", "next": "次の金曜日", "desc": "ピンクサーズデーの翌日。顔色と気分と空がそろって灰色になる金曜日です。午前中の記憶はあまり残りません。", "note": "前日の「一杯だけ」を信じない。", "tip": "対処法"},
+ {"id": "gray-sunday", "real": 0, "day": "sun", "color": "#8e939a", "name": "グレーサンデー", "en": "Gray Sunday", "code": "SUN · DUST", "when": "毎週日曜日", "next": "次の日曜日", "desc": "週末にやるはずだった掃除を一つもやらずに日曜の夜を迎え、部屋のほこりが静かに灰色の層を重ねていく日。", "note": "掃除機を出しておく。出しただけで満足しないこと。", "tip": "対処法"},
+ {"id": "red-tuesday", "real": 0, "day": "tue", "color": "#c8322a", "name": "レッドチューズデー", "en": "Red Tuesday", "code": "TUE · DEADLINE", "when": "締め切りが火曜日の週", "next": "次の火曜日", "desc": "先週「来週の火曜までに」と軽く約束した締め切りが、カレンダーの上で赤く燃え上がる日。約束したときの自分に、会って話がしたくなります。", "note": "締め切りは木曜と言っておく。", "tip": "対処法"},
+ {"id": "red-thursday", "real": 0, "day": "thu", "color": "#c8322a", "name": "レッドサーズデー", "en": "Red Thursday", "code": "THU · 激辛", "when": "木曜日の夜", "next": "次の木曜日", "desc": "週の疲れがたまった木曜の夜、なぜか激辛ラーメンの「辛さ5倍」を注文してしまう日。後悔は翌朝、時間差でやってきます。", "note": "辛さは2倍まで。それでも辛い。", "tip": "対処法"},
+ {"id": "red-saturday", "real": 0, "day": "sat", "color": "#c8322a", "name": "レッドサタデー", "en": "Red Saturday", "code": "SAT · 祝日", "when": "祝日が土曜日に重なった日", "next": "次の土曜日", "desc": "祝日が土曜日に重なり、カレンダーの赤い数字が土曜の青とけんかする日。土曜の祝日には振替休日がないので、なんとなく損をした気分になります。", "note": "平日に有給を入れて取り返す。", "tip": "対処法"},
+ {"id": "red-sunday", "real": 0, "day": "sun", "color": "#c8322a", "name": "レッドサンデー", "en": "Red Sunday", "code": "EVERY SUN", "when": "毎週日曜日", "next": "次の日曜日", "desc": "日曜日はカレンダーで最初から赤い。つまり、毎週がレッドサンデーです。本書で最も説明が短い項目になりました。", "note": "特になし。毎週来ます。", "tip": "対処法"},
+ {"id": "yellow-monday", "real": 0, "day": "mon", "color": "#e8b923", "name": "イエローマンデー", "en": "Yellow Monday", "code": "MON · POST-IT", "when": "毎週月曜日", "next": "次の月曜日", "desc": "週の初めにやることを付箋に書き出していたら、モニターのまわりが黄色い付箋で埋まり、画面が見えなくなる月曜日。", "note": "付箋は3枚まで。4枚目を書いたら1枚捨てる。", "tip": "対処法"},
+ {"id": "yellow-wednesday", "real": 0, "day": "wed", "color": "#e8b923", "name": "イエローウェンズデー", "en": "Yellow Wednesday", "code": "WED · NO OVERTIME", "when": "ノー残業デーの水曜日", "next": "次の水曜日", "desc": "ノー残業デーなのに上司がまだ席にいて、帰っていいのか黄信号が点滅し続ける水曜日。全員が互いの様子をうかがい、誰も帰りません。", "note": "「お先に失礼します」を18時ちょうどに言う係を決める。", "tip": "対処法"},
+ {"id": "yellow-thursday", "real": 0, "day": "thu", "color": "#e8b923", "name": "イエローサーズデー", "en": "Yellow Thursday", "code": "THU · BANANA", "when": "毎週木曜日", "next": "次の木曜日", "desc": "月曜に買ったバナナが、木曜には黄色より黒い斑点のほうが多くなっている日。名前に反して、ほぼブラックサーズデーです。", "note": "バナナは1本ずつ買う。", "tip": "対処法"},
+ {"id": "yellow-friday", "real": 0, "day": "fri", "color": "#e8b923", "name": "イエローフライデー", "en": "Yellow Friday", "code": "FRI · 19:00", "when": "金曜日の夜", "next": "次の金曜日", "desc": "一週間で最も、ビールの一杯目がおいしく見える時間帯。グラスの黄色が少しだけ輝いて見えます。", "note": "水も一緒に頼む。翌日の自分のために。", "tip": "対処法"},
+ {"id": "yellow-saturday", "real": 0, "day": "sat", "color": "#e8b923", "name": "イエローサタデー", "en": "Yellow Saturday", "code": "SAT · 応援", "when": "試合のある土曜日", "next": "次の土曜日", "desc": "子どものスポーツの試合で黄色い声援を送り続け、夕方には声がかすれている土曜日。試合の結果は覚えていません。", "note": "のど飴をポケットに入れておく。", "tip": "対処法"},
+ {"id": "yellow-sunday", "real": 0, "day": "sun", "color": "#e8b923", "name": "イエローサンデー", "en": "Yellow Sunday", "code": "SUN · PANCAKE", "when": "日曜日の朝", "next": "次の日曜日", "desc": "日曜の朝、優雅にパンケーキを焼く日。1枚目だけは必ず失敗し、焼いた本人がこっそり食べます。", "note": "1枚目は練習だと最初から決めておく。", "tip": "対処法"},
+ {"id": "white-tuesday", "real": 0, "day": "tue", "color": "#f4f4f1", "name": "ホワイトチューズデー", "en": "White Tuesday", "code": "TUE · WHITEBOARD", "when": "毎週火曜日", "next": "次の火曜日", "desc": "月曜の会議でホワイトボードに書かれた図が、誰にも消されないまま火曜を迎える日。書いた本人にも、もう意味がわかりません。", "note": "写真を撮ってから消す。写真は二度と見返しません。", "tip": "対処法"},
+ {"id": "white-thursday", "real": 0, "day": "thu", "color": "#f4f4f1", "name": "ホワイトサーズデー", "en": "White Thursday", "code": "THU · カレーうどん", "when": "白い服を着た木曜日", "next": "次の木曜日", "desc": "白いシャツを着てきた日に限って、社員食堂の日替わりがカレーうどんになる木曜日。", "note": "紙エプロンを常備する。", "tip": "対処法"},
+ {"id": "white-saturday", "real": 0, "day": "sat", "color": "#f4f4f1", "name": "ホワイトサタデー", "en": "White Saturday", "code": "SAT · NO PLANS", "when": "毎週土曜日", "next": "次の土曜日", "desc": "「今日は何もしない」と決めた土曜日。予定表が真っ白で気持ちがいいはずなのに、夕方になると少し不安になります。", "note": "予定表に「何もしない」と書いておく。予定が一つ埋まります。", "tip": "対処法"},
+ {"id": "pink-monday", "real": 0, "day": "mon", "color": "#e98aa6", "name": "ピンクマンデー", "en": "Pink Monday", "code": "MON · SUNBURN", "when": "日焼けした週末の翌日", "next": "次の月曜日", "desc": "週末のバーベキューで日焼けし、ピンク色の顔のまま出社する月曜日。「どこか行ったの？」と5回聞かれます。", "note": "日焼け止めは、焼ける前に塗る。", "tip": "対処法"},
+ {"id": "pink-tuesday", "real": 0, "day": "tue", "color": "#e98aa6", "name": "ピンクチューズデー", "en": "Pink Tuesday", "code": "TUE · MUTED", "when": "毎週火曜日", "next": "次の火曜日", "desc": "オンライン会議でミュートのまま30秒熱弁していたことに気づき、顔がピンクに染まる火曜日。全員、優しく待っていてくれました。", "note": "話し始める前にマイクのアイコンを見る。", "tip": "対処法"},
+ {"id": "pink-wednesday", "real": 0, "day": "wed", "color": "#e98aa6", "name": "ピンクウェンズデー", "en": "Pink Wednesday", "code": "WED · SAKURA", "when": "毎週水曜日", "next": "次の水曜日", "desc": "週の真ん中のご褒美に、コンビニで桜味の新作スイーツを買う水曜日。季節はまだ1月です。", "note": "季節限定の「限定」がいつまでかは、気にしない。", "tip": "対処法"},
+ {"id": "pink-friday", "real": 0, "day": "fri", "color": "#e98aa6", "name": "ピンクフライデー", "en": "Pink Friday", "code": "FRI · KARAOKE", "when": "金曜日の夜", "next": "次の金曜日", "desc": "金曜夜のカラオケでテンションが上がり、選曲がだんだん懐かしのアイドルソングに偏っていく日。振り付けも自然に出てきます。", "note": "動画を撮られないように注意する。", "tip": "対処法"},
+ {"id": "pink-sunday", "real": 0, "day": "sun", "color": "#e98aa6", "name": "ピンクサンデー", "en": "Pink Sunday", "code": "SUN · SUNSET", "when": "日曜日の夕方", "next": "次の日曜日", "desc": "日曜の夕方、空がきれいなピンク色に染まる日。きれいだと思った3秒後に、明日が月曜だと思い出します。", "note": "写真を撮って、空だけを見る。", "tip": "対処法"},
+ {"id": "beige-monday", "real": 0, "day": "mon", "color": "#d8c7a8", "name": "ベージュマンデー", "en": "Beige Monday", "code": "MON · OUTFIT", "when": "毎週月曜日", "next": "次の月曜日", "desc": "何を着ていくか迷った末、全身ベージュで出社した月曜日。オフィスの壁と同化し、午前中に2回、存在に気づかれませんでした。", "note": "差し色を一つ。靴下でも可。", "tip": "対処法"},
+ {"id": "beige-tuesday", "real": 0, "day": "tue", "color": "#d8c7a8", "name": "ベージュチューズデー", "en": "Beige Tuesday", "code": "TUE · 日替わり", "when": "毎週火曜日", "next": "次の火曜日", "desc": "昼ごはんのお店選びに迷い、結局いつもと同じ定食を頼む火曜日。お店の人には、もう注文を覚えられています。", "note": "メニューの右上を頼んでみる。冒険です。", "tip": "対処法"},
+ {"id": "beige-wednesday", "real": 0, "day": "wed", "color": "#d8c7a8", "name": "ベージュウェンズデー", "en": "Beige Wednesday", "code": "WED · 定例", "when": "毎週水曜日", "next": "次の水曜日", "desc": "定例会議で全員が「特に変わりないです」と報告し、5分で終わる水曜日。平和の色です。", "note": "対処は不要。むしろ守りたい。", "tip": "対処法"},
+ {"id": "beige-friday", "real": 0, "day": "fri", "color": "#d8c7a8", "name": "ベージュフライデー", "en": "Beige Friday", "code": "FRI · NO PLANS", "when": "毎週金曜日", "next": "次の金曜日", "desc": "金曜なのに予定が一つもなく、まっすぐ家に帰る日。悪くないどころか、けっこう良い日です。", "note": "帰りにちょっといいアイスを買う。", "tip": "対処法"},
+ {"id": "beige-saturday", "real": 0, "day": "sat", "color": "#d8c7a8", "name": "ベージュサタデー", "en": "Beige Saturday", "code": "SAT · SWEAT", "when": "毎週土曜日", "next": "次の土曜日", "desc": "一日中ベージュのスウェットで過ごし、玄関のチャイムに出るかどうか本気で迷う土曜日。", "note": "出ない。宅配便は再配達してくれます。", "tip": "対処法"},
+ {"id": "beige-sunday", "real": 0, "day": "sun", "color": "#d8c7a8", "name": "ベージュサンデー", "en": "Beige Sunday", "code": "SUN · 何もなし", "when": "毎週日曜日", "next": "次の日曜日", "desc": "特に何もしなかったけれど、それはそれで満ち足りていた日曜日。ベージュサーズデーと違って、こちらは書くことがないのを楽しんでいます。", "note": "特になし。", "tip": "対処法"},
+ {"id": "orange-monday", "real": 0, "day": "mon", "color": "#f07f2e", "name": "オレンジマンデー", "en": "Orange Monday", "code": "MON · 07:15", "when": "月曜日の朝", "next": "次の月曜日", "desc": "月曜朝のビタミン補給にオレンジジュースを飲む日。歯みがきの直後に飲んでしまい、一週間で最もまずい一口になります。", "note": "順番を逆にする。", "tip": "対処法"},
+ {"id": "orange-tuesday", "real": 0, "day": "tue", "color": "#f07f2e", "name": "オレンジチューズデー", "en": "Orange Tuesday", "code": "TUE · 16:30", "when": "火曜日の夕方", "next": "次の火曜日", "desc": "夕方になると窓から西日が差し込み、パソコンの画面が見えなくなる火曜日。ブラインドを下ろすと、今度は部屋が暗すぎます。", "note": "席替えを申請する。たぶん通りません。", "tip": "対処法"},
+ {"id": "orange-thursday", "real": 0, "day": "thu", "color": "#f07f2e", "name": "オレンジサーズデー", "en": "Orange Thursday", "code": "THU · こたつ", "when": "冬の木曜日の夜", "next": "次の木曜日", "desc": "冬の木曜の夜、こたつでみかんを延々とむき続け、指先がオレンジ色に染まる日。", "note": "みかんはかごに3個だけ入れる。足りなくなります。", "tip": "対処法"},
+ {"id": "orange-saturday", "real": 0, "day": "sat", "color": "#f07f2e", "name": "オレンジサタデー", "en": "Orange Saturday", "code": "SAT · CAMP", "when": "キャンプに行った土曜日", "next": "次の土曜日", "desc": "キャンプの焚き火を見つめているうちに、気づけば2時間誰も話していない土曜日の夜。不思議と気まずくありません。", "note": "マシュマロを用意しておく。会話のきっかけになります。", "tip": "対処法"},
+ {"id": "orange-sunday", "real": 0, "day": "sun", "color": "#f07f2e", "name": "オレンジサンデー", "en": "Orange Sunday", "code": "SUN · 17:00", "when": "日曜日の夕方5時", "next": "次の日曜日", "desc": "日曜の夕方5時に防災無線のチャイムが鳴り、休日の残り時間を数え始める日。夕焼けがやけにまぶしく見えます。", "note": "チャイムのあとに、楽しい予定を一つ入れる。", "tip": "対処法"},
+ {"id": "clear-monday", "real": 0, "day": "mon", "color": "clear", "name": "クリアマンデー", "en": "Clear Monday", "code": "MON · LOGIN", "when": "月曜日の朝", "next": "次の月曜日", "desc": "週末を楽しみすぎた結果、月曜の朝にパソコンのパスワードが頭からきれいに消えている日。3回間違えるとロックされます。", "note": "パスワードを付箋に書く……のはやめましょう。", "tip": "対処法"},
+ {"id": "clear-tuesday", "real": 0, "day": "tue", "color": "clear", "name": "クリアチューズデー", "en": "Clear Tuesday", "code": "TUE · 片付け", "when": "毎週火曜日", "next": "次の火曜日", "desc": "机の上をすっきり片付けた火曜日。どこに何をしまったか分からなくなり、午後はずっと探し物をしています。", "note": "片付けは、しまった場所を覚えていられる金曜日に。", "tip": "対処法"},
+ {"id": "clear-wednesday", "real": 0, "day": "wed", "color": "clear", "name": "クリアウェンズデー", "en": "Clear Wednesday", "code": "WED · INBOX 0", "when": "毎週水曜日", "next": "次の水曜日", "desc": "受信トレイの未読をすべて片付け、0件にした水曜日。達成感は15分後、新着メールとともに消えます。", "note": "0件の画面をスクリーンショットで残しておく。", "tip": "対処法"},
+ {"id": "clear-thursday", "real": 0, "day": "thu", "color": "clear", "name": "クリアサーズデー", "en": "Clear Thursday", "code": "THU · 傘", "when": "急な雨の木曜日", "next": "次の木曜日", "desc": "急な雨でコンビニのビニール傘を買う木曜日。家にはすでに同じ傘が7本あります。", "note": "折りたたみ傘をカバンに入れっぱなしにする。", "tip": "対処法"},
+ {"id": "clear-saturday", "real": 0, "day": "sat", "color": "clear", "name": "クリアサタデー", "en": "Clear Saturday", "code": "SAT · 快晴", "when": "快晴の土曜日", "next": "次の土曜日", "desc": "雲ひとつない快晴の土曜日。張り切って布団を干したあとで、花粉情報が「非常に多い」だったと知ります。", "note": "天気予報は花粉の欄まで見る。", "tip": "対処法"},
+ {"id": "clear-sunday", "real": 0, "day": "sun", "color": "clear", "name": "クリアサンデー", "en": "Clear Sunday", "code": "SUN · 残り物", "when": "毎週日曜日", "next": "次の日曜日", "desc": "冷蔵庫の残り物で何かを作り、冷蔵庫の中がすっきり見通せるようになる日曜日。できた料理の名前は、誰にも決められません。", "note": "名前は「冷蔵庫の気まぐれ」で統一する。", "tip": "対処法"},
+ {"id": "brown-monday", "real": 0, "day": "mon", "color": "#8b5a2b", "name": "ブラウンマンデー", "en": "Brown Monday", "code": "MON · COFFEE ×3", "when": "月曜日の朝", "next": "次の月曜日", "desc": "月曜の朝からコーヒーを3杯飲み、昼にはなぜか余計に眠くなっている日。", "note": "4杯目はやめて、水を飲む。", "tip": "対処法"},
+ {"id": "brown-tuesday", "real": 0, "day": "tue", "color": "#8b5a2b", "name": "ブラウンチューズデー", "en": "Brown Tuesday", "code": "TUE · 段ボール", "when": "毎週火曜日", "next": "次の火曜日", "desc": "週末に頼んだ通販の段ボールが火曜にまとめて届き、玄関が茶色い壁になる日。中身より箱のほうが大きいこともあります。", "note": "届いたらすぐ畳む。今日こそ。", "tip": "対処法"},
+ {"id": "brown-wednesday", "real": 0, "day": "wed", "color": "#8b5a2b", "name": "ブラウンウェンズデー", "en": "Brown Wednesday", "code": "WED · CURRY", "when": "社員食堂がカレーの水曜日", "next": "次の水曜日", "desc": "社員食堂がカレーの日の水曜日。白いシャツを着てきたかどうかで、その日の運命が分かれます。", "note": "ホワイトサーズデーの対処法も参照。", "tip": "対処法"},
+ {"id": "brown-thursday", "real": 0, "day": "thu", "color": "#8b5a2b", "name": "ブラウンサーズデー", "en": "Brown Thursday", "code": "THU · 15:00", "when": "木曜日の午後", "next": "次の木曜日", "desc": "木曜の午後、机の引き出しのチョコに手を伸ばす回数が一週間で最も多くなる時間帯。包み紙の数で疲れ具合がわかります。", "note": "引き出しにナッツも入れておく。", "tip": "対処法"},
+ {"id": "brown-sunday", "real": 0, "day": "sun", "color": "#8b5a2b", "name": "ブラウンサンデー", "en": "Brown Sunday", "code": "SUN · TOAST", "when": "日曜日の朝", "next": "次の日曜日", "desc": "日曜の朝、少し厚めに切ったパンを焼いたら、茶色を通り越して黒くなっていた日。", "note": "トースターの前を離れない。", "tip": "対処法"},
+ {"id": "golden-monday", "real": 0, "day": "mon", "color": "#d4a72c", "name": "ゴールデンマンデー", "en": "Golden Monday", "code": "MON · 連休最終日", "when": "三連休の最終日", "next": "次の月曜日", "desc": "三連休の最終日にあたる月曜日。朝は黄金に輝いていますが、夕方からは翌日の火曜日の重さがじわじわ伝わってきます。", "note": "夜は早めに寝る。連休の思い出を抱えて。", "tip": "対処法"},
+ {"id": "golden-tuesday", "real": 0, "day": "tue", "color": "#d4a72c", "name": "ゴールデンチューズデー", "en": "Golden Tuesday", "code": "TUE · 半額", "when": "毎週火曜日", "next": "次の火曜日", "desc": "スーパーのタイムセールで、狙っていたお惣菜に半額シールが貼られる瞬間に立ち会えた火曜日。小さいけれど確かな勝利です。", "note": "通う時間を毎週そろえる。", "tip": "対処法"},
+ {"id": "golden-wednesday", "real": 0, "day": "wed", "color": "#d4a72c", "name": "ゴールデンウェンズデー", "en": "Golden Wednesday", "code": "WED · 12:03", "when": "毎週水曜日", "next": "次の水曜日", "desc": "いつも行列ができている店に、水曜の昼休みだけ並ばずに入れた日。理由は誰にもわかりません。", "note": "入れたことを誰にも言わない。", "tip": "対処法"},
+ {"id": "golden-thursday", "real": 0, "day": "thu", "color": "#d4a72c", "name": "ゴールデンサーズデー", "en": "Golden Thursday", "code": "THU · PAYDAY", "when": "給料日が木曜日の週", "next": "次の木曜日", "desc": "給料日が木曜日に来た週。金曜の夜が2回あるような気分になります。", "note": "1回目の金曜で使いすぎない。", "tip": "対処法"},
+ {"id": "golden-friday", "real": 0, "day": "fri", "color": "#d4a72c", "name": "ゴールデンフライデー", "en": "Golden Friday", "code": "FRI · 17:31", "when": "金曜日の夕方", "next": "次の金曜日", "desc": "金曜の夕方、上司が先に帰ったと気づいた瞬間。オフィスの空気が少しだけ金色になります。", "note": "5分待ってから帰る。忘れ物を取りに戻ってくることがあります。", "tip": "対処法"},
+ {"id": "golden-saturday", "real": 0, "day": "sat", "color": "#d4a72c", "name": "ゴールデンサタデー", "en": "Golden Saturday", "code": "SAT · 07:00–11:00", "when": "土曜日の朝", "next": "次の土曜日", "desc": "土曜朝の二度寝の価値が、金と同じ水準まで高騰する時間帯。翌日も休みなので、相場は一週間で最も高くなります。", "note": "相場が高いうちに、寝ておく。", "tip": "対処法"},
+ {"id": "sepia-tuesday", "real": 0, "day": "tue", "color": "#a47e5b", "name": "セピアチューズデー", "en": "Sepia Tuesday", "code": "TUE · 飲み会", "when": "毎週火曜日", "next": "次の火曜日", "desc": "火曜の飲み会で先輩が「昔はさ」と語り始め、店の照明までセピア色に見えてくる日。同じ話は3回目です。", "note": "相づちのバリエーションを増やしておく。", "tip": "対処法"},
+ {"id": "sepia-wednesday", "real": 0, "day": "wed", "color": "#a47e5b", "name": "セピアウェンズデー", "en": "Sepia Wednesday", "code": "WED · 02:00", "when": "毎週水曜日", "next": "次の水曜日", "desc": "動画サイトで懐かしいCMを1本だけ見たつもりが、おすすめに導かれ、気づくと深夜2時になっている水曜日。", "note": "寝る前は動画サイトを開かない。", "tip": "対処法"},
+ {"id": "sepia-thursday", "real": 0, "day": "thu", "color": "#a47e5b", "name": "セピアサーズデー", "en": "Sepia Thursday", "code": "THU · #TBT", "when": "毎週木曜日", "next": "次の木曜日", "desc": "木曜に昔の写真を投稿するSNSの習慣（#tbt）にならい、10年前の写真を発掘して、自分の髪型に衝撃を受ける日。", "note": "投稿する前に、写っている友人に確認する。", "tip": "対処法"},
+ {"id": "sepia-friday", "real": 0, "day": "fri", "color": "#a47e5b", "name": "セピアフライデー", "en": "Sepia Friday", "code": "FRI · 同窓会", "when": "同窓会の金曜日", "next": "次の金曜日", "desc": "同窓会の金曜日。全員が「変わってないね」と言い合いますが、誰も本当のことは言いません。", "note": "名札を用意してもらう。", "tip": "対処法"},
+ {"id": "sepia-saturday", "real": 0, "day": "sat", "color": "#a47e5b", "name": "セピアサタデー", "en": "Sepia Saturday", "code": "SAT · 大掃除", "when": "大掃除の土曜日", "next": "次の土曜日", "desc": "大掃除の途中で卒業アルバムを見つけ、片付けが完全に止まる土曜日。夕方、部屋は朝より散らかっています。", "note": "アルバムは掃除が終わってから開く。開けません。", "tip": "対処法"},
+ {"id": "sepia-sunday", "real": 0, "day": "sun", "color": "#a47e5b", "name": "セピアサンデー", "en": "Sepia Sunday", "code": "SUN · 電話", "when": "毎週日曜日", "next": "次の日曜日", "desc": "日曜の昼に親から「元気？」と電話がかかってくる日。話題はなぜか30年前の出来事に移っていきます。", "note": "相づちは「そうだったね」で乗り切る。", "tip": "対処法"},
+ {"id": "silver-monday", "real": 0, "day": "mon", "color": "#b8bec6", "name": "シルバーマンデー", "en": "Silver Monday", "code": "MON · 鏡", "when": "毎週月曜日", "next": "次の月曜日", "desc": "月曜の朝、洗面所の鏡で白髪を1本見つける日。抜くか抜かないか迷って、5分遅刻します。", "note": "見なかったことにする。", "tip": "対処法"},
+ {"id": "silver-wednesday", "real": 0, "day": "wed", "color": "#b8bec6", "name": "シルバーウェンズデー", "en": "Silver Wednesday", "code": "WED · カレンダー", "when": "毎週水曜日", "next": "次の水曜日", "desc": "連休のない月に、カレンダーをめくって幻のシルバーウィークを探してしまう水曜日。見つかりません。", "note": "自分で有給を入れて、シルバーウィークを作る。", "tip": "対処法"},
+ {"id": "silver-thursday", "real": 0, "day": "thu", "color": "#b8bec6", "name": "シルバーサーズデー", "en": "Silver Thursday", "code": "THU · 21:40", "when": "木曜日の夜", "next": "次の木曜日", "desc": "ノートパソコンを閉じたとき、銀色のふたに映った自分の疲れた顔に気づく木曜日。", "note": "画面を閉じる前に、まず伸びをする。", "tip": "対処法"},
+ {"id": "silver-friday", "real": 0, "day": "fri", "color": "#b8bec6", "name": "シルバーフライデー", "en": "Silver Friday", "code": "FRI · ACCESSORY", "when": "毎週金曜日", "next": "次の金曜日", "desc": "気合いを入れてシルバーのアクセサリーを着けた金曜日。誰にも気づかれないまま一日が終わります。", "note": "自分が気づいていれば、それで十分です。", "tip": "対処法"},
+ {"id": "silver-saturday", "real": 0, "day": "sat", "color": "#b8bec6", "name": "シルバーサタデー", "en": "Silver Saturday", "code": "SAT · 回転寿司", "when": "回転寿司に行った土曜日", "next": "次の土曜日", "desc": "家族で回転寿司に行った土曜日。父がサバやアジなど、銀色に光る皿ばかり取り続けます。", "note": "隣でサーモンを取って、色のバランスを整える。", "tip": "対処法"},
+ {"id": "purple-monday", "real": 0, "day": "mon", "color": "#6f4a8e", "name": "パープルマンデー", "en": "Purple Monday", "code": "MON · クマ", "when": "毎週月曜日", "next": "次の月曜日", "desc": "日曜の夜更かしがたたり、目の下のクマが紫色になっている月曜日。鏡の自分に「お疲れさま」と言いたくなります。", "note": "日曜は日付が変わる前に寝る。", "tip": "対処法"},
+ {"id": "purple-wednesday", "real": 0, "day": "wed", "color": "#6f4a8e", "name": "パープルウェンズデー", "en": "Purple Wednesday", "code": "WED · 美容院", "when": "美容院に行った水曜日", "next": "次の水曜日", "desc": "美容院で「少しだけ紫っぽく」とお願いしたら、思ったより紫になった水曜日。翌日から職場の話題を独占します。", "note": "「少しだけ」のあとに写真を見せる。", "tip": "対処法"},
+ {"id": "purple-thursday", "real": 0, "day": "thu", "color": "#6f4a8e", "name": "パープルサーズデー", "en": "Purple Thursday", "code": "THU · 紫いも", "when": "秋の木曜日", "next": "次の木曜日", "desc": "秋になると、コンビニの紫いもスイーツの新作に毎回つられてしまう木曜日。気づけば全種類を食べています。", "note": "1週間に1個までと決める。守れません。", "tip": "対処法"},
+ {"id": "purple-friday", "real": 0, "day": "fri", "color": "#6f4a8e", "name": "パープルフライデー", "en": "Purple Friday", "code": "FRI · 20:00", "when": "配信のある金曜日の夜", "next": "次の金曜日", "desc": "推しのメンバーカラーが紫なので、金曜夜のライブ配信に向けて部屋じゅうを紫にする日。ペンライトは充電済みです。", "note": "配信の前に夕飯を済ませておく。", "tip": "対処法"},
+ {"id": "purple-saturday", "real": 0, "day": "sat", "color": "#6f4a8e", "name": "パープルサタデー", "en": "Purple Saturday", "code": "SAT · BERRY", "when": "ブルーベリー狩りの土曜日", "next": "次の土曜日", "desc": "ブルーベリー狩りに出かけた土曜日。帰るころには、手も口も紫色になっています。", "note": "白い服で行かない。", "tip": "対処法"},
+ {"id": "purple-sunday", "real": 0, "day": "sun", "color": "#6f4a8e", "name": "パープルサンデー", "en": "Purple Sunday", "code": "SUN · 22:30", "when": "日曜日の夜", "next": "次の日曜日", "desc": "日曜の夜、紫色の入浴剤を入れたお風呂で、ぼんやり現実逃避する日。出るころには指がしわしわです。", "note": "タイマーを15分にセットする。", "tip": "対処法"},
+ {"id": "marble-monday", "real": 0, "day": "mon", "color": "linear-gradient(115deg,#7a8fb8 0%,#e7e2d6 35%,#d98a6c 60%,#e7e2d6 80%,#7a8fb8 100%)", "name": "マーブルマンデー", "en": "Marble Monday", "code": "MON · MIXED", "when": "毎週月曜日", "next": "次の月曜日", "desc": "週末気分と仕事モードが混ざったまま始まる月曜日。メールの結びに「よい週末を」と書いて送ってしまいます。", "note": "送信する前に、結びの一文だけ読み返す。", "tip": "対処法"},
+ {"id": "marble-tuesday", "real": 0, "day": "tue", "color": "linear-gradient(115deg,#7a8fb8 0%,#e7e2d6 35%,#d98a6c 60%,#e7e2d6 80%,#7a8fb8 100%)", "name": "マーブルチューズデー", "en": "Marble Tuesday", "code": "TUE · = MON", "when": "月曜日が祝日だった週の火曜日", "next": "次の火曜日", "desc": "月曜が祝日だった週の火曜日。体感は完全に月曜日なので、二度目の月曜を迎えた気分になります。", "note": "前日の休みのことは、昼まで考えない。", "tip": "対処法"},
+ {"id": "marble-thursday", "real": 0, "day": "thu", "color": "linear-gradient(115deg,#7a8fb8 0%,#e7e2d6 35%,#d98a6c 60%,#e7e2d6 80%,#7a8fb8 100%)", "name": "マーブルサーズデー", "en": "Marble Thursday", "code": "THU · ≠ FRI", "when": "毎週木曜日", "next": "次の木曜日", "desc": "朝起きた瞬間「明日は休みだ」と喜んだら、まだ木曜日だった日。喜んだ分だけ、一日が長く感じます。", "note": "起きたらすぐ、スマホの曜日表示を確認する。", "tip": "対処法"},
+ {"id": "marble-friday", "real": 0, "day": "fri", "color": "linear-gradient(115deg,#7a8fb8 0%,#e7e2d6 35%,#d98a6c 60%,#e7e2d6 80%,#7a8fb8 100%)", "name": "マーブルフライデー", "en": "Marble Friday", "code": "FRI · 改札前", "when": "金曜日の夜", "next": "次の金曜日", "desc": "金曜の夜、まっすぐ帰りたい気持ちと飲みに行きたい気持ちが渦を巻き、駅の改札前で10分立ち止まる日。", "note": "改札を通ってから考える。だいたい帰ります。", "tip": "対処法"},
+ {"id": "marble-saturday", "real": 0, "day": "sat", "color": "linear-gradient(115deg,#7a8fb8 0%,#e7e2d6 35%,#d98a6c 60%,#e7e2d6 80%,#7a8fb8 100%)", "name": "マーブルサタデー", "en": "Marble Saturday", "code": "SAT · 休日出勤", "when": "休日出勤の土曜日", "next": "次の土曜日", "desc": "休日出勤の土曜日。オフィスは静かで仕事ははかどりますが、気分は休日と平日のマーブル模様です。", "note": "帰りにちょっといいランチを食べて、休日成分を足す。", "tip": "対処法"},
+ {"id": "marble-sunday", "real": 0, "day": "sun", "color": "linear-gradient(115deg,#7a8fb8 0%,#e7e2d6 35%,#d98a6c 60%,#e7e2d6 80%,#7a8fb8 100%)", "name": "マーブルサンデー", "en": "Marble Sunday", "code": "SUN · SUNDAE", "when": "毎週日曜日", "next": "次の日曜日", "desc": "日曜（サンデー）に、マーブル模様のアイスの「サンデー」を食べる日。名前を3回続けて言うと、どれが曜日かわからなくなります。", "note": "スプーンは柄の長いものを使う。", "tip": "対処法"},
+ {"id": "mint-monday", "real": 0, "day": "mon", "color": "#8fd6c3", "name": "ミントマンデー", "en": "Mint Monday", "code": "MON · 06:50", "when": "月曜日の朝", "next": "次の月曜日", "desc": "月曜の朝、寝ぼけて歯みがき粉で顔を洗いそうになる日。スースーして目は覚めます。", "note": "歯みがき粉と洗顔料は、置き場所を離しておく。", "tip": "対処法"},
+ {"id": "mint-tuesday", "real": 0, "day": "tue", "color": "#8fd6c3", "name": "ミントチューズデー", "en": "Mint Tuesday", "code": "TUE · 論争", "when": "毎週火曜日", "next": "次の火曜日", "desc": "職場の誰かがチョコミントのアイスを買ってきたことで、好き派と苦手派の論争が始まる火曜日。結論は毎年出ません。", "note": "どちらの派閥にも属さないふりをする。", "tip": "対処法"},
+ {"id": "mint-thursday", "real": 0, "day": "thu", "color": "#8fd6c3", "name": "ミントサーズデー", "en": "Mint Thursday", "code": "THU · 打ち合わせ前", "when": "毎週木曜日", "next": "次の木曜日", "desc": "大事な打ち合わせの直前に、ミントのタブレットを慌てて3粒口に入れる木曜日。辛すぎて、最初のあいさつがうまく言えません。", "note": "1粒で十分です。", "tip": "対処法"},
+ {"id": "mint-friday", "real": 0, "day": "fri", "color": "#8fd6c3", "name": "ミントフライデー", "en": "Mint Friday", "code": "FRI · 焼き肉", "when": "焼き肉に行った金曜日", "next": "次の金曜日", "desc": "金曜夜の焼き肉のあと、レジ横でもらうミントガムが一週間の締めくくりの味になる日。", "note": "ガムは2枚もらっておく。", "tip": "対処法"},
+ {"id": "mint-saturday", "real": 0, "day": "sat", "color": "#8fd6c3", "name": "ミントサタデー", "en": "Mint Saturday", "code": "SAT · ベランダ", "when": "毎週土曜日", "next": "次の土曜日", "desc": "ベランダでミントを育て始めた土曜日。繁殖力が強く、数か月後にはベランダの主役になっています。", "note": "鉢植えにして、ほかの植物と分ける。", "tip": "対処法"},
+ {"id": "mint-sunday", "real": 0, "day": "sun", "color": "#8fd6c3", "name": "ミントサンデー", "en": "Mint Sunday", "code": "SUN · フリマ", "when": "毎週日曜日", "next": "次の日曜日", "desc": "フリマアプリで「ミントコンディション（新品同様）」と書かれた商品を買う日曜日。届いた箱は少しつぶれていました。", "note": "写真を全部拡大してから買う。", "tip": "対処法"},
+ {"id": "platinum-monday", "real": 0, "day": "mon", "color": "#d9d6cf", "name": "プラチナマンデー", "en": "Platinum Monday", "code": "MON · NO MEETINGS", "when": "会議が1件もない月曜日", "next": "次の月曜日", "desc": "月曜なのに会議が1件も入っていない日。カレンダーが真っ白で、かえって何をすればいいか迷います。", "note": "誰にも言わず、静かに作業する。", "tip": "対処法"},
+ {"id": "platinum-tuesday", "real": 0, "day": "tue", "color": "#d9d6cf", "name": "プラチナチューズデー", "en": "Platinum Tuesday", "code": "TUE · 当選", "when": "抽選に当たった火曜日", "next": "次の火曜日", "desc": "何度も外れていたライブの抽選に、ついに当選した火曜日。仕事中に思わず小さく声が出ます。", "note": "当選メールは昼休みまで開かない。", "tip": "対処法"},
+ {"id": "platinum-wednesday", "real": 0, "day": "wed", "color": "#d9d6cf", "name": "プラチナウェンズデー", "en": "Platinum Wednesday", "code": "WED · 18:00", "when": "仕事が早く片付いた水曜日", "next": "次の水曜日", "desc": "水曜の定時に、その週の仕事がほぼ全部終わっている日。理由は不明で、再現性もありません。", "note": "残りの2日をどう過ごすか、慎重に考える。", "tip": "対処法"},
+ {"id": "platinum-thursday", "real": 0, "day": "thu", "color": "#d9d6cf", "name": "プラチナサーズデー", "en": "Platinum Thursday", "code": "THU · 座れた", "when": "電車で座れた木曜日", "next": "次の木曜日", "desc": "朝の満員電車で、目の前の人が次の駅で降りてくれた木曜日。一日の運を朝に使い切った気がします。", "note": "座れた日は、ほかの運に期待しない。", "tip": "対処法"},
+ {"id": "platinum-saturday", "real": 0, "day": "sat", "color": "#d9d6cf", "name": "プラチナサタデー", "en": "Platinum Saturday", "code": "SAT · RESERVED", "when": "人気店の予約が取れた土曜日", "next": "次の土曜日", "desc": "予約の取れない人気店にキャンセルが出て、土曜の夜の席が取れた日。お店に着くまで信じられません。", "note": "予約確認のメールを3回見る。", "tip": "対処法"},
+ {"id": "platinum-sunday", "real": 0, "day": "sun", "color": "#d9d6cf", "name": "プラチナサンデー", "en": "Platinum Sunday", "code": "SUN · RARE", "when": "年に1回あるかないか", "next": "次の日曜日", "desc": "天気がよく、体調もよく、予定も宿題もない日曜日。年に1回あるかないかの、希少な日です。", "note": "何もしないで、ただ味わう。", "tip": "対処法"},
+ {"id": "lavender-monday", "real": 0, "day": "mon", "color": "#b9a7d6", "name": "ラベンダーマンデー", "en": "Lavender Monday", "code": "MON · AROMA", "when": "月曜日の朝", "next": "次の月曜日", "desc": "月曜の朝、リラックス効果のあるアロマを焚いたら、リラックスしすぎて二度寝してしまう日。", "note": "アロマは夜だけにする。", "tip": "対処法"},
+ {"id": "lavender-tuesday", "real": 0, "day": "tue", "color": "#b9a7d6", "name": "ラベンダーチューズデー", "en": "Lavender Tuesday", "code": "TUE · HAND CREAM", "when": "毎週火曜日", "next": "次の火曜日", "desc": "ラベンダーの香りのハンドクリームをたっぷり塗った直後に、キーボードを打たなければならない火曜日。", "note": "塗るのは昼休みの前に。", "tip": "対処法"},
+ {"id": "lavender-wednesday", "real": 0, "day": "wed", "color": "#b9a7d6", "name": "ラベンダーウェンズデー", "en": "Lavender Wednesday", "code": "WED · 現実逃避", "when": "毎週水曜日", "next": "次の水曜日", "desc": "水曜の昼休みに、北海道のラベンダー畑の写真を眺めて現実逃避する日。旅行サイトの予約画面までは開きます。", "note": "本当に予約してしまうのも一つの手です。", "tip": "対処法"},
+ {"id": "lavender-thursday", "real": 0, "day": "thu", "color": "#b9a7d6", "name": "ラベンダーサーズデー", "en": "Lavender Thursday", "code": "THU · 昼寝", "when": "毎週木曜日", "next": "次の木曜日", "desc": "ラベンダーのアイピローで「5分だけ」と昼寝をしたら、30分経っていた木曜日。", "note": "アラームは5分ではなく10分にする。", "tip": "対処法"},
+ {"id": "lavender-friday", "real": 0, "day": "fri", "color": "#b9a7d6", "name": "ラベンダーフライデー", "en": "Lavender Friday", "code": "FRI · ソフトクリーム", "when": "旅行先の金曜日", "next": "次の金曜日", "desc": "観光地でラベンダー味のソフトクリームに挑戦する金曜日。ひと口目は、少しだけ石けんの味がします。", "note": "バニラとのミックスにする。", "tip": "対処法"},
+ {"id": "lavender-saturday", "real": 0, "day": "sat", "color": "#b9a7d6", "name": "ラベンダーサタデー", "en": "Lavender Saturday", "code": "SAT · DRY FLOWER", "when": "毎週土曜日", "next": "次の土曜日", "desc": "ドライフラワー作りを始めた土曜日。数週間後、部屋じゅうが逆さに吊るした花だらけになっています。", "note": "吊るす場所を一か所に決める。", "tip": "対処法"},
+ {"id": "indigo-monday", "real": 0, "day": "mon", "color": "#2f3a6b", "name": "インディゴマンデー", "en": "Indigo Monday", "code": "MON · 05:30", "when": "月曜日の早朝", "next": "次の月曜日", "desc": "空がまだ藍色のうちに起きる早起きを始めた月曜日。続くのは、だいたい水曜日までです。", "note": "木曜日まで続いたら、自分をほめる。", "tip": "対処法"},
+ {"id": "indigo-tuesday", "real": 0, "day": "tue", "color": "#2f3a6b", "name": "インディゴチューズデー", "en": "Indigo Tuesday", "code": "TUE · 洗濯", "when": "毎週火曜日", "next": "次の火曜日", "desc": "新しいジーンズを初めて洗濯したら、一緒に洗った白いシャツが全部うっすら藍色に染まった火曜日。", "note": "最初の数回は、ジーンズだけで洗う。", "tip": "対処法"},
+ {"id": "indigo-wednesday", "real": 0, "day": "wed", "color": "#2f3a6b", "name": "インディゴウェンズデー", "en": "Indigo Wednesday", "code": "WED · DENIM", "when": "毎週水曜日", "next": "次の水曜日", "desc": "デニムのシャツとジーンズで出社したら、上下の色が微妙に違っていた水曜日。一日じゅう気になります。", "note": "上下どちらかを別の色にする。", "tip": "対処法"},
+ {"id": "indigo-thursday", "real": 0, "day": "thu", "color": "#2f3a6b", "name": "インディゴサーズデー", "en": "Indigo Thursday", "code": "THU · 23:45", "when": "木曜日の深夜", "next": "次の木曜日", "desc": "深夜のコンビニの青白い光に吸い寄せられ、気づけば新作スイーツを手にしている木曜日の夜。", "note": "財布を家に置いて散歩する。", "tip": "対処法"},
+ {"id": "indigo-friday", "real": 0, "day": "fri", "color": "#2f3a6b", "name": "インディゴフライデー", "en": "Indigo Friday", "code": "FRI · 04:30", "when": "金曜日の夜から朝", "next": "次の金曜日", "desc": "金曜の夜に映画を2本続けて見終わったら、窓の外の空が藍色から白み始めていた日。", "note": "2本目は土曜日に回す。", "tip": "対処法"},
+ {"id": "indigo-saturday", "real": 0, "day": "sat", "color": "#2f3a6b", "name": "インディゴサタデー", "en": "Indigo Saturday", "code": "SAT · 藍染め", "when": "藍染め体験の土曜日", "next": "次の土曜日", "desc": "藍染め体験に参加した土曜日。手が青く染まったまま、月曜日まで落ちません。", "note": "手袋はちゃんとはめる。", "tip": "対処法"},
+ {"id": "rose-tuesday", "real": 0, "day": "tue", "color": "#e8577b", "name": "ローズチューズデー", "en": "Rose Tuesday", "code": "TUE · BOUQUET", "when": "毎週火曜日", "next": "次の火曜日", "desc": "思い立ってバラの花束を買って帰った火曜日。家に花瓶がないことに、玄関で気づきます。", "note": "花束より先に花瓶を買う。", "tip": "対処法"},
+ {"id": "rose-wednesday", "real": 0, "day": "wed", "color": "#e8577b", "name": "ローズウェンズデー", "en": "Rose Wednesday", "code": "WED · ROSEHIP", "when": "毎週水曜日", "next": "次の水曜日", "desc": "おしゃれなカフェでローズヒップティーを頼んだら、思ったより酸っぱかった水曜日。", "note": "はちみつを入れる。", "tip": "対処法"},
+ {"id": "rose-thursday", "real": 0, "day": "thu", "color": "#e8577b", "name": "ローズサーズデー", "en": "Rose Thursday", "code": "THU · 企画書", "when": "毎週木曜日", "next": "次の木曜日", "desc": "企画書の売上予測があまりにバラ色で、会議の参加者が誰も突っ込めない木曜日。", "note": "グラフの縦軸を、まず確認する。", "tip": "対処法"},
+ {"id": "rose-friday", "real": 0, "day": "fri", "color": "#e8577b", "name": "ローズフライデー", "en": "Rose Friday", "code": "FRI · DRAMA", "when": "金曜日の夜", "next": "次の金曜日", "desc": "金曜の夜、家族で見ているドラマでバラの花束を渡す場面になり、居間が急に静かになる日。", "note": "お茶をいれに台所へ行く。", "tip": "対処法"},
+ {"id": "rose-saturday", "real": 0, "day": "sat", "color": "#e8577b", "name": "ローズサタデー", "en": "Rose Saturday", "code": "SAT · バラ園", "when": "バラ園に行った土曜日", "next": "次の土曜日", "desc": "バラ園に出かけた土曜日。案内板によると、見頃は先週でした。", "note": "出かける前に開花情報を確認する。", "tip": "対処法"},
+];
+
+const COLORS=[["black","黒"],["blue","青"],["green","緑"],["gray","灰"],["red","赤"],["yellow","黄"],["white","白"],["pink","ピンク"],["beige","ベージュ"],["orange","オレンジ"],["clear","透明"],["brown","茶"],["golden","金"],["sepia","セピア"],["silver","銀"],["purple","紫"],["marble","マーブル"],["mint","ミント"],["platinum","プラチナ"],["lavender","ラベンダー"],["indigo","藍"],["rose","バラ"]];
+const ALIAS={ash:"gray",grey:"gray"};
+const colorOf=e=>{const p=e.id.split("-")[0];return ALIAS[p]||p};
+const CI=Object.fromEntries(COLORS.map((c,i)=>[c[0],i])), DI=Object.fromEntries(DAYS.map((d,i)=>[d[0],i]));
+E.sort((a,b)=>CI[colorOf(a)]-CI[colorOf(b)]||DI[a.day]-DI[b.day]);
+
+const grid=document.getElementById("grid");
+const esc=s=>s.replace(/[&<>"]/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));
+const swatchBg=c=>c==="clear"?"":`background:${c}`;
+const dayLabel=k=>DAYS.find(d=>d[0]===k);
+
+// ---- counts + matrix ----
+const nReal=E.filter(e=>e.real).length, nFake=E.length-nReal;
+document.getElementById("tally").textContent=`${COLORS.length}色 × 7曜日 = ${E.length}通り（実在 ${nReal}・架空 ${nFake}）`;
+document.getElementById("matrix-lead").textContent=`本書に登場する${COLORS.length}色と7つの曜日の組み合わせ、${E.length}通りすべてを登録しました。マスにマウスを乗せると、実在か架空かがわかります。押すとその項目へ移動します。`;
+const byKey={}; E.forEach(e=>{byKey[colorOf(e)+"|"+e.day]=e});
+document.getElementById("matrix").innerHTML=
+  `<thead><tr><th scope="col" style="text-align:left;padding-left:12px;font-family:var(--f-body);font-size:12px;color:var(--muted)">色＼曜日</th>${DAYS.map(d=>`<th scope="col" class="${d[0]}">${d[1]}<small>${d[2]}</small></th>`).join("")}</tr></thead><tbody>`+
+  COLORS.map(([k,jp])=>{
+    const sample=E.find(e=>colorOf(e)===k);
+    return `<tr><th scope="row"><span class="dot ${k==="clear"?"checker":""}" style="${swatchBg(sample.color)}"></span>${jp}<small>${k.toUpperCase()}</small></th>`+
+      DAYS.map(([d])=>{const e=byKey[k+"|"+d];
+        return `<td>${e?`<a class="cell ${e.real?"r":"f"}" href="#${e.id}" title="${esc(e.name)}" aria-label="${esc(e.name)}"><span class="q" aria-hidden="true">？</span><span class="a" aria-hidden="true">${e.real?"実在":"架空"}</span></a>`:""}</td>`}).join("")+`</tr>`;
+  }).join("")+`</tbody>`;
+
+E.forEach(e=>{
+  const d=dayLabel(e.day);
+  const el=document.createElement("article");
+  el.className="chip "+(e.real?"real":"fake");
+  el.id=e.id; el.dataset.kind=e.real?"real":"fake"; el.dataset.day=e.day;
+  el.innerHTML=`
+    <div class="swatch ${e.color==="clear"?"clear":""}" style="${swatchBg(e.color)}">
+      <span class="hex">${e.color==="clear"?"#00000000":e.color.startsWith("linear")?"MIXED":e.color.toUpperCase()}</span>
+      <span class="stamp ${e.real?"real":"fake"}">${e.real?"実在":"架空"}</span>
+    </div>
+    <div class="body">
+      <div class="code-row"><div class="code">${d[2]} · ${esc(e.code)}</div><button type="button" class="share" data-id="${e.id}" aria-label="${esc(e.name)}へのリンクを作る">リンクをコピー</button></div>
+      <h3 class="name">${esc(e.name)}</h3>
+      <div class="en">${esc(e.en)}</div>
+      <dl><dt>曜日</dt><dd>${d[1]}曜日</dd><dt>いつ</dt><dd>${esc(e.when)}</dd><dt>次回</dt><dd>${esc(e.next)}</dd></dl>
+      <p class="desc">${esc(e.desc)}</p>
+      <p class="note"><b>${e.tip||"豆知識"}</b>${esc(e.note)}</p>
+    </div>`;
+  grid.appendChild(el);
+});
+
+const dayFilters=document.getElementById("dayfilters");
+dayFilters.innerHTML=`<button type="button" id="d-all" data-d="all" aria-pressed="true">全曜日</button>`+DAYS.map(d=>`<button type="button" id="d-${d[0]}" data-d="${d[0]}" aria-pressed="false">${d[1]}</button>`).join("");
+let F={kind:"all",day:"all"};
+function applyFilter(kind,day){
+  if(kind)F.kind=kind; if(day)F.day=day;
+  document.querySelectorAll("[data-f]").forEach(b=>b.setAttribute("aria-pressed",String(b.dataset.f===F.kind)));
+  document.querySelectorAll("[data-d]").forEach(b=>b.setAttribute("aria-pressed",String(b.dataset.d===F.day)));
+  document.querySelectorAll(".chip").forEach(el=>{el.hidden=!((F.kind==="all"||el.dataset.kind===F.kind)&&(F.day==="all"||el.dataset.day===F.day))});
+  try{localStorage.setItem("iroyoubi-filter",JSON.stringify(F))}catch(_){}
+}
+document.querySelectorAll("[data-f]").forEach(b=>b.addEventListener("click",()=>applyFilter(b.dataset.f,null)));
+document.querySelectorAll("[data-d]").forEach(b=>b.addEventListener("click",()=>applyFilter(null,b.dataset.d)));
+// ---- quiz ----
+const quiz=document.getElementById("quiz"), ROUND=10;
+let deck=[], qi=0, marks=[], answered=false, hint=false;
+const shuffle=a=>{a=a.slice();for(let i=a.length-1;i>0;i--){const j=Math.floor(Math.random()*(i+1));[a[i],a[j]]=[a[j],a[i]]}return a};
+function startQuiz(){
+  // 実在と架空を半分ずつ出題（架空のほうがずっと多いため）
+  const nr=4+Math.floor(Math.random()*3);
+  deck=shuffle([...shuffle(E.filter(e=>e.real)).slice(0,nr),...shuffle(E.filter(e=>!e.real)).slice(0,ROUND-nr)]);
+  qi=0;marks=[];renderQ();
+}
+function bar(){return `<div class="q-progress" aria-hidden="true">${deck.map((_,i)=>`<i class="${marks[i]===true?"ok":marks[i]===false?"ng":""}"></i>`).join("")}</div>`}
+function renderQ(pick){
+  const e=deck[qi], d=dayLabel(e.day), done=pick!==undefined;
+  const ok=done&&((pick==="real")===!!e.real);
+  quiz.innerHTML=`
+    <div class="swatch ${e.color==="clear"?"clear":""}" style="${swatchBg(e.color)}">
+      ${done?`<span class="stamp ${e.real?"real":"fake"}">${e.real?"実在":"架空"}</span>`:""}
+    </div>
+    <div class="q-main">
+      <div class="q-top"><span>Q${qi+1} / ${ROUND} · ${d[2]}</span>${bar()}</div>
+      <h3 class="q-name">${esc(e.name)}</h3>
+      <div class="en">${esc(e.en)} · ${d[1]}曜日</div>
+      <p class="q-q">この色曜日は、実在する？ それとも架空？</p>
+      <div class="q-btns">
+        <button type="button" id="q-real" class="a-real ${pick==="real"?"picked":""}" ${done?"disabled":""}>実在</button>
+        <button type="button" id="q-fake" class="a-fake ${pick==="fake"?"picked":""}" ${done?"disabled":""}>架空</button>
+      </div>
+      ${!done?`<div class="q-sub">${hint?`<p class="q-hint">ヒント：${esc(e.when)}</p>`:`<button type="button" id="q-hint">ヒントを見る（いつ？）</button>`}</div>`:""}
+      ${done?`<div class="q-result">
+        <div class="q-verdict ${ok?"ok":"ng"}">${ok?"正解！":"ざんねん！"}<span class="stamp ${e.real?"real":"fake"}">${e.real?"実在":"架空"}</span></div>
+        <p>${esc(e.desc)}</p>
+        <a href="#${e.id}">見本帳でくわしく見る</a>
+        <div class="q-sub"><button type="button" id="q-next" class="primary">${qi+1<ROUND?"次の問題へ":"結果を見る"}</button></div>
+      </div>`:""}
+    </div>`;
+  if(!done){
+    quiz.querySelector("#q-real").onclick=()=>answer("real");
+    quiz.querySelector("#q-fake").onclick=()=>answer("fake");
+    const h=quiz.querySelector("#q-hint"); if(h) h.onclick=()=>{hint=true;renderQ()};
+  }else{
+    quiz.querySelector("#q-next").onclick=()=>{qi++;hint=false;qi<ROUND?renderQ():renderEnd()};
+  }
+}
+function answer(p){const e=deck[qi];marks[qi]=(p==="real")===!!e.real;renderQ(p);quiz.querySelector("#q-next").focus({preventScroll:true})}
+function renderEnd(){
+  const s=marks.filter(Boolean).length;
+  const msg=s===10?"色曜日マスター。カレンダーがすべて色づいて見えています。":
+    s>=8?"かなりの色曜日通。ベージュサーズデーにも気づけるレベルです。":
+    s>=5?"まずまず。インディゴサンデーの夜に見本帳を読み返しましょう。":
+    "現実と架空の区別がマーブルウェンズデー状態です。もう一度どうぞ。";
+  quiz.innerHTML=`
+    <div class="swatch" style="background:linear-gradient(180deg,${deck.map(e=>e.color==="clear"?"transparent":e.color.startsWith("linear")?"#b9a7d6":e.color).join(",")})"></div>
+    <div class="q-main">
+      <div class="q-top"><span>RESULT</span>${bar()}</div>
+      <p class="q-final">${s}<span style="font-size:.4em"> / ${ROUND} 問正解</span></p>
+      <p class="desc">${msg}</p>
+      <div class="q-sub"><button type="button" id="q-again" class="primary">もう一度挑戦する</button></div>
+    </div>`;
+  quiz.querySelector("#q-again").onclick=startQuiz;
+}
+startQuiz();
+
+// ---- share: each entry is addressable as #<id> ----
+const toast=document.getElementById("toast"); let toastT;
+function showToast(t){toast.textContent=t;toast.hidden=false;clearTimeout(toastT);toastT=setTimeout(()=>{toast.hidden=true},4200)}
+function focusEntry(id,smooth){
+  const el=document.getElementById(id);
+  if(!el||!el.classList.contains("chip"))return false;
+  if(el.hidden)applyFilter("all","all");
+  el.scrollIntoView({behavior:smooth&&!matchMedia("(prefers-reduced-motion: reduce)").matches?"smooth":"auto",block:"center"});
+  return true;
+}
+grid.addEventListener("click",ev=>{
+  const b=ev.target.closest(".share"); if(!b)return;
+  const id=b.dataset.id, e=E.find(x=>x.id===id);
+  if(location.hash==="#"+id) focusEntry(id,true); else location.hash=id;
+  const url=location.origin+location.pathname+"#"+id;
+  const ok=()=>showToast(`「${e.name}」へのリンクをコピーしました`);
+  const ng=()=>showToast(`「${e.name}」へのリンクにしました。アドレスバーのURLをコピーしてください`);
+  try{navigator.clipboard.writeText(url).then(ok,ng)}catch(_){ng()}
+});
+addEventListener("hashchange",()=>focusEntry(location.hash.slice(1),true));
+
+let saved={kind:"all",day:"all"};
+try{const v=JSON.parse(localStorage.getItem("iroyoubi-filter")||"null");if(v&&v.kind&&v.day)saved=v}catch(_){}
+applyFilter(saved.kind,saved.day);
+if(location.hash) requestAnimationFrame(()=>focusEntry(location.hash.slice(1),false));
+</script>
+
+</body>
+</html>
