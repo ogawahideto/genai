@@ -1,0 +1,568 @@
+<!doctype html>
+<!--
+AI Model: 記録なし（後から追記）
+User Prompt: 記録なし（後から追記）
+AI Approach:
+  - 古墳時代から現在までの27時点を時代帯のタブで切り替え、各政権の版図をSVG地図で塗り分ける
+  - 支配の強さを8段階（本拠地／支配／一部を支配／間接支配／名目的な支配／対立政権の支配／支配外／他国の施政下）で区別。
+    「形の上だけの主従関係」と「実際に治めていた範囲」を分けて判定する
+  - 一部支配＝斜線、名目的な支配＝点、他国の施政下＝クロスハッチ、軍事占領＝斜線（別色）をSVG <pattern> で表現
+  - 地域区分は都道府県ではなく歴史に合わせた72地域（岩手を5分割、福島を会津／中通り／浜通り、鳥取を因幡／伯耆、
+    鹿児島を薩摩／大隅／種子島屋久島／奄美、北海道を和人地／蝦夷地／北方領土 など）。旧国名も併記
+  - 1933年以降の時点はアジア太平洋の広域地図に自動で切り替え、満州国・占領地・南洋群島などを表示。タブで日本列島と行き来できる
+  - 時代ごとに summary（概要）／basis（判定根拠）／notes（地域別の注記）を持ち、地図の地域をタップすると注記が出る
+  - 地図データは data/japan.js（国土地理院「地球地図日本」）と data/asia.js（Natural Earth）に分離し、SVGパスとして事前変換
+  - 前後ボタン・矢印キー・自動再生（2.2秒ごと）、凡例の地域数カウント、ライト／ダークテーマ対応、
+    prefers-reduced-motion 対応、明朝体（Shippori Mincho B1）で古地図ふうの見た目
+Implementation Intent:
+  「日本の領土は昔どこまでだったのか」を、支配の強さの違いまで含めて一目で見られるようにする歴史地図。
+  年表の文章では伝わりにくい版図の広がり／縮みを時代送りで体感し、判定根拠と地域ごとの注記で
+  「なぜそう塗られているのか」まで確かめられることを目指した。
+-->
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<style>:root{padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}body{margin:0;font:14px system-ui,sans-serif}img{max-width:100%}</style>
+<title>日本政権の版図</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Shippori+Mincho+B1:wght@600;800&family=Zen+Kaku+Gothic+New:wght@400;500;700&display=swap">
+<style>
+/* Layout: 古地図の写しのように地図を主役に置き、年代の帯で時代をめくる。右（狭い画面では下）に時代の解説。 */
+:root{
+  --bg:#f2f4f5; --surface:#ffffff; --fg:#17212b; --muted:#5a6774; --line:#d3dae0;
+  --sea:#d3dee7; --land-out:#fbfaf6; --edge:#ffffff;
+  --core:#14304d; --rule:#3a6894; --indirect:#a9c2d9; --foreign:#8b5c86; --occupied:#c2862c; --rival:#a2574c;
+  --accent:#2b5884; --accent-ink:#ffffff;
+  --f-display:"Shippori Mincho B1","Hiragino Mincho ProN","Yu Mincho",serif;
+  --f-body:"Zen Kaku Gothic New","Hiragino Sans","Yu Gothic",system-ui,sans-serif;
+}
+@media (prefers-color-scheme: dark){:root:not([data-theme="light"]){
+  --bg:#0e141a; --surface:#151d25; --fg:#e2e8ed; --muted:#93a0ac; --line:#29343f;
+  --sea:#0b1117; --land-out:#2a3540; --edge:#0e141a;
+  --core:#bcd8f3; --rule:#5b8ebf; --indirect:#2f4b67; --foreign:#a87ea4; --occupied:#d6a04c; --rival:#c27b6f;
+  --accent:#86b5e2; --accent-ink:#0e141a; color-scheme:dark;}}
+:root[data-theme="dark"]{
+  --bg:#0e141a; --surface:#151d25; --fg:#e2e8ed; --muted:#93a0ac; --line:#29343f;
+  --sea:#0b1117; --land-out:#2a3540; --edge:#0e141a;
+  --core:#bcd8f3; --rule:#5b8ebf; --indirect:#2f4b67; --foreign:#a87ea4; --occupied:#d6a04c; --rival:#c27b6f;
+  --accent:#86b5e2; --accent-ink:#0e141a; color-scheme:dark;}
+
+*{box-sizing:border-box}
+[hidden]{display:none!important}
+body{background:var(--bg);color:var(--fg);font-family:var(--f-body);font-size:15px;line-height:1.7;
+  padding-left:max(16px,env(safe-area-inset-left,0px));padding-right:max(16px,env(safe-area-inset-right,0px));padding-block:20px 32px}
+.wrap{max-width:1180px;margin:0 auto;display:flex;flex-direction:column;gap:16px}
+header{display:flex;flex-wrap:wrap;align-items:baseline;justify-content:space-between;gap:4px 16px}
+h1{font-family:var(--f-display);font-weight:800;font-size:clamp(1.5rem,3.6vw,2.1rem);letter-spacing:.04em;margin:0;line-height:1.3}
+.sub{color:var(--muted);font-size:.85rem;margin:0}
+
+/* timeline */
+.timeline{display:flex;align-items:center;gap:8px}
+.navbtn{flex:none;width:40px;height:40px;border-radius:50%;border:1px solid var(--line);background:var(--surface);color:var(--fg);
+  font-size:1rem;cursor:pointer;display:grid;place-items:center}
+.navbtn:hover{border-color:var(--accent)}
+.navbtn:disabled{opacity:.35;cursor:default}
+.navbtn[aria-pressed="true"]{background:var(--accent);color:var(--accent-ink);border-color:var(--accent)}
+.eras{flex:1;min-width:0;display:flex;gap:6px;overflow-x:auto;scroll-snap-type:x proximity;padding:4px 2px 8px;scrollbar-width:thin}
+.era{flex:none;scroll-snap-align:center;border:1px solid var(--line);background:var(--surface);color:var(--fg);border-radius:8px;
+  padding:6px 10px 5px;cursor:pointer;text-align:left;font-family:var(--f-body);line-height:1.3;min-width:5.6em}
+.era b{display:block;font-weight:700;font-size:.82rem;white-space:nowrap}
+.era small{display:block;color:var(--muted);font-size:.72rem;font-variant-numeric:tabular-nums;white-space:nowrap}
+.era[aria-current="true"]{background:var(--accent);border-color:var(--accent);color:var(--accent-ink)}
+.era[aria-current="true"] small{color:var(--accent-ink);opacity:.85}
+button:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+
+/* main */
+.main{display:grid;grid-template-columns:minmax(0,1.55fr) minmax(0,1fr);gap:20px;align-items:start}
+@media (max-width:820px){.main{grid-template-columns:minmax(0,1fr)}}
+.mapbox{background:var(--sea);border-radius:10px;position:relative;overflow:hidden}
+svg.map{display:block;width:100%;height:auto}
+.pref{stroke:var(--edge);stroke-width:.45;stroke-linejoin:round;cursor:pointer;transition:fill .45s ease}
+.pref:hover{stroke:var(--fg);stroke-width:.9}
+.pref.sel{stroke:var(--fg);stroke-width:1.4}
+.s-core{fill:var(--core)} .s-rule{fill:var(--rule)} .s-partial{fill:url(#hatch)} .s-indirect{fill:var(--indirect)}
+.s-rival{fill:var(--rival)} .s-occupied{fill:var(--occupied)} .s-occpartial{fill:url(#occhatch)}
+.abg{fill:var(--land-out);stroke:var(--muted);stroke-opacity:.35;stroke-width:.4}
+.reg{stroke:none} .reg.s-out{display:none}
+.mk{stroke:var(--fg);stroke-width:1.2;cursor:pointer}
+.mk.s-out{display:none}
+.alab{fill:var(--fg);font-family:var(--f-display);font-weight:800;font-size:15px;paint-order:stroke;stroke:var(--sea);stroke-width:4px;stroke-linejoin:round;pointer-events:none}
+.viewtabs{position:absolute;top:10px;left:10px;display:flex;background:var(--surface);border:1px solid var(--line);border-radius:8px;padding:3px;gap:2px;z-index:2}
+.viewtabs button{border:0;background:transparent;color:var(--muted);font:inherit;font-size:.8rem;padding:4px 10px;border-radius:6px;cursor:pointer}
+.viewtabs button[aria-pressed="true"]{background:var(--accent);color:var(--accent-ink)}
+.s-nominal{fill:url(#dots)} .s-out{fill:var(--land-out);stroke:var(--muted);stroke-opacity:.45} .s-foreign{fill:url(#cross)}
+.inset{fill:none;stroke:var(--muted);stroke-width:.6;stroke-dasharray:3 2}
+.inset-lab{fill:var(--muted);font-size:9px;font-family:var(--f-body)}
+.cap-dot{fill:var(--bg);stroke:var(--fg);stroke-width:1.6}
+.cap-lab{fill:var(--fg);font-family:var(--f-display);font-weight:800;font-size:14px;paint-order:stroke;stroke:var(--sea);stroke-width:4px;stroke-linejoin:round}
+.watermark{position:absolute;left:14px;bottom:10px;font-family:var(--f-display);font-weight:800;color:var(--fg);opacity:.08;
+  font-size:clamp(2.4rem,8vw,5rem);line-height:1;pointer-events:none;font-variant-numeric:tabular-nums}
+
+aside{display:flex;flex-direction:column;gap:16px;min-width:0}
+.card{background:var(--surface);border:1px solid var(--line);border-radius:10px;padding:16px 18px}
+.eyebrow{font-size:.75rem;letter-spacing:.12em;color:var(--muted);margin:0}
+h2{font-family:var(--f-display);font-weight:800;font-size:1.6rem;line-height:1.35;margin:2px 0 6px;text-wrap:balance}
+.meta{display:flex;flex-wrap:wrap;gap:4px 16px;font-size:.84rem;color:var(--muted);margin:0 0 10px}
+.meta span b{color:var(--fg);font-weight:500}
+.summary{margin:0}
+.basis{margin:12px 0 0;padding:10px 12px;background:var(--bg);border-radius:6px;font-size:.84rem;color:var(--muted);line-height:1.65}
+.basis b{display:block;font-weight:500;color:var(--fg);font-size:.75rem;letter-spacing:.1em;margin-bottom:2px}
+.overseas{margin-top:12px;border-top:1px solid var(--line);padding-top:10px}
+.overseas h3,.card h3{font-size:.78rem;letter-spacing:.1em;color:var(--muted);font-weight:500;margin:0 0 6px}
+.overseas ul{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:3px;font-size:.86rem}
+.overseas li{display:flex;gap:10px}
+.overseas .yr{font-variant-numeric:tabular-nums;color:var(--muted);flex:none;width:3.2em}
+
+.legend{list-style:none;margin:0;padding:0;display:grid;grid-template-columns:1fr auto;gap:6px 12px;font-size:.88rem}
+.legend li{display:contents}
+.legend .k{display:flex;align-items:center;gap:8px}
+.legend .n{text-align:right;font-variant-numeric:tabular-nums;color:var(--muted)}
+.legend li.zero .k,.legend li.zero .n{opacity:.4}
+.sw{width:22px;height:14px;border-radius:3px;flex:none;border:1px solid var(--line)}
+.sw svg{display:block;width:100%;height:100%}
+.note{font-size:.75rem;color:var(--muted);margin:10px 0 0}
+
+.detail .name{font-family:var(--f-display);font-weight:800;font-size:1.25rem;margin:0}
+.pill{display:inline-block;font-size:.75rem;padding:1px 9px;border-radius:99px;margin:4px 0 6px;font-weight:500}
+.p-core{background:var(--core);color:var(--bg)} .p-rule{background:var(--rule);color:#fff}
+.p-partial{background:transparent;border:1px dashed var(--rule);color:var(--fg)} .p-indirect{background:var(--indirect);color:var(--fg)}
+.p-nominal{background:transparent;border:1px dotted var(--rule);color:var(--fg)} .p-rival{background:var(--rival);color:#fff} .p-occupied{background:var(--occupied);color:#1b1408} .p-occpartial{background:transparent;border:1px dashed var(--occupied);color:var(--fg)} .p-out{background:transparent;border:1px solid var(--line);color:var(--muted)} .p-foreign{background:var(--foreign);color:#fff}
+.detail p{margin:0;font-size:.92rem}
+.hint{color:var(--muted);font-size:.88rem;margin:0}
+footer{color:var(--muted);font-size:.75rem;line-height:1.6}
+@media (prefers-reduced-motion: reduce){.pref{transition:none}}
+</style>
+</head>
+<body>
+
+
+<svg width="0" height="0" style="position:absolute" aria-hidden="true">
+        <defs>
+          <pattern id="hatch" patternUnits="userSpaceOnUse" width="4" height="4" patternTransform="rotate(45)">
+            <rect width="4" height="4" style="fill:var(--land-out)"></rect>
+            <rect width="2" height="4" style="fill:var(--rule)"></rect>
+          </pattern>
+          <pattern id="cross" patternUnits="userSpaceOnUse" width="4" height="4" patternTransform="rotate(-45)">
+            <rect width="4" height="4" style="fill:var(--land-out)"></rect>
+            <rect width="2.4" height="4" style="fill:var(--foreign)"></rect>
+          </pattern>
+          <pattern id="dots" patternUnits="userSpaceOnUse" width="4" height="4">
+            <rect width="4" height="4" style="fill:var(--land-out)"></rect>
+            <circle cx="2" cy="2" r="0.9" style="fill:var(--rule)"></circle>
+          </pattern>
+          <pattern id="occhatch" patternUnits="userSpaceOnUse" width="4" height="4" patternTransform="rotate(45)">
+            <rect width="4" height="4" style="fill:var(--land-out)"></rect>
+            <rect width="2" height="4" style="fill:var(--occupied)"></rect>
+          </pattern>
+        </defs>
+</svg>
+<div class="wrap">
+  <header>
+    <h1>日本政権の版図</h1>
+    <p class="sub">各時代の政権が、日本列島とその周辺のどこまでを支配していたか</p>
+  </header>
+
+  <div class="timeline">
+    <button class="navbtn" id="prev" aria-label="前の時代">◀</button>
+    <div class="eras" id="eras" role="tablist" aria-label="時代"></div>
+    <button class="navbtn" id="next" aria-label="次の時代">▶</button>
+    <button class="navbtn" id="play" aria-label="自動で時代を進める" aria-pressed="false">▶▶</button>
+  </div>
+
+  <div class="main">
+    <div class="mapbox">
+      <div class="viewtabs" id="viewtabs" hidden>
+        <button type="button" data-view="asia" aria-pressed="true">アジア太平洋</button>
+        <button type="button" data-view="japan" aria-pressed="false">日本列島</button>
+      </div>
+      <svg class="map" id="map" viewBox="0 0 640 560" role="img" aria-label="日本地図">
+
+        <g id="prefs"></g>
+        <g id="cap"><circle class="cap-dot" r="4.5"></circle><text class="cap-lab"></text></g>
+      </svg>
+      <svg class="map" id="asia" viewBox="0 0 800 640" role="img" aria-label="アジア太平洋の地図" hidden>
+        <defs id="aclips"></defs>
+        <g id="abg"></g><g id="acountries"></g><g id="aregions"></g><g id="amarkers"></g><g id="alabels"></g>
+        <g id="acap"><circle class="cap-dot" r="4.5"></circle><text class="cap-lab"></text></g>
+      </svg>
+      <div class="watermark" id="wm"></div>
+    </div>
+
+    <aside>
+      <section class="card" aria-live="polite">
+        <p class="eyebrow" id="period"></p>
+        <h2 id="regime"></h2>
+        <p class="meta"><span>基準年 <b id="year"></b></span><span>拠点 <b id="base"></b></span></p>
+        <p class="summary" id="summary"></p>
+        <p class="basis"><b>判定の根拠</b><span id="basis"></span></p>
+        <div class="overseas" id="overseas" hidden>
+          <h3>本土の外の支配地</h3>
+          <ul id="overseasList"></ul>
+        </div>
+      </section>
+
+      <section class="card detail" id="detail" aria-live="polite">
+        <p class="hint">地図上の地域をタップすると、この時代の様子が表示されます。</p>
+      </section>
+
+      <section class="card">
+        <h3>凡例（地域数）</h3>
+        <ul class="legend" id="legend"></ul>
+        <p class="note">都道府県のうち、支配の境目になった地域は旧国や地方に分けています（計72地域）。</p>
+      </section>
+    </aside>
+  </div>
+
+  <footer>
+    各時代の政権が実際に治めていた範囲を基準に判定し、形の上だけの主従関係は「名目的な支配」として区別しています。境界は現在の都道府県や市町村の境に置き換えた概略です。古代の範囲は古墳や城柵の分布などからの推定で、諸説あります。地図データ：国土地理院「地球地図日本」、Natural Earth（world-atlas経由）。
+  </footer>
+</div>
+
+<script src="data/japan.js"></script>
+<script src="data/asia.js"></script>
+<script>
+let JP=null;
+
+const UNITS={
+"01w":["北海道南西部（和人地）","松前地"],"01e":["北海道（蝦夷地）","蝦夷地"],"01n":["北方領土","千島南部（国後・択捉など）"],
+"02t":["青森西部（津軽）","陸奥・津軽"],"02n":["青森東部・下北（南部）","陸奥・糠部"],
+"03s":["岩手南部（一関・平泉・気仙）","陸奥・磐井・気仙"],"03i":["岩手中部（奥州・北上・花巻）","陸奥・胆沢・江刺・和賀・稗貫"],"03m":["岩手中北部（盛岡・紫波）","陸奥・斯波・岩手"],"03n":["岩手北部・沿岸（二戸・久慈・宮古・遠野）","陸奥・糠部・閉伊"],
+"04s":["宮城南部（仙台・名取）","陸奥・名取・宮城・柴田・伊具など"],"04n":["宮城北部（大崎・栗原・石巻）","陸奥・大崎・栗原・牡鹿など"],
+"05n":["秋田北部（秋田・能代・大館）","出羽・秋田・檜山・比内"],"05s":["秋田南部（横手・大仙・由利）","出羽・雄勝・平鹿・山本・由利"],
+"06s":["山形・庄内","出羽・田川・飽海"],"06m":["山形・村山・最上","出羽・村山・最上"],"06o":["山形・置賜","出羽・置賜"],
+"07a":["福島・会津","陸奥・会津"],"07n":["福島・中通り","陸奥・信夫・安積・白河など"],"07h":["福島・浜通り","陸奥・磐城・標葉・行方など"],
+"08":["茨城","常陸"],"09":["栃木","下野"],"10":["群馬","上野"],"11":["埼玉","武蔵"],"12":["千葉","上総・下総・安房"],
+"13":["東京","武蔵"],"13i":["伊豆諸島","伊豆"],"13o":["小笠原諸島",""],"14":["神奈川","相模・武蔵"],
+"15":["新潟（越後）","越後"],"15s":["佐渡","佐渡"],"16":["富山","越中"],"17":["石川","加賀・能登"],"18":["福井","越前・若狭"],"19":["山梨","甲斐"],"20":["長野","信濃"],
+"21":["岐阜南部（美濃）","美濃"],"21h":["岐阜北部（飛騨）","飛騨"],
+"22":["静岡中部（駿河）","駿河"],"22i":["伊豆半島","伊豆"],"22t":["静岡西部（遠江）","遠江"],
+"23":["愛知","尾張・三河"],"24":["三重","伊勢・伊賀・志摩"],"25":["滋賀","近江"],
+"26":["京都南部（山城）","山城"],"26t":["京都中北部（丹波・丹後）","丹波・丹後"],"27":["大阪","摂津・河内・和泉"],"28":["兵庫","播磨・但馬・淡路・摂津・丹波"],
+"29":["奈良北部（大和）","大和"],"29y":["奈良南部（吉野）","大和・吉野"],"30":["和歌山","紀伊"],
+"31i":["鳥取東部（因幡）","因幡"],"31h":["鳥取西部（伯耆）","伯耆"],"32":["島根","出雲・石見・隠岐"],
+"33":["岡山東部・北部（備前・美作）","備前・美作"],"33b":["岡山西部（備中）","備中"],"34":["広島","安芸・備後"],"35":["山口","周防・長門"],
+"36":["徳島","阿波"],"37":["香川","讃岐"],"38":["愛媛","伊予"],"39":["高知","土佐"],
+"40":["福岡","筑前・筑後・豊前"],"41":["佐賀","肥前"],"42":["長崎","肥前・壱岐・対馬"],"43":["熊本","肥後"],"44":["大分","豊後"],"45":["宮崎","日向"],
+"46":["鹿児島西部（薩摩）","薩摩"],"46o":["鹿児島東部（大隅）","大隅"],"46t":["種子島・屋久島","多褹・大隅"],"46a":["奄美・トカラ",""],"47":["沖縄","琉球"]};
+const UIDS=Object.keys(UNITS);
+const NAMES={},OLD={};UIDS.forEach(u=>{NAMES[u]=UNITS[u][0];OLD[u]=UNITS[u][1]});
+const PARENT=u=>u.length>2&&!["01n","13o","46a"].includes(u)?u.slice(0,2):u;
+const IDS=[...new Set(UIDS.map(PARENT))].concat(["01"]).filter((v,i,a)=>a.indexOf(v)===i);
+const stOf=(e,u)=>{if(u in e.st)return e.st[u];const v=e.st[PARENT(u)]||"out";return v==="core"?"rule":v};
+const noteOf=(e,u)=>e.notes&&(e.notes[u]||e.notes[PARENT(u)]);
+const JKEYS=["core","rule","partial","indirect","nominal","rival","out","foreign"];
+const STATUS={rival:"対立する政権の支配",occupied:"軍事占領",occpartial:"一部を占領",core:"本拠地",rule:"支配",partial:"一部を支配",indirect:"間接支配（服属・同盟）",nominal:"名目的な支配",out:"支配外",foreign:"他国の施政下"};
+const STATUS_TEXT={rival:"この政権と争う別の政権が治めていた。",core:"政権の本拠が置かれた地域。",rule:"政権の支配が及んでいた地域。",partial:"地域の一部にだけ支配が及んでいた。",indirect:"服属や同盟、地元の有力者を通じた統治などで、実際に従えていた。",nominal:"形の上では従っていたが、実際の統治は地元の勢力が行っていた。",out:"この政権の支配の外にあった。",foreign:"他国が施政権を握っていた。"};
+
+const r=(a,b)=>{const o=[];for(let i=a;i<=b;i++)o.push(String(i).padStart(2,"0"));return o};
+const ALL_MAIN=r(2,46); // 本州・四国・九州（北海道・沖縄・離島を除く）
+function make(def,base,ov){const s={};IDS.forEach(id=>s[id]=def);UIDS.forEach(u=>{if(PARENT(u)!==u)delete s[u]});Object.entries(base||{}).forEach(([k,list])=>list.forEach(id=>s[id]=k));return Object.assign(s,ov||{})}
+
+const OFF=["01","01n","47","46a","13o"];
+const ERAS=[
+{key:"kofun1",chip:"古墳前期",chipYr:"4世紀",period:"古墳時代前期",regime:"ヤマト王権の成立",year:"4世紀中頃",base:"大和（奈良盆地）",capName:"大和",wm:"350",
+ summary:"奈良盆地の大王を盟主に、各地の首長がゆるやかに連合した段階です。王権が直接治めたのは大和だけで、ほかの地域の首長とは同盟に近い関係でした。",
+ basis:"前方後円墳・前方後方墳の分布を、王権との政治的なつながりの広がりとみなして間接支配としました。古墳が点在するだけの地域は一部支配としています。範囲には諸説あります。",
+ st:make("out",{core:["29"],indirect:["27","26","28","30","24","25","31","32","33","34","35","36","37","38","40","41","43","44","45","46o","18","17","16","21","23","22","20","19","10","12","08","09","11","13","14","07","06o"],partial:["15"]},{"29y":"indirect","21h":"partial","15s":"out","13i":"out","46t":"out"}),
+ notes:{"29":"箸墓古墳など、初期の巨大前方後円墳が集中する。","40":"北部九州の首長は大陸との交易路を押さえ、王権と結んだ。","07a":"会津大塚山古墳（全長約114m）は4世紀の前方後円墳で、三角縁神獣鏡が出土した。","07n":"郡山市の大安場古墳など、前方後方墳が築かれた。","07h":"いわき市の玉山古墳など、海沿いにも前方後円墳がある。","06o":"南陽市の稲荷森古墳（全長約96m）は東北有数の前期古墳。","46o":"肝付町の塚崎古墳群に4世紀の前方後円墳がある。","46":"薩摩には前方後円墳がほとんどない。","15":"新潟市の菖蒲塚古墳など、日本海側の北限にあたる古墳が点在する。","04s":"4世紀後半には仙台平野にも遠見塚古墳などが現れるが、この時点では王権の外。","39":"この時期の大型古墳は見つかっていない。"}},
+{key:"kofun2",chip:"古墳中期",chipYr:"5世紀",period:"古墳時代中期",regime:"ヤマト王権（倭の五王）",year:"471年頃",base:"大和・河内",capName:"河内",wm:"471",
+ summary:"大仙陵古墳など巨大古墳が築かれた時代。ワカタケル大王（雄略天皇）の名を刻んだ刀剣が埼玉と熊本で見つかり、東西の首長が大王に仕えていたことがわかります。",
+ basis:"地方は各地の首長が治めており、王権が直接治めたのは大和・河内に限られます。刀剣銘と古墳の分布から、大王に仕えた首長の範囲を間接支配としました。",
+ st:make("indirect",{core:["27","29"],out:OFF.concat(["02","03","05","06","46","46t","04n","15s"]),partial:["15"]},{"06o":"indirect","03i":"nominal"}),
+ notes:{"11":"稲荷山古墳の鉄剣（471年）に、大王に仕えた豪族の系譜とワカタケル大王の名が刻まれている。","43":"江田船山古墳の大刀にも同じ大王の名がある。","27":"百舌鳥・古市古墳群。大仙陵古墳は日本最大。","46":"薩摩には隼人が住み、王権の支配は及ばない。","46o":"大崎町の横瀬古墳や東串良町の唐仁大塚古墳など、大隅には大型の前方後円墳が築かれた。","04s":"名取市の雷神山古墳（全長168m）は東北最大の古墳。","03i":"奥州市の角塚古墳は日本最北の前方後円墳。周りに王権の支配が及んだわけではなく、首長との交流を示すとされる。","06o":"置賜地方には古墳が続いて築かれた。","15":"越後の古墳は蒲原平野より南に限られる。"}},
+{key:"kofun3",chip:"古墳後期",chipYr:"6世紀",period:"古墳時代後期",regime:"ヤマト王権（国造制）",year:"570年頃",base:"大和",capName:"大和",wm:"570",
+ summary:"527年の磐井の乱を鎮めた後、王権は地方の首長を国造に任じ、直轄地の屯倉を各地に置きました。首長の連合から、王権が地方を組み込む仕組みへ移っていきます。",
+ basis:"畿内を王権の直轄、国造が置かれた地域を間接支配としました。国造は地元の首長がそのまま任じられたため、直接支配とはしていません。",
+ st:make("indirect",{core:["29"],rule:["27"],partial:["26","28"],out:OFF.concat(["02","03","05","06","04n","46","46t"])},{"46o":"nominal","29y":"indirect","26t":"indirect"}),
+ notes:{"40":"527年に筑紫君磐井が反乱。鎮圧後、糟屋屯倉が置かれた。","07n":"阿尺・信夫・白河・石背などの国造が置かれた。","07h":"石城・染羽・浮田などの国造が置かれ、王権の北の端となった。","04s":"南端の伊具・思（亘理）に国造が置かれたと伝わる。","15s":"佐渡国造が置かれたと伝わる。","46o":"5世紀には大型古墳が築かれたが、6世紀には地下式横穴墓など独自の文化が目立ち、王権とのつながりは弱まる。","27":"王宮と有力豪族が集まる畿内の中心。","06o":"6世紀の置賜地方に国造が置かれた記録はない。"}},
+{key:"asuka",chip:"飛鳥",chipYr:"680",period:"飛鳥時代",regime:"天武・持統朝（律令国家の形成期）",year:"680年代",base:"飛鳥浄御原宮",capName:"飛鳥",wm:"685",
+ summary:"645年の大化の改新の後、地方に評（こおり）を置いて直接治める仕組みが広がり、天武・持統天皇のもとで律令国家の骨格ができました。北は蝦夷、南は隼人の地と境を接していました。",
+ basis:"評が置かれ、朝廷の役人が派遣された範囲を支配としました。城柵の周りに限られた地域は一部支配、阿倍比羅夫の遠征で服属した蝦夷や朝貢してきた隼人・多禰の地は名目的支配としています。",
+ st:make("rule",{core:["29"],out:OFF.concat(["02n","03","04n","05s","06s","06m"]),partial:["04s","15","06o"],nominal:["05n","02t","46","46o","46t"]},{"15s":"rule"}),
+ notes:{"29":"天武天皇は飛鳥浄御原宮で政治を行い、694年には藤原京へ移る。","04s":"仙台市の郡山遺跡に7世紀半ばの役所跡があり、陸奥の北の拠点だった。","15":"647年に渟足柵、648年に磐舟柵を置き、蝦夷に備えた。","05n":"658〜660年、阿倍比羅夫が日本海側を遠征。齶田（秋田）・渟代（能代）の蝦夷が服属した。","02t":"阿倍比羅夫が津軽の蝦夷に郡領の地位を与えたと伝わる。","46":"682年に隼人が朝廷に朝貢した。","46o":"682年に大隅の隼人も朝貢した。","46t":"677年以降、多禰島の人々が朝廷を訪れ、681年には朝廷が使者を送った。","06o":"置賜はこの頃陸奥国に属したが、評の整備は遅れた。"}},
+{key:"nara",chip:"奈良",chipYr:"730",period:"奈良時代",regime:"律令国家（朝廷）",year:"730年頃",base:"平城京",capName:"平城京",wm:"730",
+ summary:"全国を国・郡に分け、戸籍と班田・税で人々を直接治める律令制が整いました。東北では城柵を拠点に蝦夷の地へ支配を広げ、南九州の隼人も服属させます。",
+ basis:"国・郡が置かれ、戸籍と班田が行われた地域を支配としました。国は置かれても律令の仕組みが行き届かない地域は一部支配としています。",
+ st:make("rule",{core:["29"],partial:["04n","46","46o"],out:["01","01n","02","03","05","47","13o"],nominal:["46a"]},{"46t":"rule"}),
+ notes:{"04s":"724年に多賀城を置き、陸奥国府・鎮守府とした。","04n":"大崎地方などに郡が置かれたが、蝦夷との境界で不安定だった。","05n":"733年に出羽柵を秋田村の高清水岡へ移す。この時点ではまだ支配の外。","05s":"雄勝城の造営は759年。この時点では蝦夷の地。","06s":"708年頃に出羽柵を置き、712年に出羽国を立てた。","03s":"蝦夷の住む地で、朝廷の支配外。","46":"720年に隼人の反乱を鎮圧し、薩摩国を置いた。ただし班田が行われたのは800年になってから。","46o":"713年に大隅国を置いた。","46t":"702年に多褹島を国に準じる行政区分として置いた。","46a":"南島（奄美など）の人々が朝貢した記録があるのみ。","40":"大宰府が九州全体と外交を統括した。"}},
+{key:"heian1",chip:"平安前期",chipYr:"812",period:"平安時代前期",regime:"律令国家（朝廷）",year:"812年頃",base:"平安京",capName:"平安京",wm:"812",
+ summary:"桓武天皇は都を平安京へ移し、蝦夷との戦いを進めました。坂上田村麻呂が胆沢城・志波城を築き、支配は岩手県の中部まで北上します。",
+ basis:"胆沢城・志波城・秋田城の位置を北の境界とみなしました。南九州は800年に班田が行われ、支配に加えています。",
+ st:make("rule",{core:["26"],partial:["03m","05n"],out:["01","01n","02","03n","47","13o"],nominal:["46a"]}),
+ notes:{"03i":"802年に胆沢城を築き、蝦夷の指導者アテルイが降伏した。","03m":"803年に志波城を築いたが水害に悩まされ、812年頃に南の徳丹城（矢巾町）へ移った。","03n":"811年に文室綿麻呂が閉伊などへ遠征したが、郡は置かれなかった。","02t":"811年の遠征でも、本州北端までは支配が届かなかった。","02n":"811年の遠征でも、本州北端までは支配が届かなかった。","05n":"秋田城が北の拠点。878年には元慶の乱が起きる。","05s":"大仙市の払田柵（800年頃）が置かれ、出羽の内陸を押さえた。","46":"800年、薩摩・大隅でも班田を実施した。","46t":"824年に多褹島は大隅国へ合わされる。"}},
+{key:"heianmid",chip:"平安中期",chipYr:"1050",period:"平安時代中期（摂関政治）",regime:"朝廷（摂関政治）",year:"1050年頃",base:"平安京",capName:"平安京",wm:"1050",
+ summary:"藤原道長・頼通の摂関政治の時代。地方は受領と呼ばれる国司に任され、東北では安倍氏が奥六郡を、清原氏が出羽の山北三郡を、朝廷に代わって実質的に治めていました。",
+ basis:"国司が税を集めていた地域を支配としました。安倍氏・清原氏が実権を握った地域は間接支配としています。",
+ st:make("rule",{core:["26"],indirect:["03i","03m","05s"],out:["01","01n","02","03n","47","13o"],partial:["46a"]}),
+ notes:{"03i":"安倍氏が奥六郡（胆沢・江刺・和賀・稗貫・紫波・岩手）を治め、税を納めなかった。1051年に前九年合戦が始まる。","03m":"奥六郡の北部。安倍氏の勢力圏。","03s":"安倍氏が衣川を越えて南へ勢力を広げたことが、前九年合戦のきっかけになった。","05s":"清原氏が山北三郡（雄勝・平鹿・山本）を治めた。前九年合戦では源頼義を助ける。","05n":"秋田城を拠点に国司の支配が続いた。","02t":"郡は置かれておらず、朝廷の支配の外。","46a":"喜界島の城久遺跡は、大宰府と関わる南の拠点だったとされる。"}},
+{key:"heian2",chip:"平安後期",chipYr:"1150",period:"平安時代後期（院政期）",regime:"朝廷（院政）",year:"1150年頃",base:"平安京",capName:"平安京",wm:"1150",
+ summary:"上皇が政治を動かす院政の時代。東北では奥州藤原氏が平泉を拠点に陸奥・出羽を実質的に治め、朝廷には砂金や馬を納めて服属の形をとる半独立の状態でした。",
+ basis:"国司が任命され、税が朝廷や荘園領主に届いていた地域を支配としました。奥州藤原氏が実権を握った陸奥・出羽は間接支配としています。",
+ st:make("rule",{core:["26"],indirect:["02","03","04","05","06","07n","07h"],out:OFF,partial:["46a"]}),
+ notes:{"03s":"奥州藤原氏の本拠・平泉。中尊寺金色堂は1124年の建立。","02t":"12世紀には津軽にも郡が置かれ、本州北端まで支配が届いた。","02n":"糠部郡が置かれ、良馬の産地として知られた。","07a":"会津は越後の城氏の勢力が及び、奥州藤原氏の圏外だった。","07n":"白河関より北は奥州藤原氏の勢力圏。","01e":"蝦夷ヶ島。和人の支配は及ばない。","46a":"喜界島の城久遺跡は12世紀まで栄えた。"}},
+{key:"kamakura",chip:"鎌倉",chipYr:"1250",period:"鎌倉時代",regime:"鎌倉幕府",year:"1250年頃",base:"鎌倉",capName:"鎌倉",wm:"1250",
+ summary:"源頼朝が開いた武家政権。幕府が直接治めたのは関東を中心とする東国と、1189年に奥州藤原氏を滅ぼして得た東北でした。西国では朝廷・貴族・寺社の荘園支配が続き、幕府は守護・地頭を通じて関わるにとどまります。",
+ basis:"関東と将軍の知行国（関東御分国）、御家人が直接押さえた東北を支配としました。承久の乱（1221年）の後も朝廷・荘園領主の支配が並び立った西国は、間接支配としています。",
+ st:make("indirect",{core:["14"],rule:["08","09","10","11","12","13","19","20","22","02","03","04","05","06","07"],out:OFF,nominal:["46a"]},{"22t":"indirect"}),
+ notes:{"26":"朝廷の本拠。承久の乱の後、幕府は六波羅探題を置いて朝廷と西国を監視した。","29":"興福寺が大和国を実質的に治め、幕府は守護を置けなかった。","04s":"奥州合戦（1189年）の後、陸奥・出羽は幕府が直接押さえ、東国の御家人が地頭として入った。","22":"駿河は将軍の知行国（関東御分国）だった。","22i":"伊豆は執権北条氏の出身地で、将軍の知行国だった。","22t":"遠江は関東御分国ではなく、守護を通じた支配だった。","15":"越後は時期により関東御分国に含まれたが、荘園も多く残った。","02t":"津軽の安藤氏が蝦夷管領として、北方との交易を取り仕切った。","01e":"蝦夷ヶ島。安藤氏を通じた交易はあるが、支配の外。","46a":"北条氏の家臣・千竈氏が喜界島・奄美大島などの権利を一族に分け与えた記録がある。","47":"按司（地方首長）がグスクを築いて割拠した時代。","40":"1274年・1281年の元寇では博多湾が戦場に。1293年に鎮西探題を置く。"}},
+{key:"nanboku",chip:"南北朝",chipYr:"1365",period:"南北朝時代",regime:"室町幕府（北朝）",year:"1365年頃",base:"京都",capName:"京都",wm:"1365",
+ summary:"1336年、足利尊氏が京都に北朝を立て、後醍醐天皇は吉野に南朝を開きました。60年近く二つの朝廷が争います。1365年頃、幕府は畿内・中国・四国を押さえましたが、九州は南朝の懐良親王が大宰府を握っていました。",
+ basis:"幕府方の守護が治めた地域を支配、鎌倉府が治めた東国を間接支配としました。南朝方が実際に治めていた地域は「対立する政権の支配」としています。",
+ st:make("rule",{core:["26"],indirect:["08","09","10","11","12","13","14","19","02","03","04","05","06","07","29","44"],rival:["29y","40","41","42","43"],partial:["24","30","45","46","46o"],out:OFF}),
+ notes:{"26":"南朝軍は1361年までに4度京都を占領したが、いずれも短期間で退いた。","29y":"南朝の本拠。賀名生・吉野などに朝廷を置いた。","29":"興福寺が治める大和北部。","40":"1361年、懐良親王の征西府が大宰府を押さえた。1372年に九州探題の今川了俊が奪い返す。","43":"菊池氏が南朝方の主力として征西府を支えた。","44":"大友氏は北朝方だったが、一時は南朝方についた。","46":"島津氏は北朝方だったが、南朝方の勢力とも争いが続いた。","24":"伊勢南部は南朝方の北畠氏が治めた。","30":"紀伊南部には南朝方の勢力が残った。","35":"1363年、大内弘世が幕府に帰順した。","32":"1363年、山名時氏が幕府に帰順した。","14":"1349年に鎌倉府を置き、足利基氏が関東を治めた。"}},
+{key:"muromachi",chip:"室町",chipYr:"1400",period:"室町時代",regime:"室町幕府（足利義満）",year:"1400年頃",base:"京都・室町",capName:"京都",wm:"1400",
+ summary:"足利義満のもとで1392年に南北朝が合一し、幕府が最も安定した時期。ただし関東と東北は鎌倉府、九州は九州探題と各地の守護が治め、幕府の命令が直接届くのは中部から中国・四国まででした。",
+ basis:"守護が京都に住み、幕府の命令が届いた国々（幕府分国）を支配としました。鎌倉府が治めた東国と、守護が自立的に治めた九州は間接支配としています。",
+ st:make("rule",{core:["26"],indirect:["08","09","10","11","12","13","14","19","02","03","04","05","06","07","40","41","42","43","44","45","46"],out:OFF}),
+ notes:{"14":"鎌倉府が関東を統治。鎌倉公方はしばしば将軍と対立した。","03i":"1392年から陸奥・出羽も鎌倉府の管轄に。","40":"九州探題の渋川満頼が置かれたが、少弐・大友・菊池などの守護が実権を持つ。","46":"島津氏が守護として自立を強めていた。","35":"大内義弘は1399年の応永の乱で敗死したが、周防・長門は大内氏が引き続き治めた。","47":"北山・中山・南山の三山が争う。1429年に琉球王国へ統一。","01w":"道南に和人が住み始めるが、幕府の支配は及ばない。"}},
+{key:"sengoku",chip:"戦国",chipYr:"1560",period:"戦国時代",regime:"室町幕府（足利義輝）",year:"1560年",base:"京都",capName:"京都",wm:"1560",
+ summary:"応仁の乱（1467〜77年）の後、各地の戦国大名が独自に領国を治めました。将軍は形の上では全国の主でしたが、実際の力は京都にもほとんど及びません。",
+ basis:"戦国大名は将軍から官職や名前の一字をもらうなど形の上では従いましたが、領国は自ら治めていました。そのため将軍の支配は、京都の一部を除いて名目上のものとしました。",
+ st:make("nominal",{partial:["26"],out:OFF}),
+ notes:{"26":"将軍の本拠だが、京都と畿内の実権は三好長慶が握っていた。","27":"三好長慶が畿内を支配し、将軍をしのぐ力を持つ。","23":"1560年、桶狭間の戦いで織田信長が今川義元を破る。","15":"長尾景虎（上杉謙信）が越後を治める。","34":"毛利元就が中国地方へ勢力を広げる。","46":"島津氏が南九州で勢力を広げる。","19":"武田信玄の本拠・甲斐。","01w":"道南に和人の館が並び、蠣崎氏が勢力を伸ばす。1551年にアイヌと講和した。"}},
+{key:"oda",chip:"織田",chipYr:"1582",period:"安土時代",regime:"織田政権（織田信長）",year:"1582年5月",base:"安土城",capName:"安土",wm:"1582",
+ summary:"本能寺の変の直前、信長は畿内と東海・北陸・甲信を支配し、中国地方では毛利氏と戦っていました。統一事業はこの年6月の本能寺の変で途切れます。",
+ basis:"織田家の一族・家臣が領主として治めた国を支配、徳川・宇喜多など同盟・従属した大名の領国を間接支配、使者を送って従う姿勢を見せただけの北条氏の領国を名目的支配としました。",
+ st:make("out",{core:["25"],rule:["23","21","26","27","29","24","18","17","19","20","28","10","31i"],partial:["16","30","31h","33b"],indirect:["22","33","21h"],nominal:["14","13","11","22i"]}),
+ notes:{"25":"安土城を本拠とする。1582年6月、本能寺の変で信長は倒れる。","22":"同盟者の徳川家康が治めた。武田氏滅亡後に駿河を与えられた。","22t":"徳川家康の領国。","22i":"伊豆は北条氏の領国。","21h":"飛騨の姉小路（三木）自綱は信長に従っていた。","10":"1582年3月の武田氏滅亡後、上野を滝川一益に与えた。","28":"羽柴秀吉が播磨・但馬を平定し、淡路も1581年に従えた。","33":"宇喜多氏が織田方に従った。","33b":"備中高松城で羽柴秀吉が毛利方と対峙していた。","31i":"1581年、秀吉が鳥取城を兵糧攻めで落とした。","31h":"東部の南条元続は織田方につき、西部は毛利方が押さえていた。","34":"毛利氏の領国。","16":"越中は柴田勝家・佐々成政らが攻略を進めていた。","15":"上杉景勝の領国で、織田軍と交戦中。","14":"北条氏は信長に使者を送り従う姿勢をとったが、領国は自ら治めた。","29":"筒井順慶が織田家臣として大和を治めた。","30":"雑賀衆の一部は従ったが、高野山などは抵抗を続けた。","36":"四国の長宗我部氏と対立し、6月に四国攻めを予定していた。"}},
+{key:"toyotomi",chip:"豊臣",chipYr:"1591",period:"安土桃山時代",regime:"豊臣政権（豊臣秀吉）",year:"1591年",base:"大坂城",capName:"大坂",wm:"1591",
+ summary:"秀吉は1590年の小田原攻めと奥州仕置で、本州・四国・九州の統一を果たしました。太閤検地と刀狩で、全国の土地と人を一つの仕組みで把握します。",
+ basis:"大名は自分の領国を治めましたが、秀吉は検地・刀狩・国替えを全国の大名に命じて従わせており、実効的な支配とみなしました。",
+ st:make("rule",{core:["27"],out:OFF,nominal:["01w"]}),
+ notes:{"27":"大坂城を本拠とし、京都には聚楽第を構えた。","03i":"1590年の奥州仕置で東北の大名を再編。葛西・大崎氏は領地を失った。","13":"1590年、徳川家康が関東へ移され江戸に入る。","46":"1587年の九州平定で島津氏が降伏した。","01w":"蠣崎氏は1590年に秀吉に謁見し、1593年に蝦夷地での交易の権利を認められる。","47":"琉球王国。明に朝貢する独立国。","46a":"琉球王国の領域。"}},
+{key:"edo",chip:"江戸",chipYr:"1700",period:"江戸時代",regime:"江戸幕府（徳川将軍家）",year:"1700年頃",base:"江戸",capName:"江戸",wm:"1700",
+ summary:"幕府と約260の藩が土地と人を分けて治める幕藩体制。北は松前藩を通じて蝦夷地と、南は薩摩藩を通じて琉球王国とつながっていました。",
+ basis:"幕府の直轄地も藩の領地も、幕府が大名の配置換えや取りつぶしを命じられる幕藩体制のもとにあったため、ともに支配としました。アイヌの地や琉球王国のように、地元の人々が治めつつ藩に従っていた地域は間接支配としています。",
+ st:make("rule",{core:["13"],indirect:["01e","47"],out:["01n","13o"]}),
+ notes:{"01w":"松前藩が治めた和人地。","01e":"松前藩は家臣に蝦夷地各地のアイヌとの交易の場を与えた（商場知行制）。1669年のシャクシャインの戦いの後、アイヌは交易を通じて従属を強いられた。","47":"1609年に薩摩藩が侵攻。琉球王国は薩摩の支配下にありつつ、清にも朝貢した。","46a":"1609年以降、薩摩藩の直轄地。","42":"長崎の出島がオランダとの窓口。","13o":"無人島。1675年に幕府が調査船を送った。","01n":"アイヌが暮らす地。18世紀後半からロシアとの接触が始まる。"}},
+{key:"edo2",chip:"幕末",chipYr:"1862",period:"江戸時代末期（幕末）",regime:"江戸幕府（徳川将軍家）",year:"1862年",base:"江戸",capName:"江戸",wm:"1862",
+ summary:"ペリー来航（1853年）の後、幕府は開国に踏み切りました。北ではロシアに備えて1855年に蝦夷地全域を直轄とし、日露和親条約で択捉島と得撫島の間を国境と定めます。",
+ basis:"幕府や藩が役人を置いて治めた範囲を支配としました。1855年以降、蝦夷地は幕府が直轄し各地に奉行所・会所を置いたため支配としています。",
+ st:make("rule",{core:["13"],indirect:["47"],partial:["13o"]}),
+ notes:{"01e":"1855年、幕府は蝦夷地全域を直轄とし、東北諸藩に警備を命じた。","01w":"1854年の日米和親条約で箱館を開港。1864年に五稜郭が完成する。","01n":"1855年の日露和親条約で、択捉島以南を日本領と定めた。","13o":"1862年、幕府は咸臨丸で調査団を送り開拓を試みたが、翌年に引き揚げた。","47":"琉球王国は薩摩藩の支配下にありつつ、1850年代には米・仏・蘭と条約を結んだ。","14":"1859年に横浜が開港した。","42":"1859年に長崎も自由貿易港として開かれた。","35":"長州藩は攘夷を唱え、翌1863年に下関で外国船を砲撃する。"},
+ overseas:[["1855","樺太は国境を定めず、日露両国民の雑居地とした"]]},
+{key:"meiji",chip:"明治",chipYr:"1890",period:"明治時代",regime:"明治政府（大日本帝国）",year:"1890年",base:"東京",capName:"東京",wm:"1890",
+ summary:"明治維新で近代的な中央集権国家が生まれ、廃藩置県で全国を府県に分けました。北海道と沖縄も編入され、現在の国土の形がほぼ定まります。",
+ basis:"府県・北海道庁などを置き、中央政府が直接治めた範囲を支配としました。",
+ st:make("rule",{core:["13"]}),
+ notes:{"01e":"1869年に蝦夷地を北海道と改称し、開拓使を置いた。1886年に北海道庁へ。","47":"1879年の琉球処分で沖縄県を設置。","13o":"1876年に日本の領土として各国に通告。","01n":"1855年の日露和親条約で、択捉島以南を日本領と定めた。","26":"1869年に東京へ事実上遷都。"},
+ overseas:[["1875","千島列島全島（樺太千島交換条約）"]]},
+{key:"meiji2",chip:"明治末",chipYr:"1910",period:"明治時代末期",regime:"大日本帝国",year:"1910年末",base:"東京",capName:"東京",wm:"1910",
+ summary:"日清戦争（1894〜95年）で台湾を、日露戦争（1904〜05年）で南樺太と関東州の租借権を得て、1910年8月には韓国を併合しました。日本は植民地を持つ帝国になります。",
+ basis:"条約で領有した台湾・朝鮮・南樺太、租借した関東州を支配としました。",
+ st:make("rule",{core:["13"]}),
+ notes:{"40":"1901年、官営八幡製鉄所が操業を始めた。"},
+ overseas:[["1875","千島列島"],["1895","台湾・澎湖諸島（下関条約）"],["1905","南樺太、関東州の租借権（ポーツマス条約）"],["1910","朝鮮（韓国併合）"]],
+ wide:{c:{"392":"core","158":"rule","408":"rule","410":"rule"},r:{kwantung:"rule",sakhalinS:"rule",kurils:"rule"},m:{},
+  notes:{"c:158":"1895年の下関条約で清から割譲。台湾総督府が治め、抗日の武装抵抗を鎮圧していった。","c:408":"1910年8月の韓国併合で植民地に。朝鮮総督府が治めた。","c:410":"1905年に保護国とし、1910年8月に併合した。","r:kwantung":"遼東半島の先端。1905年にロシアから租借権を引き継ぎ、南満州鉄道も得た。","r:sakhalinS":"1905年のポーツマス条約で北緯50度以南を領有。","r:kurils":"1875年の樺太千島交換条約で千島列島全島が日本領に。"}}},
+{key:"taisho",chip:"大正",chipYr:"1920",period:"大正時代（第一次世界大戦後）",regime:"大日本帝国",year:"1920年",base:"東京",baseId:"13",capName:"東京",wm:"1920",
+ summary:"日清・日露戦争と韓国併合で植民地を得た帝国は、第一次世界大戦でドイツ領の青島と南洋群島を占領しました。ロシア革命に干渉したシベリア出兵では、沿海州や北樺太にも軍を置いています。",
+ basis:"条約で領有した台湾・朝鮮・南樺太・関東州を支配、国際連盟の委任統治とされた南洋群島を間接支配、条約の裏付けがなく軍が駐留していただけの地域を軍事占領としました。",
+ st:make("rule",{core:["13"]}),
+ notes:{},
+ overseas:[["1895","台湾・澎湖諸島"],["1905","南樺太、関東州"],["1910","朝鮮"],["1914","青島・南洋群島を占領（青島は1922年に返還）"],["1918","シベリア出兵（1922年に撤兵）"],["1920","北樺太を保障占領（1925年に撤兵）"]],
+ wide:{c:{"392":"core","158":"rule","408":"rule","410":"rule"},r:{kwantung:"rule",sakhalinS:"rule",kurils:"rule",sakhalinN:"occupied",primorye:"occupied"},m:{palau:"indirect",saipan:"indirect",truk:"indirect",ponape:"indirect",jaluit:"indirect",qingdao:"occupied"},
+  notes:{"c:158":"1895年の下関条約で清から割譲。台湾総督府が治めた。","c:408":"1910年の韓国併合で植民地に。朝鮮総督府が治めた。","c:410":"1910年の韓国併合で植民地に。前年の1919年には三・一独立運動が起きた。","r:kwantung":"遼東半島の先端。1905年にロシアから租借権を引き継いだ。","r:sakhalinS":"1905年のポーツマス条約で北緯50度以南を領有。","r:kurils":"1875年の樺太千島交換条約で千島列島全島が日本領に。","r:sakhalinN":"1920年の尼港事件を理由に占領。1925年の日ソ基本条約で撤兵。","r:primorye":"1918年からのシベリア出兵で駐留。1922年に撤兵した。","m:qingdao":"1914年にドイツから奪った。1922年に中国へ返還。","m:truk":"1914年にドイツ領を占領し、1920年に国際連盟の委任統治領となった。"}}},
+{key:"manchu",chip:"満州国",chipYr:"1933",period:"昭和前期（満州事変後）",regime:"大日本帝国",year:"1933年",base:"東京",capName:"東京",wm:"1933",
+ summary:"1931年、関東軍は南満州鉄道の線路を爆破した柳条湖事件をきっかけに満州全域を占領し、翌1932年に満州国を建てました。国際連盟がこれを認めなかったため、日本は1933年に連盟を脱退します。",
+ basis:"満州国は形の上では独立国でしたが、関東軍と日本人官僚が実権を握っていたため間接支配としました。南洋群島は連盟脱退後も委任統治を続けたため、間接支配のままとしています。",
+ st:make("rule",{core:["13"]}),
+ notes:{},
+ overseas:[["1895","台湾"],["1905","南樺太、関東州"],["1910","朝鮮"],["1922","南洋群島（委任統治）"],["1932","満州国"],["1933","熱河省を満州国に編入"]],
+ wide:{c:{"392":"core","158":"rule","408":"rule","410":"rule"},r:{kwantung:"rule",sakhalinS:"rule",kurils:"rule",manchukuo:"indirect"},m:{palau:"indirect",saipan:"indirect",truk:"indirect",ponape:"indirect",jaluit:"indirect"},
+  notes:{"r:manchukuo":"1932年3月に建国。執政（のち皇帝）は清の最後の皇帝・溥儀だが、関東軍が実権を握った。1933年に熱河省も占領し、塘沽停戦協定で長城の南に非武装地帯を設けた。","r:kwantung":"関東軍の司令部は満州国建国後、新京（長春）へ移った。","c:156":"国民政府は満州国を認めなかった。","m:truk":"国際連盟の委任統治領。1933年3月の連盟脱退通告後も統治を続けた。","c:410":"朝鮮総督府が治めた。"}}},
+{key:"sino",chip:"日中戦争",chipYr:"1940",period:"昭和前期（日中戦争）",regime:"大日本帝国",year:"1940年末",base:"東京",baseId:"13",capName:"東京",wm:"1940",
+ summary:"1931年の満州事変で満州国をつくり、1937年からは中国との全面戦争に入りました。華北・華中の都市と鉄道を押さえ、1940年9月には北部仏印（ベトナム北部）にも軍を進めます。",
+ basis:"満州国は形の上では独立国でしたが、関東軍と日本人官僚が実権を握っていたため間接支配としました。中国の占領地は都市と鉄道沿線（点と線）を押さえただけで、農村部には抗日勢力が広く残ったため一部占領としています。",
+ st:make("rule",{core:["13"]}),
+ notes:{},
+ overseas:[["1895","台湾"],["1905","南樺太、関東州"],["1910","朝鮮"],["1922","南洋群島（委任統治）"],["1932","満州国"],["1937","華北・華中・華南の占領地"],["1940","北部仏印進駐"]],
+ wide:{c:{"392":"core","158":"rule","408":"rule","410":"rule","704":"occpartial"},r:{kwantung:"rule",sakhalinS:"rule",kurils:"rule",manchukuo:"indirect",occ42:"occpartial",guangzhou:"occupied",hainan:"occupied"},m:{palau:"indirect",saipan:"indirect",truk:"indirect",ponape:"indirect",jaluit:"indirect"},
+  notes:{"r:manchukuo":"1932年に建国。皇帝は溥儀だが、関東軍が実権を握った。","r:occ42":"華北・華中の主要都市と鉄道沿線を占領。1940年に南京で汪兆銘政権を立てたが、農村部では国民政府軍や共産党軍が活動した。北部の内モンゴルには蒙疆政権を置いた。","r:guangzhou":"1938年に広州を占領。","r:hainan":"1939年に占領。","c:704":"1940年9月、フランス政府との協定で北部仏印に進駐。行政はフランスが続けた。","c:156":"重慶の国民政府が抗戦を続けた。","m:truk":"国際連盟の委任統治領。日本は1933年に連盟を脱退したが統治を続けた。"}}},
+{key:"empire",chip:"帝国最大",chipYr:"1942",period:"昭和前期（太平洋戦争）",regime:"大日本帝国",year:"1942年夏",base:"東京",baseId:"13",capName:"東京",wm:"1942",
+ summary:"1941年12月の真珠湾攻撃とマレー上陸で太平洋戦争が始まり、半年ほどで東南アジアと西太平洋の広い範囲を占領しました。1942年夏、帝国の支配域は最大になります。",
+ basis:"植民地を支配、満州国・委任統治領と、行政を残したまま軍を置いた仏印、同盟国タイを間接支配、軍政を敷いた地域を軍事占領としました。中国の占領地は点と線の支配のため一部占領としています。",
+ st:make("rule",{core:["13"]}),
+ notes:{"40":"大陸・南方への兵站の拠点。"},
+ wide:{c:{"392":"core","158":"rule","408":"rule","410":"rule","608":"occupied","360":"occupied","458":"occupied","702":"occupied","096":"occupied","104":"occupied","344":"occupied","626":"occupied","598":"occpartial","090":"occpartial","704":"indirect","418":"indirect","116":"indirect","764":"indirect"},r:{kwantung:"rule",sakhalinS:"rule",kurils:"rule",manchukuo:"indirect",occ42:"occpartial",guangzhou:"occupied",hainan:"occupied",andaman:"occupied"},m:{palau:"indirect",saipan:"indirect",truk:"indirect",ponape:"indirect",jaluit:"indirect",guam:"occupied",wake:"occupied",tarawa:"occupied",nauru:"occupied",rabaul:"occupied",attu:"occupied"},
+  notes:{"c:608":"1942年5月に米比軍が降伏。1943年に形式上独立させた。","c:360":"1942年3月にオランダ軍が降伏。石油資源の確保が南方進出の大きな目的だった。","c:702":"1942年2月に英軍が降伏。昭南島と改称した。","c:104":"1942年5月までに全土を制圧。1943年に形式上独立させた。","c:344":"1941年12月に英軍が降伏。","c:598":"ラバウルを拠点に北岸を占領。ポートモレスビー攻略は失敗した。","c:090":"1942年5月以降に進出。8月から米軍とガダルカナル島で激戦。","c:704":"1941年7月に南部仏印にも進駐。フランスの行政は続いた。","c:764":"独立を保ち、1941年12月に日本と同盟を結んだ。","c:156":"重慶の国民政府が抗戦を続けた。","r:occ42":"都市と鉄道沿線（点と線）の支配で、農村部には抗日勢力が広く残った。","r:manchukuo":"関東軍が実権を握った。","r:andaman":"1942年3月に英領のアンダマン諸島を占領。","m:attu":"1942年6月、米領アリューシャン列島のアッツ島・キスカ島を占領。","m:wake":"1941年12月に米軍から奪った。","m:guam":"1941年12月に米軍から奪い、大宮島と改称。","m:tarawa":"英領ギルバート諸島。1941年12月から占領。","m:nauru":"1942年8月に占領。","m:rabaul":"1942年1月に占領し、南太平洋の一大拠点とした。","m:truk":"連合艦隊の泊地が置かれた。"}},
+ overseas:[["1895","台湾・澎湖諸島（日清戦争後）"],["1905","南樺太、関東州（日露戦争後）"],["1910","朝鮮（韓国併合）"],["1922","南洋群島（国際連盟の委任統治）"],["1932","満州国（日本が実権を握った国家）"],["1942","東南アジア・太平洋の占領地"]]},
+{key:"late",chip:"戦局悪化",chipYr:"1944",period:"昭和前期（太平洋戦争中期）",regime:"大日本帝国",year:"1944年9月",base:"東京",capName:"東京",wm:"1944",
+ summary:"1942年6月のミッドウェー海戦と、翌年2月のガダルカナル島撤退から連合軍の反攻が始まりました。1944年7月にサイパン島が陥落して東條内閣は総辞職し、本土空襲が現実のものになります。一方、中国では大陸打通作戦で奥地へ兵を進めていました。",
+ basis:"連合軍に奪回された地域を支配外または他国の施政下、日本軍が一部に残っていた地域を一部占領としました。",
+ st:make("rule",{core:["13"]}),
+ notes:{"13o":"サイパン陥落後、硫黄島の守りを固めた。","47":"1944年10月10日の空襲で那覇の市街地の大半が焼けた（十・十空襲）。","40":"1944年6月、中国から飛来したB29が八幡製鉄所を爆撃した。"},
+ overseas:[["1943","ガダルカナル島（2月）・アッツ島（5月）・ギルバート諸島（11月）を失う"],["1944","マーシャル諸島の主要な島（2月）、サイパン・グアム（7〜8月）を失う"],["1944","大陸打通作戦で湖南・広西へ進む"]],
+ wide:{c:{"392":"core","158":"rule","408":"rule","410":"rule","608":"occupied","360":"occpartial","458":"occupied","702":"occupied","096":"occupied","104":"occupied","344":"occupied","626":"occupied","598":"occpartial","704":"indirect","418":"indirect","116":"indirect","764":"indirect"},r:{kwantung:"rule",sakhalinS:"rule",kurils:"rule",manchukuo:"indirect",occ45:"occpartial",guangzhou:"occupied",hainan:"occupied",andaman:"occupied"},m:{palau:"partial",saipan:"foreign",truk:"indirect",ponape:"indirect",jaluit:"partial",wake:"occupied",nauru:"occupied",rabaul:"occupied"},
+  notes:{"c:608":"日本軍の占領が続いていた。翌10月に米軍がレイテ島に上陸する。","c:104":"1944年3〜7月のインパール作戦が失敗し、8月には北部のミッチーナを失った。","c:360":"1944年4月以降、ニューギニア西部の拠点を相次いで失った。ジャワ・スマトラなどは保持。","c:598":"北岸の拠点の多くを失い、ウエワクなどに孤立した部隊が残った。","c:090":"1943年2月にガダルカナル島から撤退し、以後失った。","r:occ45":"1944年4月からの大陸打通作戦で、湖南・広西へ進んだ。都市と鉄道沿線の支配である点は変わらない。","r:manchukuo":"関東軍の精鋭部隊は南方へ引き抜かれていた。","m:saipan":"1944年7月に陥落し、米軍は本土を爆撃するB29の基地を造った。","m:palau":"1944年9月15日、米軍がペリリュー島に上陸した。","m:jaluit":"1944年2月にクェゼリン・マジュロを失った。ヤルートなどは孤立したまま保持。","m:truk":"1944年2月の空襲で連合艦隊の泊地としての役割を失った。","m:rabaul":"連合軍に迂回され、大部隊が孤立した。","m:wake":"孤立したまま日本軍が守った。","m:nauru":"孤立したまま日本軍が守った。","c:764":"同盟国だが、1944年7月に親日的なピブーン首相が退陣した。"}}},
+{key:"defeat",chip:"敗戦直前",chipYr:"1945",period:"昭和前期（太平洋戦争末期）",regime:"大日本帝国",year:"1945年8月上旬",base:"東京",baseId:"13",capName:"東京",wm:"1945",
+ summary:"1942年6月のミッドウェー海戦の後、連合軍の反攻で支配地は縮んでいきました。フィリピン・ビルマの大半や太平洋の島々を失い、沖縄も米軍に占領されます。8月15日に降伏を受け入れ、すべての植民地と占領地を失いました。",
+ basis:"連合軍に奪回された地域を支配外、日本軍が一部に残っていた地域を一部占領としました。孤立しながら終戦まで日本軍が守った島（トラック・ウェーク・ナウルなど）は支配を続けたものとしています。",
+ st:make("rule",{core:["13"],foreign:["47"],partial:["13o"]}),
+ notes:{"47":"1945年4月に米軍が上陸し、6月に組織的な戦闘が終わる。以後は米軍の占領下に。","13o":"1945年3月に硫黄島が陥落。父島などは終戦まで日本軍が守った。","01n":"終戦後の8月28日から9月初めにかけてソ連軍が占領した。","34":"8月6日、広島に原子爆弾が投下される。","42":"8月9日、長崎に原子爆弾が投下される。"},
+ overseas:[["1945","台湾・朝鮮・南樺太・千島・関東州・南洋群島は終戦まで支配"],["1945","満州国は8月9日のソ連参戦で崩壊"],["1945","東南アジアの占領地の多くは終戦まで保持"]],
+ wide:{c:{"392":"core","158":"rule","408":"rule","410":"rule","608":"occpartial","360":"occupied","458":"occupied","702":"occupied","096":"occpartial","104":"occpartial","344":"occupied","626":"occupied","598":"occpartial","704":"occupied","418":"occupied","116":"occupied","764":"indirect"},r:{kwantung:"rule",sakhalinS:"rule",kurils:"rule",manchukuo:"indirect",occ45:"occpartial",guangzhou:"occupied",hainan:"occupied",andaman:"occupied",okinawa:"foreign"},m:{palau:"partial",saipan:"foreign",truk:"indirect",ponape:"indirect",jaluit:"partial",wake:"occupied",nauru:"occupied",rabaul:"occupied"},
+  notes:{"c:608":"1944年10月に米軍がレイテ島に上陸し、1945年2月にマニラを奪回。ルソン島の山地やミンダナオ島に日本軍が残った。","c:104":"1944年のインパール作戦が失敗し、1945年5月に英軍がラングーンを奪回。東部に日本軍が残った。","c:704":"1945年3月の明号作戦でフランスの統治を武力で終わらせ、直接支配した。","c:418":"1945年3月からフランスに代わって直接支配した。","c:116":"1945年3月からフランスに代わって直接支配した。","c:360":"ボルネオ島東部やモロタイ島などで連合軍が反攻していたが、ジャワ・スマトラは終戦まで保持。","c:096":"1945年6月にオーストラリア軍が上陸した。","c:598":"連合軍の反攻で北岸の大半を失い、ラバウルやウエワクなどに孤立した部隊が残った。","c:090":"1943年2月にガダルカナル島から撤退し、以後失う。","c:764":"同盟国だが、国内では抗日の自由タイ運動が活動した。","r:okinawa":"1945年4〜6月の沖縄戦の後、米軍の占領下に。","r:occ45":"1944年の大陸打通作戦で湖南・広西まで進んだが、1945年夏には一部から撤退していた。","r:manchukuo":"8月9日にソ連が参戦し、満州国は崩壊する。","m:saipan":"1944年7月に陥落し、日本本土を爆撃する米軍の基地となった。","m:palau":"1944年にペリリュー島・アンガウル島を失う。コロール島などは終戦まで保持。","m:jaluit":"1944年にクェゼリン・マジュロを失う。ヤルートなどは孤立したまま終戦。","m:truk":"1944年2月の空襲で拠点の役割を失ったが、終戦まで保持。","m:wake":"孤立したまま終戦まで日本軍が守った。","m:nauru":"孤立したまま終戦まで日本軍が守った。","m:rabaul":"連合軍に迂回され、約10万人の部隊が孤立したまま終戦を迎えた。"}}},
+{key:"occupation",chip:"占領期",chipYr:"1950",period:"昭和中期（連合国による占領）",regime:"日本政府（GHQ占領下）",year:"1950年",base:"東京",baseId:"13",capName:"東京",wm:"1950",
+ summary:"敗戦で植民地をすべて失い、本土は連合国軍総司令部（GHQ）が日本政府を通じて治める間接統治の下に置かれました。沖縄・奄美・小笠原は米国が直接治め、北方領土はソ連が占領しました。",
+ basis:"本土では日本政府がGHQの指令のもとで行政を続けたため支配としました。米国・ソ連が直接治めた地域は他国の施政下としています。",
+ st:make("rule",{core:["13"],foreign:["47","46a","13o","01n"]}),
+ notes:{"13":"GHQが置かれ、日本政府を通じて間接統治した（1952年まで）。","47":"米軍の統治下。1972年に返還。","46a":"1946年から米軍政下。トカラは1952年、奄美は1953年に返還。","13o":"米軍の統治下。1968年に返還。","01n":"1945年にソ連が占領した。"}},
+{key:"postwar",chip:"独立回復",chipYr:"1960",period:"昭和中期（高度成長期）",regime:"日本国政府",year:"1960年",base:"東京",baseId:"13",capName:"東京",wm:"1960",
+ summary:"1952年のサンフランシスコ平和条約発効で主権を回復。奄美は1953年に戻りましたが、沖縄と小笠原は引き続き米国の施政下にありました。",
+ basis:"施政権がどの国にあったかで判定しました。",
+ st:make("rule",{core:["13"],foreign:["47","13o","01n"]}),
+ notes:{"47":"米国の施政下。1972年5月15日に本土復帰。","13o":"米国の施政下。1968年に返還。","46a":"1953年12月に返還。","01n":"ソ連の実効支配が続く。1956年の日ソ共同宣言で歯舞・色丹の引き渡しに言及。"}},
+{key:"today",chip:"現在",chipYr:"2026",period:"現代",regime:"日本国政府",year:"2026年",base:"東京",baseId:"13",capName:"東京",wm:"2026",
+ summary:"1968年に小笠原、1972年に沖縄が返還され、現在の国土になりました。北方領土は1945年以来ロシア（旧ソ連）が実効支配しており、日本政府は返還を求めています。",
+ basis:"施政権がどの国にあるかで判定しました。",
+ st:make("rule",{core:["13"],foreign:["01n"]}),
+ notes:{"01n":"ロシアが実効支配。日本政府は返還を求めて交渉を続けている。","47":"1972年に本土復帰。現在も多くの米軍基地が置かれている。","13o":"1968年に返還。"}}
+];
+
+const SVGNS="http://www.w3.org/2000/svg";
+const $=id=>document.getElementById(id);
+const gPrefs=document.getElementById("prefs");
+const els={};
+function buildJapan(){
+  const svg=$("map");
+  JP.insets.forEach(({u,b})=>{const[[x0,y0],[x1,y1]]=b;const pad=6;
+    const r=document.createElementNS(SVGNS,"rect");Object.entries({class:"inset",x:x0-pad,y:y0-pad,width:x1-x0+pad*2,height:y1-y0+pad*2,rx:4}).forEach(([k,v])=>r.setAttribute(k,v));svg.insertBefore(r,gPrefs);
+    const t=document.createElementNS(SVGNS,"text");t.setAttribute("class","inset-lab");if(u==="47"){t.setAttribute("x",x0-pad);t.setAttribute("y",y0-pad-4)}else{t.setAttribute("x",x1+pad);t.setAttribute("y",y0-pad-4);t.setAttribute("text-anchor","end")}t.textContent=u==="47"?"沖縄（位置を移動）":"小笠原（移動）";svg.insertBefore(t,gPrefs)});
+  UIDS.forEach(id=>{ if(!JP.units[id])return;
+    const p=document.createElementNS(SVGNS,"path");
+    p.setAttribute("d",JP.units[id].d); p.setAttribute("class","pref s-out"); p.dataset.id=id;
+    const t=document.createElementNS(SVGNS,"title"); p.appendChild(t);
+    p.addEventListener("click",()=>select(id));
+    gPrefs.appendChild(p); els[id]=p;
+  });
+}
+let cur=0, selId=null, timer=null;
+const erasEl=$("eras");
+ERAS.forEach((e,i)=>{
+  const b=document.createElement("button"); b.className="era"; b.type="button"; b.id="era-"+e.key; b.setAttribute("role","tab");
+  b.innerHTML=`<b>${e.chip}</b><small>${e.chipYr}</small>`;
+  b.addEventListener("click",()=>{stop();show(i)});
+  erasEl.appendChild(b);
+});
+
+function legend(e){
+  const c={core:0,rule:0,partial:0,indirect:0,nominal:0,rival:0,out:0,foreign:0,occupied:0,occpartial:0};
+  UIDS.forEach(id=>c[stOf(e,id)]++);
+  const sw=k=>k==="partial"?`<svg viewBox="0 0 22 14"><rect width="22" height="14" fill="url(#hatch)"/></svg>`:k==="nominal"?`<svg viewBox="0 0 22 14"><rect width="22" height="14" fill="url(#dots)"/></svg>`:k==="foreign"?`<svg viewBox="0 0 22 14"><rect width="22" height="14" fill="url(#cross)"/></svg>`:`<svg viewBox="0 0 22 14"><rect width="22" height="14" style="fill:var(--${k==="out"?"land-out":k})"/></svg>`;
+  if(view==="asia"){legendAsia(e);return}
+  $("legend").innerHTML=JKEYS.map(k=>`<li class="${c[k]?"":"zero"}"><span class="k"><span class="sw">${sw(k)}</span>${STATUS[k]}</span><span class="n">${c[k]}</span></li>`).join("");
+}
+
+function show(i){
+  cur=Math.max(0,Math.min(ERAS.length-1,i)); const e=ERAS[cur];
+  Object.keys(els).forEach(id=>{const s=stOf(e,id); const el=els[id]; el.setAttribute("class","pref s-"+s+(id===selId?" sel":""));
+    el.firstChild.textContent=`${NAMES[id]}：${STATUS[s]}`;});
+  $("period").textContent=e.period; $("regime").textContent=e.regime; $("year").textContent=e.year; $("base").textContent=e.base;
+  $("summary").textContent=e.summary; $("basis").textContent=e.basis||""; $("wm").textContent=e.wm;
+  const ov=$("overseas"); if(e.overseas){ov.hidden=false;$("overseasList").innerHTML=e.overseas.map(([y,t])=>`<li><span class="yr">${y}</span><span>${t}</span></li>`).join("")}else ov.hidden=true;
+  const cap=$("cap");
+  if(JP){const [cx,cy]=JP.caps[e.capName]||JP.caps["東京"];
+  cap.querySelector("circle").setAttribute("cx",cx); cap.querySelector("circle").setAttribute("cy",cy);
+  const t=cap.querySelector("text"); t.textContent=e.capName;
+  const left=cx>430; t.setAttribute("x",left?cx-9:cx+9); t.setAttribute("y",cy+5); t.setAttribute("text-anchor",left?"end":"start");}
+  [...erasEl.children].forEach((b,j)=>{b.setAttribute("aria-current",j===cur?"true":"false");b.setAttribute("aria-selected",j===cur?"true":"false")});
+  const btn=erasEl.children[cur]; const off=btn.offsetLeft-erasEl.offsetLeft-(erasEl.clientWidth-btn.offsetWidth)/2;
+  erasEl.scrollTo({left:off,behavior:matchMedia("(prefers-reduced-motion: reduce)").matches?"auto":"smooth"});
+  $("prev").disabled=cur===0; $("next").disabled=cur===ERAS.length-1;
+  applyView(e); legend(e); renderDetail();
+}
+
+function select(id){
+  selId=selId===id?null:id;
+  Object.keys(els).forEach(k=>els[k].classList.toggle("sel",k===selId));
+  if(selId) gPrefs.appendChild(els[selId]);
+  renderDetail();
+}
+function renderDetail(){
+  const d=$("detail");
+  if(view==="asia"){renderDetailAsia(d);return}
+  if(!selId){d.innerHTML=`<p class="hint">地図上の地域をタップすると、この時代の様子が表示されます。</p>`;return}
+  const e=ERAS[cur], s=stOf(e,selId), old=OLD[selId];
+  const note=noteOf(e,selId)||STATUS_TEXT[s];
+  d.innerHTML=`<p class="name">${NAMES[selId]}${old?` <span style="font-family:var(--f-body);font-weight:400;font-size:.8rem;color:var(--muted)">旧国名：${old}</span>`:""}</p><span class="pill p-${s}">${STATUS[s]}</span><p>${note}</p>`;
+}
+
+
+/* ---- アジア太平洋の広域地図 ---- */
+const RNAMES={manchukuo:"満州国",occ42:"中国の日本軍占領地",occ45:"中国の日本軍占領地",guangzhou:"広州周辺",hainan:"海南島",kwantung:"関東州",sakhalinS:"南樺太",sakhalinN:"北樺太",kurils:"千島列島",primorye:"沿海州（ロシア極東）",aleutians:"アリューシャン列島",andaman:"アンダマン諸島",okinawa:"沖縄"};
+const MNAMES={palau:"パラオ諸島（南洋群島）",saipan:"サイパン島（マリアナ諸島）",truk:"トラック諸島（南洋群島）",ponape:"ポナペ島（南洋群島）",jaluit:"マーシャル諸島（南洋群島）",guam:"グアム島",wake:"ウェーク島",tarawa:"ギルバート諸島",nauru:"ナウル島",qingdao:"青島（山東半島）",rabaul:"ラバウル（ニューブリテン島）",attu:"アッツ島・キスカ島"};
+const LABELS={manchukuo:["r:manchukuo","満州国"],korea:["c:408","朝鮮"],taiwan:["c:158","台湾"],china:["r:occ42|r:occ45","占領地"],philippines:["c:608","フィリピン"],indonesia:["c:360","蘭印"],malaya:["c:458","マラヤ"],burma:["c:104","ビルマ"],indochina:["c:704","仏印"],thailand:["c:764","タイ"],nanyo:["m:truk","南洋群島"],newguinea:["c:598","ニューギニア"],sakhalin:["r:sakhalinS|r:sakhalinN","樺太"],okinawa:["r:okinawa","沖縄"]};
+const ALEG=[["core","日本本土"],["rule","植民地・領土"],["indirect","傀儡国家・委任統治・同盟国など"],["partial","一部を支配"],["occupied","軍事占領"],["occpartial","一部を占領"],["foreign","他国の施政下"],["out","支配外"]];
+const ATEXT={core:"日本の本土。",rule:"日本が領有し、総督府などを置いて直接治めた。",indirect:"形の上では独立国・委任統治領・同盟国だが、日本が強い影響力を持っていた。",partial:"一部の島などを失っていた。",occupied:"日本軍が占領し、軍政を敷いた。",occpartial:"日本軍が一部の地域だけを占領していた。",foreign:"他国の軍に占領されていた。",out:"日本の支配の外にあった。"};
+let ASIA=null, aEls={}, selA=null, view="japan", viewPref=null;
+const asiaReady=(window.ASIA_DATA?Promise.resolve(window.ASIA_DATA):Promise.reject()).then(j=>{ASIA=j;buildAsia();if(ERAS[cur].wide)show(cur)}).catch(()=>{ASIA=false});
+function mk(tag,attrs,parent){const el=document.createElementNS(SVGNS,tag);for(const k in attrs)el.setAttribute(k,attrs[k]);if(parent)parent.appendChild(el);return el}
+function buildAsia(){
+  const clips=$("aclips");
+  for(const[id,d] of Object.entries(ASIA.clips)){const c=mk("clipPath",{id:"clip"+id},clips);mk("path",{d},c)}
+  mk("path",{d:ASIA.bg,class:"abg"},$("abg"));
+  const add=(key,el,name)=>{el.dataset.id=key;mk("title",{},el).textContent=name;el.addEventListener("click",()=>selectA(key));aEls[key]=el};
+  for(const[id,c] of Object.entries(ASIA.countries)) add("c:"+id,mk("path",{d:c.d,class:"pref s-out"},$("acountries")),c.n);
+  for(const[k,rg] of Object.entries(ASIA.regions)) if(RNAMES[k]) add("r:"+k,mk("path",{d:rg.d,class:"pref reg s-out","clip-path":`url(#clip${rg.clip})`},$("aregions")),RNAMES[k]);
+  for(const[k,[x,y]] of Object.entries(ASIA.markers)) if(MNAMES[k]) add("m:"+k,mk("circle",{cx:x,cy:y,r:6,class:"pref mk s-out"},$("amarkers")),MNAMES[k]);
+  for(const[k,[x,y]] of Object.entries(ASIA.labels)){const t=mk("text",{x,y,class:"alab","text-anchor":k==="taiwan"?"end":"middle"},$("alabels"));t.textContent=LABELS[k][1];t.dataset.for=LABELS[k][0]}
+  const [tx,ty]=ASIA.markers.tokyo; const cap=$("acap");
+  cap.querySelector("circle").setAttribute("cx",tx);cap.querySelector("circle").setAttribute("cy",ty);
+  const t=cap.querySelector("text");t.textContent="東京";t.setAttribute("x",tx+9);t.setAttribute("y",ty+16);
+}
+function aStatus(e,key){const [kind,id]=key.split(":");const w=e.wide;if(!w)return"out";return (w[kind]&&w[kind][id])||"out"}
+function renderAsia(e){
+  if(!ASIA)return;
+  for(const[key,el] of Object.entries(aEls)){const s=aStatus(e,key);el.setAttribute("class",el.getAttribute("class").replace(/\bs-\w+/,"s-"+s));el.classList.toggle("sel",key===selA);el.firstChild.textContent=`${nameA(key)}：${aLabel(s)}`}
+  $("alabels").querySelectorAll("text").forEach(t=>{t.toggleAttribute("hidden",!t.dataset.for.split("|").some(k=>aStatus(e,k)!=="out"))});
+}
+function nameA(key){const [kind,id]=key.split(":");return kind==="c"?ASIA.countries[id].n:kind==="r"?RNAMES[id]:MNAMES[id]}
+function aLabel(s){return (ALEG.find(x=>x[0]===s)||[,s])[1]}
+function legendAsia(e){
+  const used=new Set(Object.keys(aEls).map(k=>aStatus(e,k)));used.add("out");
+  const sw=k=>{const f=k==="partial"?"url(#hatch)":k==="occpartial"?"url(#occhatch)":k==="foreign"?"url(#cross)":`var(--${k==="out"?"land-out":k})`;return `<svg viewBox="0 0 22 14"><rect width="22" height="14" style="fill:${f}"/></svg>`};
+  $("legend").innerHTML=ALEG.filter(([k])=>used.has(k)).map(([k,l])=>`<li><span class="k"><span class="sw">${sw(k)}</span>${l}</span><span class="n"></span></li>`).join("");
+}
+function selectA(key){selA=selA===key?null:key;Object.entries(aEls).forEach(([k,el])=>el.classList.toggle("sel",k===selA));renderDetail()}
+function renderDetailAsia(d){
+  if(!selA){d.innerHTML=`<p class="hint">地図上の国や地域、島の印をタップすると、この時代の様子が表示されます。</p>`;return}
+  const e=ERAS[cur], s=aStatus(e,selA);
+  const note=(e.wide&&e.wide.notes&&e.wide.notes[selA])||ATEXT[s];
+  d.innerHTML=`<p class="name">${nameA(selA)}</p><span class="pill p-${s}">${aLabel(s)}</span><p>${note}</p>`;
+}
+function applyView(e){
+  const tabs=$("viewtabs"); tabs.hidden=!e.wide||ASIA===false;
+  view=(e.wide&&ASIA!==false)?(viewPref||"asia"):"japan";
+  $("map").toggleAttribute("hidden",view!=="japan"); $("asia").toggleAttribute("hidden",view!=="asia");
+  tabs.querySelectorAll("button").forEach(b=>b.setAttribute("aria-pressed",b.dataset.view===view?"true":"false"));
+  if(view==="asia")renderAsia(e);
+  document.querySelector(".legend").previousElementSibling.textContent=view==="asia"?"凡例":"凡例（地域数）";
+  document.querySelector(".card .note").hidden=view==="asia";
+}
+$("viewtabs").addEventListener("click",ev=>{const b=ev.target.closest("button");if(!b)return;viewPref=b.dataset.view;show(cur)});
+
+function stop(){if(timer){clearInterval(timer);timer=null;$("play").setAttribute("aria-pressed","false");$("play").setAttribute("aria-label","自動で時代を進める")}}
+$("play").addEventListener("click",()=>{
+  if(timer){stop();return}
+  if(cur===ERAS.length-1) show(0);
+  $("play").setAttribute("aria-pressed","true"); $("play").setAttribute("aria-label","自動再生を止める");
+  timer=setInterval(()=>{ if(cur>=ERAS.length-1){stop();return} show(cur+1)},2200);
+});
+$("prev").addEventListener("click",()=>{stop();show(cur-1)});
+$("next").addEventListener("click",()=>{stop();show(cur+1)});
+document.addEventListener("keydown",ev=>{
+  if(ev.target.closest&&ev.target.closest("input,textarea"))return;
+  if(ev.key==="ArrowRight"){stop();show(cur+1)} else if(ev.key==="ArrowLeft"){stop();show(cur-1)}
+});
+
+const startIdx=ERAS.findIndex(e=>e.key==="nara");
+show(startIdx);
+(window.JAPAN_DATA?Promise.resolve(window.JAPAN_DATA):Promise.reject()).then(j=>{JP=j;buildJapan();show(cur)}).catch(()=>{$("detail").innerHTML=`<p class="hint">地図データを読み込めませんでした。ページを再読み込みしてください。</p>`});
+</script>
+
+</body>
+</html>
