@@ -131,6 +131,9 @@ This repository contains a collection of small, self-contained web applications 
 #### [化学式クイズ](chem_formula_quiz/) (2025-09-05)
 クイズ・学習アプリケーション
 
+#### [色曜日図鑑](colordays/) (2026-11-28)
+クイズ・学習アプリケーション
+
 #### [激似！国旗クイズ](flags/) (2025-09-05)
 クイズ・学習アプリケーション
 
