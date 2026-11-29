@@ -111,6 +111,9 @@ This repository contains a collection of small, self-contained web applications 
 #### [東海道五十三次すごろくゲーム](tokaido-53-game/) (2025-08-24)
 ゲームアプリケーション
 
+#### [都道府県つみ](todofuken-tsumi/) (2026-11-29)
+ゲームアプリケーション
+
 #### [渋滞回避ゲーム](traffic-jam-game/) (2025-08-06)
 ゲームアプリケーション
 
@@ -443,9 +446,6 @@ AI・チャットアプリケーション
 実験的アプリケーション
 
 #### [third](third/) (2025-09-05)
-実験的アプリケーション
-
-#### [都道府県つみ](todofuken-tsumi/) (2026-11-29)
 実験的アプリケーション
 
 #### [究極ラーメンカスタマイズ](ultimate_ramen/) (2025-09-05)
