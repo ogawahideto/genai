@@ -1,0 +1,565 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<!--
+AI Model: Claude Opus 5
+User Prompt: アファンタジア、ヒポファンタジア、ハイパーファンタジアなどを判別するアプリを作ってほしい
+AI Approach: VVIQ（Vividness of Visual Imagery Questionnaire, Marks 1973）を参考にした
+             16項目5段階の自己評価式チェック。4シーン×4項目を1画面ずつ提示し、
+             合計スコア16-80点をZemanらの区分（〜32 アファンタジア / 33-40 ヒポファンタジア /
+             41-74 典型 / 75-80 ハイパーファンタジア）に対応づけて判定する。
+             加えて視覚以外のモダリティ（聴覚・味覚嗅覚・身体感覚・空間）の簡易チェックを
+             参考情報として併設。結果は localStorage に履歴保存。
+Implementation Intent: 心的イメージの個人差（イメージの鮮明さスペクトラム）を
+             自分の体験に即して理解できる教育用セルフチェック。医学的診断ではない。
+-->
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>イメージ鮮明度チェック｜アファンタジア〜ハイパーファンタジア</title>
+<style>
+*{box-sizing:border-box;margin:0;padding:0}
+:root{
+  --bg:#0c1020;
+  --bg2:#141a33;
+  --card:rgba(255,255,255,.055);
+  --line:rgba(255,255,255,.12);
+  --txt:#eef1fb;
+  --sub:#9aa4c7;
+  --acc:#7c8cff;
+  --acc2:#44d7c4;
+  --warm:#ffb457;
+  --hot:#ff6f91;
+  --radius:16px;
+}
+body{
+  font-family:-apple-system,BlinkMacSystemFont,"Hiragino Kaku Gothic ProN","Noto Sans JP","Yu Gothic",sans-serif;
+  background:
+    radial-gradient(1100px 700px at 12% -8%,rgba(124,140,255,.26),transparent 60%),
+    radial-gradient(900px 600px at 92% 4%,rgba(68,215,196,.18),transparent 60%),
+    linear-gradient(180deg,var(--bg),var(--bg2) 60%,#0a0e1c);
+  color:var(--txt);
+  min-height:100vh;
+  line-height:1.75;
+  -webkit-text-size-adjust:100%;
+}
+.wrap{max-width:760px;margin:0 auto;padding:28px 18px 72px}
+header{text-align:center;margin-bottom:26px}
+.eyebrow{font-size:.74rem;letter-spacing:.22em;color:var(--acc2);font-weight:700}
+h1{font-size:clamp(1.45rem,5vw,2.1rem);line-height:1.35;margin:10px 0 6px;letter-spacing:.01em}
+h1 .thin{font-weight:400;color:var(--sub);font-size:.62em;display:block;letter-spacing:.06em;margin-top:6px}
+.card{
+  background:var(--card);
+  border:1px solid var(--line);
+  border-radius:var(--radius);
+  padding:22px;
+  backdrop-filter:blur(10px);
+  margin-bottom:16px;
+}
+.card h2{font-size:1.06rem;margin-bottom:10px;display:flex;align-items:center;gap:9px}
+.card h2 .dot{width:8px;height:8px;border-radius:50%;background:var(--acc2);flex:none}
+p{color:#d8ddf2}
+p+p{margin-top:.8em}
+.muted{color:var(--sub);font-size:.88rem}
+.scale-legend{display:grid;gap:7px;margin:14px 0 2px}
+.scale-legend div{display:grid;grid-template-columns:30px 1fr;gap:10px;font-size:.86rem;color:var(--sub)}
+.scale-legend b{
+  display:grid;place-items:center;width:28px;height:28px;border-radius:9px;
+  background:rgba(124,140,255,.17);border:1px solid var(--line);color:var(--txt);font-size:.85rem
+}
+button{font-family:inherit;cursor:pointer;border:none}
+.btn{
+  display:block;width:100%;padding:15px;border-radius:13px;font-size:1rem;font-weight:700;
+  background:linear-gradient(135deg,var(--acc),#a07cff);color:#fff;letter-spacing:.04em;
+  box-shadow:0 10px 26px rgba(124,140,255,.3);transition:transform .14s,box-shadow .14s;
+}
+.btn:hover{transform:translateY(-2px);box-shadow:0 14px 32px rgba(124,140,255,.38)}
+.btn:disabled{opacity:.33;cursor:not-allowed;transform:none;box-shadow:none}
+.btn.ghost{background:transparent;border:1px solid var(--line);color:var(--txt);box-shadow:none}
+.btn.ghost:hover{background:rgba(255,255,255,.06)}
+.btn-row{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-top:8px}
+@media(max-width:460px){.btn-row{grid-template-columns:1fr}}
+.hidden{display:none}
+
+/* progress */
+.prog-head{display:flex;justify-content:space-between;align-items:baseline;font-size:.8rem;color:var(--sub);margin-bottom:8px}
+.prog{height:6px;border-radius:99px;background:rgba(255,255,255,.1);overflow:hidden;margin-bottom:22px}
+.prog i{display:block;height:100%;border-radius:99px;background:linear-gradient(90deg,var(--acc2),var(--acc));transition:width .35s}
+
+/* scene */
+.scene-lead{
+  background:rgba(255,255,255,.05);border-left:3px solid var(--acc2);
+  padding:13px 15px;border-radius:0 12px 12px 0;margin-bottom:20px;font-size:.94rem;color:#e6eaff
+}
+.q{padding:17px 0;border-top:1px solid var(--line)}
+.q:first-of-type{border-top:none;padding-top:4px}
+.q-txt{font-size:.98rem;margin-bottom:12px;font-weight:600}
+.q-txt span{color:var(--acc2);font-weight:700;margin-right:7px;font-size:.84rem}
+.opts{display:grid;grid-template-columns:repeat(5,1fr);gap:7px}
+.opt{
+  background:rgba(255,255,255,.05);border:1px solid var(--line);border-radius:11px;
+  padding:11px 2px 9px;text-align:center;color:var(--sub);transition:all .15s;
+}
+.opt b{display:block;font-size:1.02rem;color:var(--txt);font-weight:700}
+.opt small{font-size:.62rem;line-height:1.3;display:block;margin-top:3px;opacity:.85}
+.opt:hover{border-color:var(--acc);background:rgba(124,140,255,.12)}
+.opt.on{
+  background:linear-gradient(135deg,rgba(124,140,255,.9),rgba(160,124,255,.9));
+  border-color:transparent;color:#fff
+}
+.opt.on b,.opt.on small{color:#fff}
+
+/* result */
+.score-big{text-align:center;padding:6px 0 14px}
+.score-big .n{font-size:3.5rem;font-weight:800;line-height:1;letter-spacing:-.02em}
+.score-big .n s{text-decoration:none;font-size:.32em;font-weight:600;color:var(--sub);margin-left:4px}
+.verdict{font-size:1.5rem;font-weight:800;margin-top:12px}
+.verdict-en{font-size:.78rem;letter-spacing:.14em;color:var(--sub);text-transform:uppercase}
+.gauge{margin:26px 0 8px;position:relative;padding-top:26px}
+.gauge .bar{height:16px;border-radius:99px;background:linear-gradient(90deg,#5b7bd6 0 25%,#7c8cff 25% 37.5%,#44d7c4 37.5% 64%,#9ae86f 64% 90.6%,#ff6f91 90.6% 100%)}
+.gauge .mark{position:absolute;top:0;transform:translateX(-50%);transition:left .6s cubic-bezier(.2,.8,.2,1);text-align:center}
+.gauge .mark i{display:block;width:3px;height:30px;background:#fff;margin:0 auto;border-radius:9px;box-shadow:0 0 10px rgba(255,255,255,.8)}
+.gauge .mark em{font-size:.7rem;font-style:normal;background:#fff;color:#0c1020;font-weight:800;padding:1px 7px;border-radius:7px;position:relative;top:-32px}
+.gauge .ticks{position:relative;height:15px;margin-top:9px;font-size:.62rem;color:var(--sub)}
+.gauge .ticks span{position:absolute;transform:translateX(-50%);white-space:nowrap}
+.bands{display:grid;gap:8px;margin-top:18px}
+.band{display:grid;grid-template-columns:auto 1fr auto;gap:10px;align-items:center;padding:10px 12px;border-radius:11px;border:1px solid transparent;font-size:.86rem;background:rgba(255,255,255,.04)}
+.band.on{border-color:var(--acc);background:rgba(124,140,255,.14)}
+.band .sw{width:10px;height:10px;border-radius:50%}
+.band .rg{color:var(--sub);font-size:.78rem;white-space:nowrap}
+.band b{font-weight:700}
+.bk{display:grid;gap:11px;margin-top:6px}
+.bk-row{font-size:.86rem}
+.bk-row .lbl{display:flex;justify-content:space-between;margin-bottom:5px;color:var(--sub)}
+.bk-row .lbl b{color:var(--txt);font-weight:600}
+.bk-bar{height:9px;border-radius:99px;background:rgba(255,255,255,.09);overflow:hidden}
+.bk-bar i{display:block;height:100%;border-radius:99px;background:linear-gradient(90deg,var(--acc2),var(--acc));transition:width .7s}
+.bk-bar.alt i{background:linear-gradient(90deg,var(--warm),var(--hot))}
+.note{font-size:.84rem;color:var(--sub);background:rgba(255,255,255,.04);border-radius:11px;padding:13px 15px;margin-top:14px}
+.hist{font-size:.82rem;color:var(--sub)}
+.hist div{display:flex;justify-content:space-between;padding:6px 0;border-top:1px dashed var(--line)}
+.hist div:first-child{border-top:none}
+.toast{
+  position:fixed;left:50%;bottom:26px;transform:translate(-50%,24px);opacity:0;pointer-events:none;
+  background:#fff;color:#0c1020;font-weight:700;font-size:.85rem;padding:10px 20px;border-radius:99px;
+  transition:all .3s;z-index:9
+}
+.toast.on{opacity:1;transform:translate(-50%,0)}
+footer{text-align:center;font-size:.72rem;color:var(--sub);margin-top:26px;line-height:1.9}
+</style>
+</head>
+<body>
+<div class="wrap">
+
+<header>
+  <div class="eyebrow">MIND'S EYE SPECTRUM</div>
+  <h1>イメージ鮮明度チェック
+    <span class="thin">アファンタジア / ヒポファンタジア / ハイパーファンタジア</span>
+  </h1>
+</header>
+
+<!-- ============ INTRO ============ -->
+<section id="s-intro">
+  <div class="card">
+    <h2><span class="dot"></span>頭の中に「絵」は浮かびますか？</h2>
+    <p>目を閉じてリンゴを思い浮かべたとき、<strong>実際に見ているような映像</strong>が浮かぶ人もいれば、「リンゴについて考えている」だけで映像はゼロという人もいます。この個人差は近年まで気づかれていませんでした。</p>
+    <p class="muted">映像がほぼ浮かばない状態を<strong>アファンタジア（aphantasia）</strong>、弱い状態を<strong>ヒポファンタジア（hypophantasia）</strong>、写真のように極端に鮮明な状態を<strong>ハイパーファンタジア（hyperphantasia）</strong>と呼びます。どれも病気ではなく、認知スタイルの違いです。</p>
+  </div>
+
+  <div class="card">
+    <h2><span class="dot"></span>答え方</h2>
+    <p>これから4つの場面について、それぞれ4項目（計16問）たずねます。各項目をできるだけ思い浮かべ、<strong>その映像の鮮明さ</strong>を5段階で選んでください。</p>
+    <div class="scale-legend">
+      <div><b>1</b><span>まったく映像が浮かばない（言葉や知識として考えているだけ）</span></div>
+      <div><b>2</b><span>ぼんやりして不鮮明</span></div>
+      <div><b>3</b><span>まあまあ鮮明</span></div>
+      <div><b>4</b><span>かなり鮮明で現実に近い</span></div>
+      <div><b>5</b><span>実際に目で見ているのと変わらないほど鮮明</span></div>
+    </div>
+    <p class="muted" style="margin-top:14px">目は開けていても閉じていてもかまいません。深く考えず、最初の実感で選ぶのがコツです。所要2〜4分。</p>
+    <button class="btn" id="go" style="margin-top:18px">はじめる</button>
+  </div>
+
+  <div class="card">
+    <h2><span class="dot"></span>このチェックについて</h2>
+    <p class="muted">心的イメージの鮮明さを測る代表的な尺度 VVIQ（Vividness of Visual Imagery Questionnaire / Marks, 1973）を参考にした簡易版です。研究で使われる区分の目安を表示しますが、<strong>医学的な診断ではありません</strong>。結果は端末内にのみ保存され、どこにも送信されません。</p>
+  </div>
+</section>
+
+<!-- ============ QUIZ ============ -->
+<section id="s-quiz" class="hidden">
+  <div class="prog-head"><span id="p-label">場面 1 / 4</span><span id="p-count">0 / 16 問</span></div>
+  <div class="prog"><i id="p-bar" style="width:0%"></i></div>
+  <div class="card">
+    <h2><span class="dot"></span><span id="sc-title"></span></h2>
+    <div class="scene-lead" id="sc-lead"></div>
+    <div id="sc-items"></div>
+  </div>
+  <div class="btn-row">
+    <button class="btn ghost" id="prev">← 戻る</button>
+    <button class="btn" id="next" disabled>次へ →</button>
+  </div>
+</section>
+
+<!-- ============ BONUS ============ -->
+<section id="s-bonus" class="hidden">
+  <div class="card">
+    <h2><span class="dot"></span>おまけ：視覚以外のイメージ</h2>
+    <p class="muted">イメージの個人差は視覚だけではありません。頭の中で音を鳴らせない状態は<strong>アナウラリア（anauralia）</strong>と呼ばれます。参考情報として4項目だけ。スコアには含めません。</p>
+    <div id="bn-items" style="margin-top:6px"></div>
+  </div>
+  <div class="btn-row">
+    <button class="btn ghost" id="skip">スキップして結果へ</button>
+    <button class="btn" id="finish" disabled>結果を見る</button>
+  </div>
+</section>
+
+<!-- ============ RESULT ============ -->
+<section id="s-result" class="hidden">
+  <div class="card">
+    <div class="score-big">
+      <div class="n" id="r-score">0<s>/ 80</s></div>
+      <div class="verdict" id="r-verdict"></div>
+      <div class="verdict-en" id="r-verdict-en"></div>
+    </div>
+    <div class="gauge">
+      <div class="mark" id="r-mark" style="left:0%"><em id="r-mark-n">0</em><i></i></div>
+      <div class="bar"></div>
+      <div class="ticks">
+        <span style="left:0%;transform:none">16</span><span style="left:25%">32</span><span style="left:37.5%">40</span><span style="left:90.6%">74</span><span style="left:100%;transform:translateX(-100%)">80</span>
+      </div>
+    </div>
+    <div class="bands" id="r-bands"></div>
+  </div>
+
+  <div class="card">
+    <h2><span class="dot"></span>あなたの傾向</h2>
+    <div id="r-desc"></div>
+    <div class="note" id="r-var"></div>
+  </div>
+
+  <div class="card">
+    <h2><span class="dot"></span>場面ごとの内訳</h2>
+    <div class="bk" id="r-breakdown"></div>
+    <p class="muted" style="margin-top:14px">各場面4〜20点。動き（嵐・波・接客）を含む項目は静止画より難しく感じる人が多く、場面差そのものがイメージの使い方のクセを表します。</p>
+  </div>
+
+  <div class="card hidden" id="r-bonus-card">
+    <h2><span class="dot"></span>視覚以外のイメージ（参考）</h2>
+    <div class="bk" id="r-bonus"></div>
+    <div class="note" id="r-bonus-note"></div>
+  </div>
+
+  <div class="card">
+    <h2><span class="dot"></span>知っておくと面白いこと</h2>
+    <p class="muted">・アファンタジアの人は記憶力が低いわけではなく、<strong>言葉・意味・空間関係</strong>で情報を保持する傾向があります。設計・プログラミング・数学で活躍する人も多くいます。</p>
+    <p class="muted">・ハイパーファンタジア側では、映像が鮮明すぎて嫌な記憶も生々しく再生されることがあります。鮮明さは単純な「優劣」ではありません。</p>
+    <p class="muted">・自分のスコアを他の人と見せ合うと、「全員同じように見えているはず」という思い込みが崩れて面白いです。</p>
+  </div>
+
+  <div class="btn-row">
+    <button class="btn ghost" id="copy">結果をコピー</button>
+    <button class="btn ghost" id="again">もう一度</button>
+  </div>
+
+  <div class="card hidden" id="r-hist-card" style="margin-top:16px">
+    <h2><span class="dot"></span>これまでの記録</h2>
+    <div class="hist" id="r-hist"></div>
+  </div>
+</section>
+
+<footer>
+  VVIQ（Marks, 1973）および Zeman et al. の区分を参考にした簡易セルフチェックです。<br>
+  医学的診断ではありません／データは端末内のみに保存されます。
+</footer>
+</div>
+
+<div class="toast" id="toast">コピーしました</div>
+
+<script>
+/* ---------------- データ ---------------- */
+const SCENES = [
+  {
+    title: "場面1：親しい人",
+    lead: "よく会う友人や家族のうち一人を思い浮かべてください。その人の姿を心の中に呼び出します。",
+    items: [
+      "顔・頭・肩・体つきの輪郭",
+      "よくする姿勢や、頭の傾け方などの癖",
+      "歩く姿（歩幅や体の動き）",
+      "見慣れた服の色あい"
+    ]
+  },
+  {
+    title: "場面2：日の出",
+    lead: "かすんだ空に太陽が昇っていく場面を思い浮かべてください。",
+    items: [
+      "地平線から太陽が昇り、空がうっすら明るくなる",
+      "空が晴れて、太陽のまわりが青く広がる",
+      "雲が出て嵐になり、稲光が走る",
+      "嵐が去り、虹がかかる"
+    ]
+  },
+  {
+    title: "場面3：よく行く店",
+    lead: "ふだん使っている店（コンビニ・本屋など）を思い浮かべてください。",
+    items: [
+      "道の向かい側から見た店全体の外観",
+      "ショーウィンドウや棚に並ぶ商品の色・形・細部",
+      "入口に近づいたときのドアの色・形・取っ手",
+      "レジに行き、店員とお金のやりとりをする一連の動き"
+    ]
+  },
+  {
+    title: "場面4：田舎の風景",
+    lead: "木立と湖がある、のんびりした田園風景を思い浮かべてください。",
+    items: [
+      "土地の起伏や地形の輪郭",
+      "木々の色と形",
+      "湖の色と形",
+      "強い風が吹き、木が揺れ、湖面に波が立つ"
+    ]
+  }
+];
+
+const BONUS = [
+  { k:"聴覚",  q:"好きな曲や、親しい人の声を頭の中で「鳴らす」ことができますか？" },
+  { k:"味覚・嗅覚", q:"レモンをかじる味や、雨上がりの匂いを思い出せますか？" },
+  { k:"身体感覚", q:"猫の毛や氷の冷たさなど、触った感覚を思い浮かべられますか？" },
+  { k:"空間",  q:"自宅の間取りや家具の位置関係を、頭の中で把握できますか？" }
+];
+
+const OPT_LABELS = ["なし","ぼんやり","ふつう","鮮明","見えてる"];
+
+const BANDS = [
+  { min:16, max:32, name:"アファンタジア",     en:"Aphantasia",     color:"#5b7bd6" },
+  { min:33, max:40, name:"ヒポファンタジア",   en:"Hypophantasia",  color:"#7c8cff" },
+  { min:41, max:57, name:"標準（やや控えめ）", en:"Typical imagery",color:"#44d7c4" },
+  { min:58, max:74, name:"標準（鮮明）",       en:"Typical imagery",color:"#9ae86f" },
+  { min:75, max:80, name:"ハイパーファンタジア", en:"Hyperphantasia", color:"#ff6f91" }
+];
+
+const DESC = {
+  "アファンタジア": [
+    "視覚的な映像はほとんど、あるいはまったく浮かばないタイプです。思い出そうとすると「映像」ではなく、<strong>事実・言葉・位置関係の知識</strong>としてその対象が立ち上がってくるのではないでしょうか。",
+    "人口のおよそ数％にみられ、2015年に Zeman らが名前を付けるまで、ほとんど認識されてこなかった特性です。記憶力や想像力が劣るわけではなく、<strong>映像を経由しないルートで考えている</strong>と理解されています。",
+    "具体的な映像に頼らない分、抽象化や言語化、論理的な構造の扱いが得意な人も多くいます。「目を閉じてイメージして」という指示が苦手でも、それはあなたの能力の問題ではありません。"
+  ],
+  "ヒポファンタジア": [
+    "映像は浮かぶものの、全体に<strong>淡く、断片的で、長く保ちにくい</strong>タイプです。輪郭や色の一部は見えるが、細部を問われると急にあいまいになる——そんな感覚が近いはずです。",
+    "アファンタジアと標準の間に位置し、場面や体調によって見え方が変わりやすいのも特徴です。言語的な思考と視覚イメージを、半々くらいで併用している人が多い領域です。",
+    "映像の弱さを補うように、言葉のラベルや空間的な位置関係で記憶している場合があります。自分がどちらのやり方に寄っているか意識すると、暗記や発想の効率が上がることがあります。"
+  ],
+  "標準（やや控えめ）": [
+    "多くの人が入る標準域のうち、<strong>やや控えめ</strong>な側です。思い浮かべれば映像は立ち上がるが、現実の見え方とはっきり区別がつく、という状態です。",
+    "映像は「道具」として使えるレベルで、必要なときに呼び出し、不要になれば消える扱いやすさがあります。細部まで求められると曖昧になるのも、この域では自然なことです。",
+    "言語的な思考と視覚イメージをバランスよく行き来できるため、場面に応じた切り替えがしやすい領域です。"
+  ],
+  "標準（鮮明）": [
+    "標準域のうち<strong>かなり鮮明</strong>な側です。思い浮かべた景色に色や質感がしっかり伴い、細部を「見に行く」ことができるタイプです。",
+    "視覚的な記憶や空間的な想像を積極的に使えるため、デザイン・ナビゲーション・情景描写などで有利に働きます。",
+    "一方で、イメージが強い人は映像に引っぱられて現実の記憶とまざることもあります。「思い出したつもり」の映像を事実確認する習慣があると強みが活きます。"
+  ],
+  "ハイパーファンタジア": [
+    "思い浮かべた映像が、<strong>実際に見ているのと区別しにくいほど鮮明</strong>なタイプです。ほぼ全項目で最高評価に近いスコアになっています。",
+    "情景描写や創作、記憶の再生において強力な武器になります。頭の中で場面を「再生」して検討できるため、空間設計やストーリー作りで力を発揮します。",
+    "ただし鮮明さは選べません。思い出したくない場面も生々しく再生されやすい側面があります。映像が強すぎてつらいときは、意識して別の感覚（音・体の動き・言葉）に注意を移すのが助けになることがあります。"
+  ]
+};
+
+/* ---------------- 状態 ---------------- */
+const ans = Array(16).fill(0);
+const bAns = Array(4).fill(0);
+let scene = 0;
+
+const $ = id => document.getElementById(id);
+const show = id => {
+  ["s-intro","s-quiz","s-bonus","s-result"].forEach(s => $(s).classList.toggle("hidden", s !== id));
+  window.scrollTo({ top:0, behavior:"smooth" });
+};
+
+/* ---------------- 設問描画 ---------------- */
+function optionRow(group, idx, current, onPick){
+  const wrap = document.createElement("div");
+  wrap.className = "opts";
+  for(let v=1; v<=5; v++){
+    const b = document.createElement("button");
+    b.className = "opt" + (current === v ? " on" : "");
+    b.innerHTML = "<b>" + v + "</b><small>" + OPT_LABELS[v-1] + "</small>";
+    b.onclick = () => onPick(v);
+    wrap.appendChild(b);
+  }
+  return wrap;
+}
+
+function renderScene(){
+  const sc = SCENES[scene];
+  $("sc-title").textContent = sc.title;
+  $("sc-lead").textContent = sc.lead;
+  const box = $("sc-items");
+  box.innerHTML = "";
+  sc.items.forEach((text, i) => {
+    const gi = scene * 4 + i;
+    const q = document.createElement("div");
+    q.className = "q";
+    const t = document.createElement("div");
+    t.className = "q-txt";
+    t.innerHTML = "<span>Q" + (gi + 1) + "</span>" + text;
+    q.appendChild(t);
+    q.appendChild(optionRow("q", gi, ans[gi], v => { ans[gi] = v; renderScene(); }));
+    box.appendChild(q);
+  });
+
+  const done = ans.filter(Boolean).length;
+  $("p-label").textContent = "場面 " + (scene + 1) + " / 4";
+  $("p-count").textContent = done + " / 16 問";
+  $("p-bar").style.width = (done / 16 * 100) + "%";
+  $("prev").textContent = scene === 0 ? "← 説明に戻る" : "← 戻る";
+  $("next").textContent = scene === 3 ? "入力完了 →" : "次へ →";
+  $("next").disabled = sc.items.some((_, i) => !ans[scene * 4 + i]);
+}
+
+function renderBonus(){
+  const box = $("bn-items");
+  box.innerHTML = "";
+  BONUS.forEach((b, i) => {
+    const q = document.createElement("div");
+    q.className = "q";
+    const t = document.createElement("div");
+    t.className = "q-txt";
+    t.innerHTML = "<span>" + b.k + "</span>" + b.q;
+    q.appendChild(t);
+    q.appendChild(optionRow("b", i, bAns[i], v => { bAns[i] = v; renderBonus(); }));
+    box.appendChild(q);
+  });
+  $("finish").disabled = bAns.some(v => !v);
+}
+
+/* ---------------- 判定 ---------------- */
+const bandOf = s => BANDS.find(b => s >= b.min && s <= b.max) || BANDS[0];
+
+function renderResult(){
+  const total = ans.reduce((a, b) => a + b, 0);
+  const band = bandOf(total);
+
+  $("r-score").innerHTML = total + "<s>/ 80</s>";
+  $("r-verdict").textContent = band.name;
+  $("r-verdict").style.color = band.color;
+  $("r-verdict-en").textContent = band.en;
+
+  const pct = (total - 16) / 64 * 100;
+  $("r-mark").style.left = Math.max(3, Math.min(97, pct)) + "%";
+  $("r-mark-n").textContent = total;
+
+  // バンド一覧
+  $("r-bands").innerHTML = BANDS.map(b =>
+    '<div class="band' + (b === band ? ' on' : '') + '">' +
+      '<span class="sw" style="background:' + b.color + '"></span>' +
+      '<span><b>' + b.name + '</b></span>' +
+      '<span class="rg">' + b.min + '–' + b.max + '点</span>' +
+    '</div>'
+  ).join("");
+
+  // 説明
+  $("r-desc").innerHTML = DESC[band.name].map(p => "<p>" + p + "</p>").join("");
+
+  // 場面内訳
+  const sums = SCENES.map((_, s) => ans.slice(s * 4, s * 4 + 4).reduce((a, b) => a + b, 0));
+  $("r-breakdown").innerHTML = SCENES.map((sc, i) =>
+    '<div class="bk-row"><div class="lbl"><span>' + sc.title + '</span><b>' + sums[i] + ' / 20</b></div>' +
+    '<div class="bk-bar"><i style="width:' + ((sums[i] - 4) / 16 * 100) + '%"></i></div></div>'
+  ).join("");
+
+  // ばらつきコメント
+  const spread = Math.max(...sums) - Math.min(...sums);
+  const movingAvg = (ans[7] + ans[11] + ans[15]) / 3;            // 嵐・接客・風と波
+  const staticAvg = (ans[0] + ans[4] + ans[8] + ans[12]) / 4;    // 輪郭・外観など
+  let note = "";
+  if (spread >= 7) {
+    note = "場面による差が大きめです（最大 " + spread + " 点差）。得意な題材と苦手な題材がはっきり分かれるタイプで、人や景色など「馴染みの深さ」が鮮明さを左右している可能性があります。";
+  } else {
+    note = "どの場面もほぼ同じ鮮明さで、安定した見え方をしています（場面差 " + spread + " 点）。";
+  }
+  if (movingAvg + 0.8 < staticAvg) {
+    note += " また、静止した対象より<strong>動きのある場面</strong>（嵐・接客・波）が苦手な傾向が出ています。イメージを「写真」として保つのは得意でも、「動画」にするのは負荷が高いタイプです。";
+  } else if (movingAvg > staticAvg + 0.8) {
+    note += " 静止画より<strong>動きのある場面</strong>のほうが鮮明という珍しい傾向が出ています。物語や出来事の流れとしてイメージを立ち上げるタイプかもしれません。";
+  }
+  $("r-var").innerHTML = note;
+
+  // おまけ
+  if (bAns.every(Boolean)) {
+    $("r-bonus-card").classList.remove("hidden");
+    $("r-bonus").innerHTML = BONUS.map((b, i) =>
+      '<div class="bk-row"><div class="lbl"><span>' + b.k + '</span><b>' + bAns[i] + ' / 5</b></div>' +
+      '<div class="bk-bar alt"><i style="width:' + (bAns[i] / 5 * 100) + '%"></i></div></div>'
+    ).join("");
+    let bn = [];
+    if (bAns[0] <= 2) bn.push("頭の中で音を鳴らすのが弱い傾向です。これは<strong>アナウラリア（anauralia）</strong>と呼ばれ、視覚イメージの弱さとしばしば併存します。");
+    else if (bAns[0] >= 4) bn.push("頭の中で音をはっきり再生できるタイプです。視覚が弱い人でも聴覚イメージは豊か、というケースは珍しくありません。");
+    if (bAns[3] >= 4 && total <= 40) bn.push("映像は浮かびにくい一方で<strong>空間の把握は得意</strong>という結果です。アファンタジア傾向の人によく見られるパターンで、「見える」のではなく「配置を知っている」という形で世界を扱っています。");
+    if (bAns.every(v => v >= 4)) bn.push("どの感覚のイメージも鮮明で、多感覚的に思い出すタイプです。");
+    if (bAns.every(v => v <= 2)) bn.push("視覚以外もおおむね弱い結果です。感覚全般をイメージとして再生しないタイプ（multisensory aphantasia）に近い可能性があります。");
+    $("r-bonus-note").innerHTML = bn.length ? bn.join(" ") : "モダリティごとに差が出ました。どの感覚で思い出すのが得意かは人それぞれで、得意なチャンネルを使うと記憶や発想がはかどります。";
+  }
+
+  saveHistory(total, band.name);
+  show("s-result");
+}
+
+/* ---------------- 履歴 ---------------- */
+const KEY = "aphantasia-check-history";
+function saveHistory(total, name){
+  let h = [];
+  try { h = JSON.parse(localStorage.getItem(KEY)) || []; } catch(e) { h = []; }
+  h.unshift({ d: new Date().toLocaleDateString("ja-JP"), s: total, n: name });
+  h = h.slice(0, 6);
+  try { localStorage.setItem(KEY, JSON.stringify(h)); } catch(e) {}
+  if (h.length > 1) {
+    $("r-hist-card").classList.remove("hidden");
+    $("r-hist").innerHTML = h.map(x =>
+      "<div><span>" + x.d + "</span><span>" + x.s + "点 ・ " + x.n + "</span></div>"
+    ).join("");
+  }
+}
+
+/* ---------------- イベント ---------------- */
+$("go").onclick = () => { scene = 0; renderScene(); show("s-quiz"); };
+
+$("next").onclick = () => {
+  if (scene < 3) { scene++; renderScene(); window.scrollTo({ top:0, behavior:"smooth" }); }
+  else { renderBonus(); show("s-bonus"); }
+};
+$("prev").onclick = () => {
+  if (scene === 0) show("s-intro");
+  else { scene--; renderScene(); window.scrollTo({ top:0, behavior:"smooth" }); }
+};
+
+$("skip").onclick = () => { bAns.fill(0); renderResult(); };
+$("finish").onclick = renderResult;
+
+$("again").onclick = () => {
+  ans.fill(0); bAns.fill(0); scene = 0;
+  show("s-intro");
+};
+
+$("copy").onclick = async () => {
+  const total = ans.reduce((a, b) => a + b, 0);
+  const band = bandOf(total);
+  const txt = "【イメージ鮮明度チェック】\n" + total + " / 80点 → " + band.name + "（" + band.en + "）\n"
+    + "頭の中にどれくらい映像が浮かぶかの自己診断。あなたはどうですか？";
+  try {
+    await navigator.clipboard.writeText(txt);
+    toast("コピーしました");
+  } catch(e) {
+    toast("コピーできませんでした");
+  }
+};
+
+function toast(msg){
+  const t = $("toast");
+  t.textContent = msg;
+  t.classList.add("on");
+  setTimeout(() => t.classList.remove("on"), 1800);
+}
+</script>
+</body>
+</html>
