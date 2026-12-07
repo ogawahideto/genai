@@ -230,7 +230,7 @@ AIのアプローチ:
         <div><span class="k">A</span><span class="k">D</span> / <span class="k">←</span><span class="k">→</span> カービングターン（空中スピン）</div>
         <div><span class="k">W</span> / <span class="k">↑</span> 前進スケーティング・クラウチング加速</div>
         <div><span class="k">S</span> / <span class="k">↓</span> ブレーキ（停止・低速時は後ろ漕ぎ）</div>
-        <div><span class="k">Space</span> / <span class="k">J</span> ジャンプ（建物・屋上への飛び乗り可）　<span class="k">C</span> 視点　<span class="k">R</span> 復帰</div>
+        <div><span class="k">Space</span> / <span class="k">J</span> ジャンプ（車・建物・屋上への飛び乗り可）　<span class="k">C</span> 視点　<span class="k">R</span> 復帰</div>
       </div>
       <div class="toolbar">
         <button class="tbtn active" id="traffic-btn">TRAFFIC: ON</button>
@@ -1135,6 +1135,7 @@ AIのアプローチ:
       airborne: false,
       airTime: 0,
       airSpinAccum: 0,
+      ridingCar: null,
       landingSquash: 0,
       bankVisual: 0,
       camShake: 0,
@@ -1825,6 +1826,7 @@ AIのアプローチ:
       player.wedgeAngle = 0;
       player.tuckBlend = 0;
       player.airborne = false;
+      player.ridingCar = null;
       player.airTime = 0;
       player.airSpinAccum = 0;
       player.landingSquash = 0;
@@ -2681,6 +2683,7 @@ AIのアプローチ:
       player.wedgeAngle = 0;
       player.tuckBlend = 0;
       player.airborne = false;
+      player.ridingCar = null;
       player.airTime = 0;
       player.airSpinAccum = 0;
       player.landingSquash = 0;
@@ -2768,10 +2771,13 @@ AIのアプローチ:
       const rightX = cosH, rightZ = sinH;
 
       // --- B. Brake, Reverse Skating & Tuck smooth blending ---
-      const vFwdPre = player.vel.x * fwdX + player.vel.y * fwdZ;
+      const ridingCar = (!player.airborne && player.ridingCar) ? player.ridingCar : null;
+      const carVx = ridingCar ? (ridingCar.vx || 0) : 0;
+      const carVz = ridingCar ? (ridingCar.vz || 0) : 0;
+      const vFwdPre = (player.vel.x - carVx) * fwdX + (player.vel.y - carVz) * fwdZ;
       // Moving forward + S/↓ = Brake; stopped or already moving backward + S/↓ = Reverse Skating!
-      const isBraking = !player.airborne && brakeInput && vFwdPre > 0.7;
-      const isReversing = !player.airborne && brakeInput && vFwdPre <= 0.7;
+      const isBraking = !player.airborne && brakeInput && (ridingCar ? Math.hypot(player.vel.x - carVx, player.vel.y - carVz) > 0.6 : vFwdPre > 0.7);
+      const isReversing = !player.airborne && brakeInput && !isBraking && vFwdPre <= 0.7;
       player.brakeBlend += ((isBraking ? 1 : 0) - player.brakeBlend) * (1 - Math.exp(-8.5 * dt));
 
       const wantsTuck = !player.airborne && pushInput && !brakeInput && vFwdPre >= 11;
@@ -2790,96 +2796,112 @@ AIのアプローチ:
       let carveLoad = 0;
       let isForwardPoling = false;
       if (!player.airborne) {
-        // Gravity straight down the active slope fall-line (-Z)
-        player.vel.y -= activeDownhillAccel * dt;
-
-        // Forward skating / pole-push boost (stronger cruising drive in flat/low-tilt GLB worlds)
-        if (pushInput && !brakeInput) {
-          const skateCap = worldMode === 'glb' ? 18 : 13;
-          if (vFwdPre < skateCap) {
+        if (ridingCar) {
+          // Riding on top of a moving car/bus roof! Carry skier along with the vehicle while still allowing skating, carving & jumping off!
+          const roofGrip = brakeInput ? 9.5 : 3.2;
+          const roofBlend = 1 - Math.exp(-roofGrip * dt);
+          player.vel.x += (carVx - player.vel.x) * roofBlend;
+          player.vel.y += (carVz - player.vel.y) * roofBlend;
+          if (pushInput && !brakeInput) {
             isForwardPoling = true;
-            const skateAccel = (worldMode === 'glb' ? 12.5 : 10.0) * Math.max(0.25, 1 - Math.max(0, vFwdPre) / (skateCap + 3));
-            player.vel.x += fwdX * skateAccel * dt;
-            player.vel.y += fwdZ * skateAccel * dt;
+            player.vel.x += fwdX * 11.0 * dt;
+            player.vel.y += fwdZ * 11.0 * dt;
             player.skatePhase += dt * 5.8;
-          } else {
-            player.vel.x += fwdX * 1.4 * dt;
-            player.vel.y += fwdZ * 1.4 * dt;
+          } else if (isReversing) {
+            player.vel.x -= fwdX * 6.5 * dt;
+            player.vel.y -= fwdZ * 6.5 * dt;
+            player.skatePhase += dt * 5.2;
           }
-        } else if (isReversing) {
-          // Reverse pole push (backwards skating up to ~6.5 m/s = 23 km/h)
-          const revSpeed = Math.max(0, -vFwdPre);
-          if (revSpeed < 6.8) {
-            const revAccel = 9.2 * (1 - revSpeed / 8.0);
-            player.vel.x -= fwdX * revAccel * dt;
-            player.vel.y -= fwdZ * revAccel * dt;
+        } else {
+          // Gravity straight down the active slope fall-line (-Z)
+          player.vel.y -= activeDownhillAccel * dt;
+
+          // Forward skating / pole-push boost (stronger cruising drive in flat/low-tilt GLB worlds)
+          if (pushInput && !brakeInput) {
+            const skateCap = worldMode === 'glb' ? 18 : 13;
+            if (vFwdPre < skateCap) {
+              isForwardPoling = true;
+              const skateAccel = (worldMode === 'glb' ? 12.5 : 10.0) * Math.max(0.25, 1 - Math.max(0, vFwdPre) / (skateCap + 3));
+              player.vel.x += fwdX * skateAccel * dt;
+              player.vel.y += fwdZ * skateAccel * dt;
+              player.skatePhase += dt * 5.8;
+            } else {
+              player.vel.x += fwdX * 1.4 * dt;
+              player.vel.y += fwdZ * 1.4 * dt;
+            }
+          } else if (isReversing) {
+            // Reverse pole push (backwards skating up to ~6.5 m/s = 23 km/h)
+            const revSpeed = Math.max(0, -vFwdPre);
+            if (revSpeed < 6.8) {
+              const revAccel = 9.2 * (1 - revSpeed / 8.0);
+              player.vel.x -= fwdX * revAccel * dt;
+              player.vel.y -= fwdZ * revAccel * dt;
+            }
+            player.skatePhase += dt * 5.2;
           }
-          player.skatePhase += dt * 5.2;
-        }
 
-        // Decompose velocity into ski-forward (vLong) and ski-lateral (vLat)
-        let vLong = player.vel.x * fwdX + player.vel.y * fwdZ;
-        let vLat  = player.vel.x * rightX + player.vel.y * rightZ;
+          // Decompose velocity into ski-forward (vLong) and ski-lateral (vLat)
+          let vLong = player.vel.x * fwdX + player.vel.y * fwdZ;
+          let vLat  = player.vel.x * rightX + player.vel.y * rightZ;
 
-        // Gently resist unintended backwards slide ONLY when not actively reverse-skating
-        if (vLong < 0 && !isReversing) vLong *= Math.exp(-2.8 * dt);
+          // Gently resist unintended backwards slide ONLY when not actively reverse-skating
+          if (vLong < 0 && !isReversing) vLong *= Math.exp(-2.8 * dt);
 
-        // ANISOTROPIC EDGE GRIP (strict L2 kinetic-energy-conserving carve redirect!):
-        // Skis bite strongly laterally; clean carving redirects deflected momentum into the arc without creating free energy.
-        const speedBefore = Math.hypot(vLong, vLat);
-        const baseGrip = 5.0 + Math.abs(player.edgeAngle) * 5.2;
-        const effectiveGrip = baseGrip * (1 - player.brakeBlend * 0.45);
-        const latDecay = Math.exp(-effectiveGrip * dt);
-        vLat *= latDecay;
+          // ANISOTROPIC EDGE GRIP (strict L2 kinetic-energy-conserving carve redirect!):
+          // Skis bite strongly laterally; clean carving redirects deflected momentum into the arc without creating free energy.
+          const speedBefore = Math.hypot(vLong, vLat);
+          const baseGrip = 5.0 + Math.abs(player.edgeAngle) * 5.2;
+          const effectiveGrip = baseGrip * (1 - player.brakeBlend * 0.45);
+          const latDecay = Math.exp(-effectiveGrip * dt);
+          vLat *= latDecay;
 
-        const speedAfterDecay = Math.hypot(vLong, vLat);
-        const lostSpeed = Math.max(0, speedBefore - speedAfterDecay);
-        const carveKeep = 0.88 * (1 - player.brakeBlend * 0.92);
-        if (vLong >= 0) vLong += lostSpeed * carveKeep;
+          const speedAfterDecay = Math.hypot(vLong, vLat);
+          const lostSpeed = Math.max(0, speedBefore - speedAfterDecay);
+          const carveKeep = 0.88 * (1 - player.brakeBlend * 0.92);
+          if (vLong >= 0) vLong += lostSpeed * carveKeep;
 
-        // Edge carving pressure for spray, audio, and flow score
-        carveLoad = THREE.MathUtils.clamp((Math.abs(vLat) * 0.16 + Math.abs(player.edgeAngle) * Math.min(speed / 16, 1.3) * 0.65), 0, 1.6);
+          // Edge carving pressure for spray, audio, and flow score
+          carveLoad = THREE.MathUtils.clamp((Math.abs(vLat) * 0.16 + Math.abs(player.edgeAngle) * Math.min(speed / 16, 1.3) * 0.65), 0, 1.6);
 
-        // Longitudinal snow glide friction (very low) + braking resistance (framerate-independent!)
-        const snowFriction = 0.045 + Math.abs(player.edgeAngle) * 0.035;
-        const brakeDrag = player.brakeBlend * (1.85 + hockeyFactor * 1.55);
-        vLong *= Math.exp(-(snowFriction + brakeDrag) * dt);
+          // Longitudinal snow glide friction (very low) + braking resistance (framerate-independent!)
+          const snowFriction = 0.045 + Math.abs(player.edgeAngle) * 0.035;
+          const brakeDrag = player.brakeBlend * (1.85 + hockeyFactor * 1.55);
+          vLong *= Math.exp(-(snowFriction + brakeDrag) * dt);
 
-        // Reconstruct world velocity
-        player.vel.x = fwdX * vLong + rightX * vLat;
-        player.vel.y = fwdZ * vLong + rightZ * vLat;
+          // Reconstruct world velocity
+          player.vel.x = fwdX * vLong + rightX * vLat;
+          player.vel.y = fwdZ * vLong + rightZ * vLat;
 
-        // Quadratic aerodynamic drag -> smooth natural terminal speed (~78 km/h upright, ~102 km/h tucked)
-        const spNow = player.vel.length();
-        const aeroCoeff = THREE.MathUtils.lerp(0.0115, 0.0068, player.tuckBlend);
-        if (spNow > 0.01) {
-          const dragDecel = aeroCoeff * spNow * spNow * dt;
-          const nextSp = Math.max(0, spNow - dragDecel);
-          player.vel.multiplyScalar(nextSp / spNow);
-        }
+          // Quadratic aerodynamic drag -> smooth natural terminal speed (~78 km/h upright, ~102 km/h tucked)
+          const spNow = player.vel.length();
+          const aeroCoeff = THREE.MathUtils.lerp(0.0115, 0.0068, player.tuckBlend);
+          if (spNow > 0.01) {
+            const dragDecel = aeroCoeff * spNow * spNow * dt;
+            const nextSp = Math.max(0, spNow - dragDecel);
+            player.vel.multiplyScalar(nextSp / spNow);
+          }
 
-        // Flow score accumulation for clean high-speed carving!
-        if (speed > 10 && Math.abs(player.edgeAngle) > 0.35 && player.brakeBlend < 0.2) {
-          player.score += Math.abs(player.edgeAngle) * speed * dt * 1.6;
+          // Flow score accumulation for clean high-speed carving!
+          if (speed > 10 && Math.abs(player.edgeAngle) > 0.35 && player.brakeBlend < 0.2) {
+            player.score += Math.abs(player.edgeAngle) * speed * dt * 1.6;
+          }
         }
       } else {
         // Gentle air drag while airborne
         player.vel.multiplyScalar(Math.exp(-0.08 * dt));
       }
 
-      // --- D. Integration, Ramp Launch & Jumping ---
+      // --- D. Integration, Ramp Launch, Car Roof Support & Jumping ---
       const prevZ = player.pos.z;
       const stepDx = player.vel.x * dt, stepDz = player.vel.y * dt;
       player.pos.x += stepDx;
       player.pos.z += stepDz;
       player.totalDist += Math.hypot(stepDx, stepDz);
 
-      const ground = worldMode === 'glb'
-        ? getGlbGroundInfo(player.pos.x, player.pos.y, player.pos.z, fwdX, fwdZ)
-        : getGroundInfo(player.pos.x, player.pos.z);
+      const ground = queryGroundWithCars(player.pos.x, player.pos.y, player.pos.z, fwdX, fwdZ);
 
-      // In GLB mode, real 3D sloped meshes (mountain ski slopes, Shibuya hills, roofs, ramps) exert genuine slope gravity!
-      if (worldMode === 'glb' && !player.airborne && ground.foundMesh) {
+      // In GLB mode, real 3D sloped meshes (mountain ski slopes, hills, roofs, ramps) exert genuine slope gravity (unless riding a car)!
+      if (worldMode === 'glb' && !player.airborne && !ground.car && ground.foundMesh) {
         player.vel.x += ground.nx * GRAVITY * 1.85 * dt;
         player.vel.y += ground.nz * GRAVITY * 1.85 * dt;
       }
@@ -2887,30 +2909,38 @@ AIのアプローチ:
       if (!player.airborne) {
         const downhillSp = -player.vel.y;
         const speedForward = player.vel.x * fwdX + player.vel.y * fwdZ;
-        if (worldMode === 'slope' && prevGroundH > 0.8 && ground.h < prevGroundH - 0.35 && downhillSp > 8) {
+        const droppedOffCar = !!(player.ridingCar && !ground.car && (player.pos.y - ground.h > 0.45));
+        if (worldMode === 'slope' && !player.ridingCar && prevGroundH > 0.8 && ground.h < prevGroundH - 0.35 && downhillSp > 8) {
           // Left the lip of a kicker ramp!
           player.airborne = true;
+          player.ridingCar = null;
           player.airTime = 0;
           player.airSpinAccum = 0;
           player.vy = Math.min(14.5, downhillSp * 0.36 + 3.8);
           playTone(220, 0.22, 0.07, 'sine', 420);
-        } else if (worldMode === 'glb' && player.pos.y - ground.h > 0.75) {
-          // Dropped off a rooftop, balcony, curb, or ledge inside the GLB model!
+        } else if (droppedOffCar || (worldMode === 'glb' && player.pos.y - ground.h > 0.75)) {
+          // Dropped off a car roof, rooftop, balcony, curb, or ledge!
           player.airborne = true;
+          player.ridingCar = null;
           player.airTime = 0;
           player.airSpinAccum = 0;
           player.vy = Math.max(-1.0, ground.slopeZ * Math.max(0, speedForward) * 0.45);
         } else if (jumpQueued) {
           player.airborne = true;
+          player.ridingCar = null;
           player.airTime = 0;
           player.airSpinAccum = 0;
-          // Higher crisp pop in GLB cities so you can jump cleanly onto cars, fountains, ledges, and low roofs!
-          const baseJump = worldMode === 'glb' ? 10.8 : 8.6;
+          // Crisp jump pop so you can jump cleanly onto cars, buses, fountains, ledges, and low roofs!
+          const baseJump = worldMode === 'glb' ? 10.8 : 9.8;
           player.vy = baseJump + Math.min(speed * 0.14, 3.2) + Math.max(0, ground.slopeZ) * Math.max(0, speedForward) * 0.35;
           playTone(190, 0.18, 0.06, 'sine', 360);
         } else {
           player.pos.y = ground.h;
           player.vy = 0;
+          player.ridingCar = ground.car || null;
+          if (player.ridingCar) {
+            player.score += dt * 35; // Continuous style points while surfing a moving vehicle!
+          }
         }
       }
       jumpQueued = false;
@@ -2920,9 +2950,9 @@ AIのアプローチ:
         player.airTime += dt;
         player.vy -= AIR_GRAVITY * dt;
         player.pos.y += player.vy * dt;
-        // Re-sample ground while descending so landing onto jumped objects/roofs is pinpoint accurate!
-        const landGround = (worldMode === 'glb' && player.vy <= 0)
-          ? getGlbGroundInfo(player.pos.x, player.pos.y, player.pos.z, fwdX, fwdZ)
+        // Re-sample ground & moving car roofs while descending so landing onto cars/objects/roofs is pinpoint accurate!
+        const landGround = player.vy <= 0
+          ? queryGroundWithCars(player.pos.x, player.pos.y, player.pos.z, fwdX, fwdZ)
           : ground;
         if (player.vy <= 0 && player.pos.y <= landGround.h) {
           player.pos.y = landGround.h;
@@ -2930,20 +2960,31 @@ AIのアプローチ:
           player.landingSquash = Math.min(1.0, impact * 1.15);
           player.camShake = impact * 0.28;
           player.airborne = false;
+          player.ridingCar = landGround.car || null;
           playTone(95, 0.16, 0.12 * impact, 'triangle', 42);
 
           // Landing burst of snow spray
           emitSpray(player.pos.x, player.pos.y, player.pos.z, player.vel.x * 0.25, 1.8 * impact, player.vel.y * 0.25, Math.round(14 + impact * 20));
 
-          // Air bonus & spin trick reward!
-          if (player.airTime > 0.45) {
+          if (landGround.car) {
+            // Landed solidly ON TOP of a moving car or bus!
+            const c = landGround.car;
+            if ((c.roofScoreCd || 0) <= 0) {
+              c.roofScoreCd = 2.0;
+              const pts = c.carKind === 'bus' ? 300 : 250;
+              player.score += pts;
+              playTone(460, 0.14, 0.09, 'triangle', 700);
+              showCallout(c.carKind === 'bus' ? `BUS ROOF RIDE! +${pts}` : `CAR ROOF RIDE! +${pts}`);
+            }
+          } else if (player.airTime > 0.45) {
+            // Air bonus & spin trick reward!
             const spins = Math.floor((player.airSpinAccum + 0.65) / (Math.PI * 2));
             const airPts = Math.round(player.airTime * 180 + spins * 350);
             player.score += airPts;
             showCallout(spins >= 1 ? `${spins * 360}° AIR! +${airPts}` : `BIG AIR! +${airPts}`);
           }
           // Re-align heading smoothly into velocity on landing (avoids sideways snap)
-          if (player.vel.length() > 3) {
+          if (!landGround.car && player.vel.length() > 3) {
             const velHeading = Math.atan2(player.vel.x, -player.vel.y);
             let diff = velHeading - player.heading;
             while (diff > Math.PI) diff -= Math.PI * 2;
@@ -3026,9 +3067,12 @@ AIのアプローチ:
         }
       }
 
+      // Exact OBB side/front/back collision against cars (while allowing top-down roof riding!)
+      resolveTrafficSideCollisions();
+
       // --- G. Twin Carved Snow Tracks & Dynamic Spray ---
       const finalSpeed = player.vel.length();
-      if (!player.airborne && finalSpeed > 0.6) {
+      if (!player.airborne && !player.ridingCar && finalSpeed > 0.6) {
         player.trackDistAccum += finalSpeed * dt;
         if (player.trackDistAccum >= 0.45) {
           player.trackDistAccum = 0;
@@ -3267,6 +3311,7 @@ AIのアプローチ:
 
       let stance = 'GLIDE';
       if (player.airborne) stance = 'AIRBORNE';
+      else if (player.ridingCar) stance = player.ridingCar.carKind === 'bus' ? 'BUS SURF' : 'CAR SURF';
       else if (isReversing) stance = 'BACKWARD';
       else if (player.brakeBlend > 0.35) stance = hockeyFactor > 0.45 ? 'HOCKEY STOP' : 'SNOWPLOW';
       else if (player.tuckBlend > 0.45) stance = 'RACING TUCK';
@@ -3361,7 +3406,7 @@ AIのアプローチ:
       });
 
       const roofY = isBus ? (0.35 + bodyH + 0.12) : (0.35 + bodyH + (isSuv ? 0.68 : 0.56) + 0.08);
-      return { g, wheels, halfW: wid * 0.55, halfL: len * 0.52, roofY };
+      return { g, wheels, halfW: wid * 0.52, halfL: len * 0.50, roofY, carKind: kind };
     }
 
     function buildBikeMesh() {
@@ -3442,6 +3487,7 @@ AIのアプローチ:
 
     function rebuildTraffic(kind, resortLodges = null) {
       trafficMode = kind;
+      player.ridingCar = null;
       trafficGroup.clear();
       trafficAgents.length = 0;
 
@@ -3518,36 +3564,163 @@ AIのアプローチ:
       trafficGroup.visible = trafficEnabled;
     }
 
-    function updateTraffic(dt) {
-      trafficGroup.visible = trafficEnabled;
+    // Combined ground query: terrain/GLB surfaces + rideable moving car/bus roofs from above!
+    function queryGroundWithCars(px, py, pz, fwdX, fwdZ) {
+      const base = worldMode === 'glb'
+        ? getGlbGroundInfo(px, py, pz, fwdX, fwdZ)
+        : getGroundInfo(px, pz);
+      const res = {
+        h: base.h,
+        slopeZ: base.slopeZ || 0,
+        nx: base.nx || 0,
+        ny: base.ny !== undefined ? base.ny : 1,
+        nz: base.nz || 0,
+        foundMesh: !!base.foundMesh,
+        car: null
+      };
+      if (!trafficEnabled || !trafficAgents.length) return res;
+
+      for (let i = 0; i < trafficAgents.length; i++) {
+        const a = trafficAgents[i];
+        if (a.type !== 'car') continue;
+        const dpx = px - a.x, dpz = pz - a.z;
+        const maxR = a.halfL + 1.4;
+        if (Math.abs(dpx) > maxR || Math.abs(dpz) > maxR) continue;
+
+        const sinA = Math.sin(a.heading), cosA = Math.cos(a.heading);
+        const fX = sinA, fZ = -cosA;
+        const relLat = dpx * cosA + dpz * sinA;
+        const relFwd = dpx * fX + dpz * fZ;
+        if (Math.abs(relLat) <= a.halfW + 0.30 && Math.abs(relFwd) <= a.halfL + 0.36) {
+          const roofTopY = a.y + a.roofY - relFwd * Math.sin(a.pitch || 0);
+          // Only support skier when coming from ABOVE (or already riding this vehicle) — never warp up from the side!
+          const topMargin = (player.ridingCar === a) ? 0.92 : 0.48;
+          if (py >= roofTopY - topMargin && roofTopY > res.h) {
+            res.h = roofTopY;
+            res.car = a;
+            res.slopeZ = Math.sin(a.pitch || 0) * (fwdX * fX + fwdZ * fZ);
+            res.nx = 0; res.ny = 1; res.nz = 0;
+            res.foundMesh = true;
+          }
+        }
+      }
+      return res;
+    }
+
+    // Exact Oriented-Box (OBB) side/front/back collision for cars (skipped when skier is riding/above roof!)
+    function resolveTrafficSideCollisions() {
       if (!trafficEnabled || !trafficAgents.length) return;
       const px = player.pos.x, py = player.pos.y, pz = player.pos.z;
       const pSpeed = player.vel.length();
 
       for (let i = 0; i < trafficAgents.length; i++) {
         const a = trafficAgents[i];
+        const dpx = px - a.x, dpz = pz - a.z;
+        const distP = Math.hypot(dpx, dpz);
+        if (distP > a.halfL + 2.0) continue;
+
+        const sinA = Math.sin(a.heading), cosA = Math.cos(a.heading);
+        const fX = sinA, fZ = -cosA;
+        const relLat = dpx * cosA + dpz * sinA;
+        const relFwd = dpx * fX + dpz * fZ;
+
+        if (a.type === 'car') {
+          const roofTopY = a.y + a.roofY - relFwd * Math.sin(a.pitch || 0);
+          // Above or riding on the roof -> NO side collision!
+          if (player.ridingCar === a || py >= roofTopY - 0.45 || py + 1.75 < a.y) continue;
+
+          const hitW = a.halfW + 0.48;
+          const hitL = a.halfL + 0.52;
+          const penLat = hitW - Math.abs(relLat);
+          const penFwd = hitL - Math.abs(relFwd);
+
+          if (penLat > 0 && penFwd > 0) {
+            // Exact minimum-translation-vector OBB push-out from nearest car face (side or bumper!)
+            let nX = 0, nZ = 0, push = 0;
+            if (penLat < penFwd) {
+              const sLat = relLat >= 0 ? 1 : -1;
+              nX = cosA * sLat; nZ = sinA * sLat;
+              push = penLat + 0.04;
+            } else {
+              const sFwd = relFwd >= 0 ? 1 : -1;
+              nX = fX * sFwd; nZ = fZ * sFwd;
+              push = penFwd + 0.04;
+            }
+            player.pos.x += nX * push;
+            player.pos.z += nZ * push;
+
+            // Cancel velocity into the vehicle face + realistic bumper knockback if struck by moving car
+            const relVx = player.vel.x - (a.vx || 0);
+            const relVz = player.vel.y - (a.vz || 0);
+            const vn = relVx * nX + relVz * nZ;
+            if (vn < 0) {
+              player.vel.x -= nX * vn * 1.38;
+              player.vel.y -= nZ * vn * 1.38;
+            }
+            player.vel.multiplyScalar(0.72);
+            player.camShake = Math.max(player.camShake, 0.32);
+            player.combo = 0;
+            emitSpray(player.pos.x, py + 0.4, player.pos.z, nX * 2.4, 1.7, nZ * 2.4, 14);
+            if (a.nearMissCd <= 0) {
+              playTone(392, 0.12, 0.08, 'sawtooth', 392);
+              setTimeout(() => playTone(494, 0.14, 0.07, 'sawtooth', 494), 90);
+              a.nearMissCd = 1.6;
+            }
+          } else if (a.nearMissCd <= 0 && pSpeed > 8.5 && Math.abs(py - a.y) < 2.2 && Math.abs(relLat) < hitW + 1.2 && Math.abs(relFwd) < hitL + 1.1) {
+            a.nearMissCd = 2.5;
+            player.score += 100;
+            playTone(720, 0.12, 0.06, 'sine', 960);
+            showCallout('NEAR MISS! +100');
+          }
+        } else {
+          // Gentle side bump for bicycles & pedestrians
+          const hitW = a.halfW + 0.42, hitL = a.halfL + 0.45;
+          if (Math.abs(relLat) < hitW && Math.abs(relFwd) < hitL && Math.abs(py - a.y) < a.roofY) {
+            const pushLen = Math.max(0.01, distP);
+            player.pos.x += (dpx / pushLen) * 0.72;
+            player.pos.z += (dpz / pushLen) * 0.72;
+            player.vel.multiplyScalar(0.74);
+            player.camShake = Math.max(player.camShake, 0.18);
+            emitSpray(px, py, pz, 0, 1.3, 0, 8);
+          }
+        }
+      }
+    }
+
+    function updateTraffic(dt) {
+      trafficGroup.visible = trafficEnabled;
+      if (!trafficEnabled || !trafficAgents.length) return;
+      const px = player.pos.x, py = player.pos.y, pz = player.pos.z;
+
+      for (let i = 0; i < trafficAgents.length; i++) {
+        const a = trafficAgents[i];
         a.turnCd = Math.max(0, a.turnCd - dt);
         a.nearMissCd = Math.max(0, a.nearMissCd - dt);
+        a.roofScoreCd = Math.max(0, (a.roofScoreCd || 0) - dt);
 
         let curSpeed = a.speed;
         const sinA = Math.sin(a.heading), cosA = Math.cos(a.heading);
         const fX = sinA, fZ = -cosA;
 
-        // Check distance to player for courtesy brake / collision / car-roof hop / near miss!
+        // Courtesy slow-down ONLY when skier is on the road in front (NOT when surfing on top of this car's roof!)
         const dpx = px - a.x, dpz = pz - a.z;
         const distP = Math.hypot(dpx, dpz);
-        if (a.type === 'car' && distP < 12 && (dpx * fX + dpz * fZ) > 0 && Math.abs(dpx * cosA + dpz * sinA) < 2.2) {
-          curSpeed *= 0.25; // politely slow down if skier cuts right in front!
+        if (a.type === 'car' && a !== player.ridingCar && Math.abs(py - a.y) < a.roofY - 0.35 &&
+            distP < 12 && (dpx * fX + dpz * fZ) > 0 && Math.abs(dpx * cosA + dpz * sinA) < 2.2) {
+          curSpeed *= 0.25;
         }
 
+        const prevAx = a.x, prevAz = a.z;
         const nx = a.x + fX * curSpeed * dt;
         const nz = a.z + fZ * curSpeed * dt;
 
         if (trafficMode === 'slope') {
           a.x = nx; a.z = nz; a.y = 0;
           // Recycle smoothly ahead/behind skier on the 4,800m boulevard
-          if (a.z > pz + 160) a.z = pz - 260 - Math.random() * 60;
-          if (a.z < pz - 320) a.z = pz + 110 + Math.random() * 50;
+          if (a !== player.ridingCar) {
+            if (a.z > pz + 160) a.z = pz - 260 - Math.random() * 60;
+            if (a.z < pz - 320) a.z = pz + 110 + Math.random() * 50;
+          }
         } else if (trafficMode === 'resort') {
           // Stroll gently around home ski lodge
           if (Math.hypot(nx - a.hubX, nz - a.hubZ) > 18 || Math.random() < dt * 0.22) {
@@ -3588,7 +3761,7 @@ AIのアプローチ:
           }
 
           // Recycle distant agents onto streets near the skier so streets around you stay bustling!
-          if (Math.hypot(a.x - px, a.z - pz) > 195) {
+          if (a !== player.ridingCar && Math.hypot(a.x - px, a.z - pz) > 195) {
             const rp = pickNearbyRoadPoint(px, pz, 55, 145);
             if (rp) {
               a.x = rp.x + (Math.random() - 0.5) * 3;
@@ -3597,6 +3770,15 @@ AIのアプローチ:
               a.heading = (rp.heading || 0) + (Math.random() < 0.5 ? 0 : Math.PI);
             }
           }
+        }
+
+        // Record actual horizontal velocity (clamped if recycled) for roof-riding platform traction & bumper physics
+        const stepX = a.x - prevAx, stepZ = a.z - prevAz;
+        if (dt > 1e-4 && Math.hypot(stepX, stepZ) < 25) {
+          a.vx = stepX / dt;
+          a.vz = stepZ / dt;
+        } else {
+          a.vx = 0; a.vz = 0;
         }
 
         // Update 3D transform & limbs/wheels animation
@@ -3616,46 +3798,6 @@ AIのアプローチ:
           a.legL.rotation.x = sw;  a.legR.rotation.x = -sw;
           a.armL.rotation.x = -sw * 0.8; a.armR.rotation.x = sw * 0.8;
         }
-
-        // Player interaction: Car Roof Hop, Near-Miss Bonus, or Gentle Side Deflection!
-        if (distP < a.halfL + 1.8) {
-          // Local coordinates of player relative to agent
-          const relLat = dpx * cosA + dpz * sinA;
-          const relFwd = dpx * fX + dpz * fZ;
-          const hitW = a.halfW + 0.45, hitL = a.halfL + 0.55;
-
-          if (Math.abs(relLat) < hitW && Math.abs(relFwd) < hitL) {
-            if (a.type === 'car' && py >= a.y + a.roofY - 0.55 && py <= a.y + a.roofY + 0.9 && player.vy <= 1.5) {
-              // Landed/hopped right onto a moving car/bus roof!
-              player.pos.y = a.y + a.roofY + 0.05;
-              player.vy = 6.2;
-              player.airborne = true;
-              player.airTime = 0.25;
-              player.score += 250;
-              playTone(440, 0.14, 0.09, 'triangle', 660);
-              emitSpray(px, player.pos.y, pz, 0, 2.0, 0, 14);
-              showCallout('CAR ROOF HOP! +250');
-            } else if (Math.abs(py - a.y) < a.roofY) {
-              // Gentle side bump + Japanese car horn!
-              const pushLen = Math.max(0.01, distP);
-              player.pos.x += (dpx / pushLen) * 0.85;
-              player.pos.z += (dpz / pushLen) * 0.85;
-              player.vel.multiplyScalar(0.65);
-              player.camShake = 0.25;
-              emitSpray(px, py, pz, 0, 1.5, 0, 10);
-              if (a.type === 'car' && a.nearMissCd <= 0) {
-                playTone(392, 0.12, 0.07, 'sawtooth', 392);
-                setTimeout(() => playTone(494, 0.14, 0.06, 'sawtooth', 494), 90);
-                a.nearMissCd = 2.0;
-              }
-            }
-          } else if (a.type === 'car' && a.nearMissCd <= 0 && pSpeed > 8.5 && Math.abs(py - a.y) < 2.2 && distP < a.halfL + 1.6) {
-            a.nearMissCd = 2.5;
-            player.score += 100;
-            playTone(720, 0.12, 0.06, 'sine', 960);
-            showCallout('NEAR MISS! +100');
-          }
-        }
       }
     }
 
@@ -3673,8 +3815,8 @@ AIのアプローチ:
       const dt = Math.min(clock.getDelta(), 0.05);
       for (let i = 0; i < glbMixers.length; i++) glbMixers[i].update(dt);
       if (chairliftUpdater) chairliftUpdater(dt);
-      updatePhysics(dt);
       updateTraffic(dt);
+      updatePhysics(dt);
       renderer.render(scene, camera);
     }
 
