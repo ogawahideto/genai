@@ -2025,7 +2025,7 @@ AIのアプローチ:
       const targetHockey = player.brakeBlend * hockeyFactor * desiredHockeyDir * (Math.PI * 0.41); // ~74 deg max
       player.hockeyAngle += (targetHockey - player.hockeyAngle) * (1 - Math.exp(-9 * dt));
 
-      const targetWedge = player.brakeBlend * (1 - hockeyFactor * 0.85) * 0.32;
+      const targetWedge = player.brakeBlend * (1 - hockeyFactor * 0.85) * 0.26;
       player.wedgeAngle += (targetWedge - player.wedgeAngle) * (1 - Math.exp(-10 * dt));
 
       // --- C. Slope Forces (Gravity, Forward/Backward Skating, Anisotropic Carving & Braking) ---
@@ -2316,12 +2316,15 @@ AIのアプローチ:
         : Math.atan(ground.slopeZ);
       skiAssembly.rotation.x += (targetPitch - skiAssembly.rotation.x) * (1 - Math.exp(-12 * dt));
 
-      // Snowplow wedge & ski edging roll
-      leftSki.rotation.y  =  player.wedgeAngle;
-      rightSki.rotation.y = -player.wedgeAngle;
+      // Snowplow wedge (ハの字: tips narrow in front, tails wide in back) & inside-edge roll
+      const skiHalfSep = 0.21 + player.wedgeAngle * 0.55;
+      leftSki.position.x  = -skiHalfSep;
+      rightSki.position.x =  skiHalfSep;
+      leftSki.rotation.y  = -player.wedgeAngle;
+      rightSki.rotation.y =  player.wedgeAngle;
       const skiRoll = -player.edgeAngle * 0.48 + (player.brakeBlend > 0.3 ? Math.sign(player.hockeyAngle) * 0.38 * player.brakeBlend : 0);
-      leftSki.rotation.z  = skiRoll;
-      rightSki.rotation.z = skiRoll;
+      leftSki.rotation.z  = skiRoll - player.wedgeAngle * 0.65;
+      rightSki.rotation.z = skiRoll + player.wedgeAngle * 0.65;
 
       // Real centripetal lean into the turn: atan(v * omega / g), realistically capped at ±40°
       const centripetalG = (finalSpeed * player.turnRate) / GRAVITY;
