@@ -109,6 +109,15 @@ AIのアプローチ:
     .gp-sec:first-of-type { margin-top: 0; padding-top: 0; border-top: none; }
     .gp-lbl { font-size: 11px; font-weight: 700; letter-spacing: 0.06em; color: #9ec4f8; margin-bottom: 7px; display: block; }
     .gp-presets { display: grid; gap: 6px; }
+    .gp-city-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 5px; }
+    .gp-city-btn {
+      text-align: left; padding: 7px 9px; border-radius: 9px; cursor: pointer;
+      background: rgba(255, 255, 255, 0.06); border: 1px solid rgba(255, 255, 255, 0.14);
+      color: #eef5ff; font-size: 11px; font-weight: 700; transition: background 0.14s, border-color 0.14s;
+    }
+    .gp-city-btn:hover { background: rgba(67, 217, 200, 0.18); border-color: rgba(67, 217, 200, 0.65); }
+    .gp-city-btn.on { background: rgba(67, 217, 200, 0.24); border-color: #43d9c8; }
+    .gp-city-btn small { display: block; font-size: 9.5px; font-weight: 500; color: #9ec0e6; margin-top: 1px; }
     .gp-btn {
       width: 100%; text-align: left; padding: 9px 11px; border-radius: 10px; cursor: pointer;
       background: rgba(255, 255, 255, 0.07); border: 1px solid rgba(255, 255, 255, 0.16);
@@ -236,13 +245,16 @@ AIのアプローチ:
       <button class="gp-close" id="glb-close" aria-label="閉じる">×</button>
     </div>
     <div class="gp-sec">
-      <span class="gp-lbl">ワールド選択（雪化粧したGLBの中を360°滑走）</span>
+      <span class="gp-lbl">スキー場＆標準ワールド</span>
       <div class="gp-presets">
         <button class="gp-btn on" id="preset-default">アルパイン大通り（標準ゲレンデ）<small>全長4,800mのスラローム＆キッカーコース</small></button>
-        <button class="gp-btn" id="preset-sapporo">PLATEAU 札幌・大通公園（1km×1km実寸・CC BY）<small>国交省PLATEAU実データ・雪化粧した札幌の街中＆屋上を滑走</small></button>
-        <button class="gp-btn" id="preset-shibuya">PLATEAU 東京・渋谷〜表参道（1km×1km実寸・CC BY）<small>国交省PLATEAU実データ・渋谷の坂道とビル街を雪上滑走</small></button>
+        <button class="gp-btn" id="preset-resort">アルパイン・スキーリゾート（CC0 GLB＋山岳＆リフト）<small>標高差225mの3D山岳ゲレンデ・稼働チェアリフト・雪ロッジ＆松林</small></button>
         <button class="gp-btn" id="preset-kenney">Kenney CC0 3Dシティ街区（モデル内滑走）<small>交差する通り・噴水広場・建物への飛び乗り＆屋上ドロップ</small></button>
       </div>
+    </div>
+    <div class="gp-sec">
+      <span class="gp-lbl">日本主要都市 PLATEAU 3D（1km×1km実寸・CC BY 4.0）</span>
+      <div class="gp-city-grid" id="plateau-city-grid"></div>
     </div>
     <div class="gp-sec">
       <span class="gp-lbl">任意のオープン .glb の中を滑る（Draco / Meshopt対応）</span>
@@ -267,8 +279,8 @@ AIのアプローチ:
         <input type="range" id="glb-scale" min="0.2" max="5.0" step="0.1" value="1.0">
       </div>
       <div class="gp-row">
-        <button class="gp-mini" id="glb-spawn-street">通りスポーン</button>
-        <button class="gp-mini" id="glb-spawn-roof">屋上スポーン</button>
+        <button class="gp-mini" id="glb-spawn-street">通り / 山頂スポーン</button>
+        <button class="gp-mini" id="glb-spawn-roof">屋上 / 高所スポーン</button>
         <button class="gp-mini" id="glb-real-scale">実寸 1:1</button>
       </div>
       <div class="gp-row">
@@ -277,7 +289,7 @@ AIのアプローチ:
       </div>
     </div>
     <div id="glb-status"></div>
-    <div class="gp-credit">収録モデル: MLIT Project PLATEAU 札幌市・東京23区 (CC BY 4.0 / codepawl変換) ・ Kenney City Builder (CC0 1.0)</div>
+    <div class="gp-credit">収録・オンデマンド: MLIT Project PLATEAU 各自治体 (CC BY 4.0 / codepawl変換) ・ Kenney City &amp; Holiday Kits (CC0 1.0)</div>
   </div>
 
   <div id="drop-overlay">.glb / .gltf ファイルをドロップして都市を読み込む</div>
@@ -1225,6 +1237,7 @@ AIのアプローチ:
     gltfLoader.setMeshoptDecoder(MeshoptDecoder);
 
     const glbMixers = [];
+    let chairliftUpdater = null;
     const glbWorldBox = new THREE.Box3();
     let glbSpawn = { x: 0, y: 2, z: 0, heading: 0 };
     let glbSpawnRoof = { x: 0, y: 12, z: 0, heading: 0 };
@@ -1254,8 +1267,8 @@ AIのアプローチ:
     const glbScaleVal = document.getElementById('glb-scale-val');
 
     function setPresetUI(activeId) {
-      ['preset-default', 'preset-sapporo', 'preset-shibuya', 'preset-kenney'].forEach(id => {
-        document.getElementById(id).classList.toggle('on', id === activeId);
+      document.querySelectorAll('#glb-panel .gp-btn, #glb-panel .gp-city-btn').forEach(el => {
+        el.classList.toggle('on', el.id === activeId);
       });
     }
 
@@ -1299,6 +1312,7 @@ AIのアプローチ:
 
     function clearCustomCity() {
       glbMixers.length = 0;
+      chairliftUpdater = null;
       triData = null; triFlags = null; triGrid.clear();
       customCityGroup.clear();
       activeSingleGlb = null;
@@ -1699,7 +1713,22 @@ AIのアプローチ:
     const KENNEY_BASE = IS_FILE_PROTO
       ? 'https://raw.githubusercontent.com/KenneyNL/Starter-Kit-City-Builder/main/models/'
       : 'models/';
+    const KENNEY_HOLIDAY_BASE = 'https://raw.githubusercontent.com/shorepine/kenney/main/3d/holiday/';
     const PLATEAU_HF_BASE = 'https://huggingface.co/datasets/codepawl/plateau-city-glb/resolve/main/objects/';
+
+    const PLATEAU_CITIES = [
+      { id: 'sapporo-64414278', name: '札幌・大通公園',     sub: '同梱 ・ 3.1MB', local: true,  tilt: 8 },
+      { id: 'sapporo-64414265', name: '札幌・円山/大倉山麓', sub: 'DL ・ 0.7MB・山麓', local: false, tilt: 4 },
+      { id: 'tokyo-53393596',   name: '東京・渋谷〜表参道', sub: '同梱 ・ 2.9MB・坂', local: true,  tilt: 5 },
+      { id: 'tokyo-53394525',   name: '東京・西新宿（都庁）', sub: 'DL ・ 3.1MB・高層', local: false, tilt: 8 },
+      { id: 'tokyo-53394611',   name: '東京・丸の内〜銀座', sub: 'DL ・ 3.0MB', local: false, tilt: 8 },
+      { id: 'tokyo-53393599',   name: '東京・六本木/タワー', sub: 'DL ・ 3.0MB・坂', local: false, tilt: 5 },
+      { id: 'yokohama-53391540',name: '横浜・みなとみらい', sub: 'DL ・ 1.5MB', local: false, tilt: 8 },
+      { id: 'osaka-52350349',   name: '大阪・梅田/大阪駅',  sub: 'DL ・ 0.6MB', local: false, tilt: 8 },
+      { id: 'osaka-52350400',   name: '大阪・難波/道頓堀',  sub: 'DL ・ 0.9MB', local: false, tilt: 8 },
+      { id: 'nagoya-52366700',  name: '名古屋・名駅',       sub: 'DL ・ 2.4MB', local: false, tilt: 8 },
+      { id: 'nagoya-52366702',  name: '名古屋・栄',         sub: 'DL ・ 2.2MB', local: false, tilt: 8 }
+    ];
 
     const KENNEY_BUILDINGS = [
       'building-small-a.glb',
@@ -1714,21 +1743,259 @@ AIのアプローチ:
       'road-straight-lightposts.glb'
     ];
 
-    async function loadPlateauPreset(tileId, label, presetBtnId, defaultTilt) {
-      const url = IS_FILE_PROTO ? `${PLATEAU_HF_BASE}${tileId}/${tileId}.glb` : `models/${tileId}.glb`;
-      glbStatus.textContent = `${label}（実寸1km都市GLB）を読み込み中...`;
+    // Build PLATEAU major city buttons dynamically
+    const plateauGrid = document.getElementById('plateau-city-grid');
+    PLATEAU_CITIES.forEach(city => {
+      const btn = document.createElement('button');
+      btn.className = 'gp-city-btn';
+      btn.id = 'preset-' + city.id;
+      btn.innerHTML = `${city.name}<small>${city.sub}</small>`;
+      btn.onclick = () => loadPlateauPreset(city);
+      plateauGrid.appendChild(btn);
+    });
+
+    async function loadPlateauPreset(city) {
+      const useLocal = city.local && !IS_FILE_PROTO;
+      const url = useLocal ? `models/${city.id}.glb` : `${PLATEAU_HF_BASE}${city.id}/${city.id}.glb`;
+      glbStatus.textContent = `${city.name}（実寸1km都市GLB）を読み込み中...`;
       try {
         const gltf = await gltfLoader.loadAsync(url, ev => {
           if (ev.total) {
             const pct = Math.min(100, Math.round((ev.loaded / ev.total) * 100));
-            glbStatus.textContent = `${label} を読み込み中... ${pct}%`;
+            glbStatus.textContent = `${city.name} を読み込み中... ${pct}%`;
           }
         });
-        enterLoadedGlbWorld(gltf, label, { useNativeScale: true, tiltDeg: defaultTilt, startRoof: false });
-        setPresetUI(presetBtnId);
+        enterLoadedGlbWorld(gltf, `PLATEAU ${city.name}`, { useNativeScale: true, tiltDeg: city.tilt, startRoof: false });
+        setPresetUI('preset-' + city.id);
       } catch (err) {
-        handleGlbLoadError(err, label);
+        handleGlbLoadError(err, city.name);
       }
+    }
+
+    // Alpine Ski Resort World (Sculpted 3D 1,400m Mountain + Moving Chairlift + CC0 Holiday GLB Lodges & Pines)
+    async function loadSkiResortPreset() {
+      glbStatus.textContent = 'アルパイン・スキーリゾート（CC0 GLB＋山岳コース）を構築中...';
+      clearCustomCity();
+
+      // 1. Sculpted 1,400m Alpine Mountain Terrain (225m vertical drop, banked valley curves, rollers & kickers!)
+      const W = 560, L = 1400, segX = 72, segZ = 140;
+      const trailCenter = z => Math.sin(z * 0.0042) * 82 + Math.sin(z * 0.0095) * 24;
+      function resortHeight(x, z) {
+        // z = +700 (summit) -> z = -700 (base village)
+        const s = (z + L * 0.5) / L; // 0 at base, 1 at summit
+        // Steep upper bowl, sweeping mid slope, gentle base runout
+        let y = 225 * Math.pow(Math.max(0, Math.min(1, s)), 1.18);
+        // Natural banked valley walls flanking the winding groomed trail
+        const dTrail = Math.abs(x - trailCenter(z));
+        const bank = Math.max(0, dTrail - 26);
+        y += Math.min(58, bank * bank * 0.0026);
+        // Subtle natural rollers & undulating snow pillows
+        y += Math.sin(z * 0.032) * 1.15 * Math.min(1, s * 2.5);
+        y += Math.sin(x * 0.045 + z * 0.018) * 0.9;
+        // 4 sculpted snow kicker jumps cleanly aligned on the trail
+        const kickerZs = [420, 140, -140, -390];
+        for (let k = 0; k < kickerZs.length; k++) {
+          const kz = kickerZs[k];
+          const kx = trailCenter(kz) + (k % 2 === 0 ? -12 : 12);
+          if (Math.abs(x - kx) < 8 && z <= kz + 14 && z >= kz - 10) {
+            const kt = (kz + 14 - z) / 24;
+            const sideFade = 1 - Math.pow(Math.abs(x - kx) / 8, 2);
+            y += 3.8 * kt * kt * sideFade;
+          }
+        }
+        return y;
+      }
+
+      const tGeo = new THREE.PlaneGeometry(W, L, segX, segZ);
+      tGeo.rotateX(-Math.PI / 2);
+      const pos = tGeo.attributes.position;
+      const colors = new Float32Array(pos.count * 3);
+      for (let i = 0; i < pos.count; i++) {
+        const vx = pos.getX(i), vz = pos.getZ(i);
+        const vy = resortHeight(vx, vz);
+        pos.setY(i, vy);
+        const dTrail = Math.abs(vx - trailCenter(vz));
+        // Crisp bright groomed powder on the trail, subtle icy-blue tint on high valley ridges
+        const isTrail = dTrail < 32;
+        colors[i * 3]     = isTrail ? 0.96 : 0.87;
+        colors[i * 3 + 1] = isTrail ? 0.98 : 0.92;
+        colors[i * 3 + 2] = 1.00;
+      }
+      tGeo.setAttribute('color', new THREE.BufferAttribute(colors, 3));
+      tGeo.computeVertexNormals();
+      const terrainMesh = new THREE.Mesh(tGeo, new THREE.MeshStandardMaterial({
+        vertexColors: true, map: snowTex, roughness: 0.78, metalness: 0.02
+      }));
+      terrainMesh.name = 'terrain_ski_resort';
+      terrainMesh.receiveShadow = true;
+      customCityGroup.add(terrainMesh);
+
+      // 2. Trail Edge Course Poles (Red right / Blue left guiding skiers down the 1,400m winding course!)
+      const pRed = new THREE.MeshStandardMaterial({ color: 0xff4757, roughness: 0.4 });
+      const pBlu = new THREE.MeshStandardMaterial({ color: 0x2e86ff, roughness: 0.4 });
+      for (let z = 620; z >= -600; z -= 42) {
+        const tc = trailCenter(z);
+        [-28, 28].forEach((off, idx) => {
+          const px = tc + off, py = resortHeight(px, z);
+          const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.11, 0.11, 3.0, 6), idx === 0 ? pBlu : pRed);
+          pole.position.set(px, py + 1.5, z);
+          customCityGroup.add(pole);
+        });
+      }
+
+      // 3. Animated Overhead Ski Chairlift running along the mountain flank!
+      const liftX = 112;
+      const liftZTop = 620, liftZBot = -580;
+      const towerMat = new THREE.MeshStandardMaterial({ color: 0x3b4c63, metalness: 0.55, roughness: 0.45 });
+      const cableMat = new THREE.MeshBasicMaterial({ color: 0x1e293b });
+      const chairMat = new THREE.MeshStandardMaterial({ color: 0xe63946, roughness: 0.45 });
+      const towerTops = [];
+      for (let z = liftZBot; z <= liftZTop; z += 120) {
+        const ty = resortHeight(liftX, z);
+        const h = 13.5;
+        const mast = new THREE.Mesh(new THREE.CylinderGeometry(0.32, 0.45, h, 8), towerMat);
+        mast.position.set(liftX, ty + h * 0.5, z);
+        mast.castShadow = true;
+        const bar = new THREE.Mesh(new THREE.BoxGeometry(6.8, 0.4, 0.4), towerMat);
+        bar.position.set(liftX, ty + h, z);
+        customCityGroup.add(mast, bar);
+        towerTops.push(new THREE.Vector3(liftX, ty + h, z));
+      }
+      // Twin cables (uphill & downhill)
+      [-2.8, 2.8].forEach(cOff => {
+        const pts = towerTops.map(v => new THREE.Vector3(v.x + cOff, v.y, v.z));
+        const cableGeo = new THREE.BufferGeometry().setFromPoints(pts);
+        customCityGroup.add(new THREE.Line(cableGeo, cableMat));
+      });
+      // 20 Animated Chairlift Carriers
+      const chairs = [];
+      for (let i = 0; i < 20; i++) {
+        const cg = new THREE.Group();
+        const hanger = new THREE.Mesh(new THREE.CylinderGeometry(0.05, 0.05, 2.4, 6), towerMat);
+        hanger.position.y = -1.2;
+        const seat = new THREE.Mesh(new THREE.BoxGeometry(1.9, 0.18, 0.7), chairMat);
+        seat.position.y = -2.4;
+        const back = new THREE.Mesh(new THREE.BoxGeometry(1.9, 0.85, 0.14), chairMat);
+        back.position.set(0, -1.95, 0.3);
+        cg.add(hanger, seat, back);
+        customCityGroup.add(cg);
+        chairs.push({ g: cg, t: i / 20, dir: i % 2 === 0 ? 1 : -1 });
+      }
+      function sampleCableY(z) {
+        for (let i = 0; i < towerTops.length - 1; i++) {
+          const a = towerTops[i], b = towerTops[i + 1];
+          if (z >= a.z && z <= b.z) {
+            const f = (z - a.z) / (b.z - a.z);
+            return THREE.MathUtils.lerp(a.y, b.y, f) - Math.sin(f * Math.PI) * 1.1;
+          }
+        }
+        return resortHeight(liftX, z) + 13;
+      }
+      chairliftUpdater = dt => {
+        for (let i = 0; i < chairs.length; i++) {
+          const ch = chairs[i];
+          ch.t = (ch.t + dt * 0.009) % 1;
+          const z = ch.dir > 0
+            ? THREE.MathUtils.lerp(liftZBot, liftZTop, ch.t)
+            : THREE.MathUtils.lerp(liftZTop, liftZBot, ch.t);
+          ch.g.position.set(liftX + ch.dir * 2.8, sampleCableY(z), z);
+          ch.g.rotation.y = ch.dir > 0 ? Math.PI : 0;
+        }
+      };
+      chairliftUpdater(0);
+
+      // 4. Load CC0 Kenney Holiday GLBs (Snow Pines, Alpine Lodges, Rocks, Snowmen, Sleds) on demand!
+      try {
+        const holFiles = [
+          'tree-snow-a.glb', 'tree-snow-b.glb', 'tree-snow-c.glb',
+          'rocks-large.glb', 'rocks-medium.glb',
+          'cabin-wall.glb', 'cabin-doorway.glb', 'cabin-roof-snow-chimney.glb', 'cabin-roof-snow.glb',
+          'snowman-hat.glb', 'sled.glb', 'lantern.glb'
+        ];
+        const loaded = await Promise.all(holFiles.map(f => gltfLoader.loadAsync(KENNEY_HOLIDAY_BASE + f)));
+        const assets = loaded.map(gltf => {
+          const g = gltf.scene;
+          applySnowToObject(g);
+          const b = new THREE.Box3().setFromObject(g);
+          const ctr = b.getCenter(new THREE.Vector3());
+          const wrap = new THREE.Group();
+          g.position.set(-ctr.x, -b.min.y, -ctr.z);
+          wrap.add(g);
+          return wrap;
+        });
+        const [treeA, treeB, treeC, rockL, rockM, cabWall, cabDoor, cabRoofChim, cabRoof, snowman, sled, lantern] = assets;
+        const trees = [treeA, treeB, treeC];
+
+        // Build 3 authentic CC0 Mountain Ski Lodges (Summit Chalet, Mid-Mountain Cabin, Base Village Lodge!)
+        function buildLodge(lx, lz, yaw, sc = 5.2) {
+          const ly = resortHeight(lx, lz) - 0.6;
+          const lg = new THREE.Group();
+          lg.position.set(lx, ly, lz);
+          lg.rotation.y = yaw;
+          // 2x2 cozy log chalet with snow-covered chimney roof (jumpable low roof & porch!)
+          const w1 = cabDoor.clone(); w1.position.set(0, 0, sc * 0.45); w1.scale.setScalar(sc);
+          const w2 = cabWall.clone(); w2.position.set(0, 0, -sc * 0.45); w2.rotation.y = Math.PI; w2.scale.setScalar(sc);
+          const w3 = cabWall.clone(); w3.position.set(-sc * 0.5, 0, 0); w3.rotation.y = -Math.PI / 2; w3.scale.setScalar(sc);
+          const w4 = cabWall.clone(); w4.position.set(sc * 0.5, 0, 0); w4.rotation.y = Math.PI / 2; w4.scale.setScalar(sc);
+          const rf = cabRoofChim.clone(); rf.position.set(0, sc * 0.85, 0); rf.scale.set(sc * 1.25, sc * 1.15, sc * 1.25);
+          const sm = snowman.clone(); sm.position.set(sc * 1.15, 0, sc * 0.8); sm.scale.setScalar(sc * 0.65);
+          const sl = sled.clone(); sl.position.set(-sc * 1.05, 0, sc * 0.75); sl.rotation.y = 0.6; sl.scale.setScalar(sc * 0.65);
+          const lt = lantern.clone(); lt.position.set(sc * 0.65, 0, sc * 0.95); lt.scale.setScalar(sc * 0.7);
+          lg.add(w1, w2, w3, w4, rf, sm, sl, lt);
+          customCityGroup.add(lg);
+          void cabRoof;
+        }
+        buildLodge(trailCenter(630) - 24, 630, 0.4, 5.2);   // Summit Chalet
+        buildLodge(trailCenter(40) + 34,   40, -0.8, 5.5);  // Mid-Mountain Rest House
+        buildLodge(trailCenter(-600) - 28, -600, 0.3, 6.2); // Base Village Lodge
+
+        // Scatter snow-covered alpine pine forests & mountain boulders flanking the groomed trail
+        let rSeed = 91827;
+        const rRand = () => { rSeed = (rSeed * 16807) % 2147483647; return (rSeed - 1) / 2147483646; };
+        for (let i = 0; i < 150; i++) {
+          const rz = -620 + rRand() * 1260;
+          const tc = trailCenter(rz);
+          const side = rRand() < 0.5 ? -1 : 1;
+          const distFromTrail = 32 + rRand() * 145;
+          const rx = THREE.MathUtils.clamp(tc + side * distFromTrail, -255, 255);
+          if (Math.abs(rx - liftX) < 12) continue; // keep chairlift corridor clear
+          const ry = resortHeight(rx, rz);
+          const tr = trees[Math.floor(rRand() * trees.length)].clone();
+          const sc = 4.2 + rRand() * 4.5;
+          tr.position.set(rx, ry - 0.5, rz);
+          tr.scale.setScalar(sc);
+          tr.rotation.y = rRand() * Math.PI * 2;
+          customCityGroup.add(tr);
+        }
+        for (let i = 0; i < 38; i++) {
+          const rz = -580 + rRand() * 1180;
+          const tc = trailCenter(rz);
+          const side = rRand() < 0.5 ? -1 : 1;
+          const rx = THREE.MathUtils.clamp(tc + side * (29 + rRand() * 85), -240, 240);
+          const ry = resortHeight(rx, rz);
+          const rk = (rRand() < 0.45 ? rockL : rockM).clone();
+          rk.position.set(rx, ry - 0.5, rz);
+          rk.scale.setScalar(3.5 + rRand() * 3.5);
+          rk.rotation.y = rRand() * Math.PI * 2;
+          customCityGroup.add(rk);
+        }
+      } catch (e) {
+        console.warn('Holiday GLBs fallback (terrain + chairlift still active):', e);
+      }
+
+      // Real 3D mountain provides its own natural slope -> default world tilt = 0°!
+      glbTiltDeg = 0;
+      enterGlbMode(false);
+      buildGlbColliderIndex();
+      const startX = trailCenter(645);
+      glbSpawn = { x: startX, y: resortHeight(startX, 645) + 0.5, z: 645, heading: 0 };
+      const highX = trailCenter(580) - 55;
+      glbSpawnRoof = { x: highX, y: resortHeight(highX, 580) + 1.5, z: 580, heading: 0.45 };
+      spawnInGlb(false);
+
+      setPresetUI('preset-resort');
+      glbStatus.textContent = 'アルパイン・スキーリゾート（標高差225m・稼働リフト＆CC0雪ロッジ）へスポーンしました！';
+      showCallout('ALPINE SKI RESORT');
     }
 
     async function loadKenneyCityPreset() {
@@ -1854,8 +2121,7 @@ AIのアプローチ:
       glbStatus.textContent = '標準のアルパイン大通りに戻しました。';
       showCallout('ALPINE AVENUE');
     };
-    document.getElementById('preset-sapporo').onclick = () => loadPlateauPreset('sapporo-64414278', 'PLATEAU 札幌・大通公園', 'preset-sapporo', 8);
-    document.getElementById('preset-shibuya').onclick = () => loadPlateauPreset('tokyo-53393596', 'PLATEAU 東京・渋谷', 'preset-shibuya', 5);
+    document.getElementById('preset-resort').onclick = loadSkiResortPreset;
     document.getElementById('preset-kenney').onclick = loadKenneyCityPreset;
     document.getElementById('load-btn').onclick = () => document.getElementById('file-input').click();
     document.getElementById('file-input').onchange = e => { loadGlbFromFile(e.target.files[0]); e.target.value = ''; };
@@ -2120,10 +2386,10 @@ AIのアプローチ:
         ? getGlbGroundInfo(player.pos.x, player.pos.y, player.pos.z, fwdX, fwdZ)
         : getGroundInfo(player.pos.x, player.pos.z);
 
-      // In GLB mode, real 3D sloped meshes (roofs, hills, ramps) exert genuine slope gravity!
+      // In GLB mode, real 3D sloped meshes (mountain ski slopes, Shibuya hills, roofs, ramps) exert genuine slope gravity!
       if (worldMode === 'glb' && !player.airborne && ground.foundMesh) {
-        player.vel.x += ground.nx * GRAVITY * 1.25 * dt;
-        player.vel.y += ground.nz * GRAVITY * 1.25 * dt;
+        player.vel.x += ground.nx * GRAVITY * 1.85 * dt;
+        player.vel.y += ground.nz * GRAVITY * 1.85 * dt;
       }
 
       if (!player.airborne) {
@@ -2521,6 +2787,7 @@ AIのアプローチ:
       requestAnimationFrame(animate);
       const dt = Math.min(clock.getDelta(), 0.05);
       for (let i = 0; i < glbMixers.length; i++) glbMixers[i].update(dt);
+      if (chairliftUpdater) chairliftUpdater(dt);
       updatePhysics(dt);
       renderer.render(scene, camera);
     }
