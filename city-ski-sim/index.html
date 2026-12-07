@@ -235,9 +235,10 @@ AIのアプローチ:
         <div><span class="k">A</span><span class="k">D</span> / <span class="k">←</span><span class="k">→</span> カービングターン（空中スピン）</div>
         <div><span class="k">W</span> / <span class="k">↑</span> 前進スケーティング・クラウチング加速</div>
         <div><span class="k">S</span> / <span class="k">↓</span> ブレーキ（停止・低速時は後ろ漕ぎ）</div>
-        <div><span class="k">Space</span> / <span class="k">J</span> ジャンプ（車・建物・屋上への飛び乗り可）　<span class="k">C</span> 視点　<span class="k">R</span> 復帰</div>
+        <div><span class="k">Space</span> / <span class="k">J</span> ジャンプ（車・建物・屋上への飛び乗り可）　<span class="k">B</span> スキー/スノボ切替　<span class="k">C</span> 視点　<span class="k">R</span> 復帰</div>
       </div>
       <div class="toolbar">
+        <button class="tbtn" id="gear-btn">GEAR: SKI</button>
         <button class="tbtn active" id="traffic-btn">TRAFFIC: ON</button>
         <button class="tbtn active" id="hd-btn">HD: ON</button>
         <button class="tbtn active" id="sound-btn">SOUND ON</button>
@@ -796,9 +797,66 @@ AIのアプローチ:
     const rightSki = createSki(1);
     skiAssembly.add(leftSki, rightSki);
 
-    // Body Rig: Lean Pivot -> Pelvis -> Legs & Counter-Angulated Torso
+    // Freestyle Twin-Tip Snowboard (Regular stance: left foot forward -Z, neon-cyan/coral deck + bindings)
+    const snowboardGroup = new THREE.Group();
+    const boardDeckMat = new THREE.MeshStandardMaterial({ color: 0x101c30, roughness: 0.28, metalness: 0.35 });
+    const boardCyanMat = new THREE.MeshStandardMaterial({ color: 0x43d9c8, roughness: 0.3, metalness: 0.2 });
+    const boardCoralMat = new THREE.MeshStandardMaterial({ color: 0xff5a5f, roughness: 0.32 });
+    const boardEdgeMat = new THREE.MeshStandardMaterial({ color: 0xdbe7f5, roughness: 0.2, metalness: 0.85 });
+
+    const boardCore = new THREE.Mesh(new THREE.BoxGeometry(0.33, 0.036, 1.38), boardDeckMat);
+    boardCore.position.set(0, 0.024, 0);
+    boardCore.castShadow = true;
+    const boardEdge = new THREE.Mesh(new THREE.BoxGeometry(0.35, 0.022, 1.38), boardEdgeMat);
+    boardEdge.position.set(0, 0.016, 0);
+    const boardCenterStripe = new THREE.Mesh(new THREE.BoxGeometry(0.12, 0.04, 1.24), boardCyanMat);
+    boardCenterStripe.position.set(0, 0.026, 0);
+    const boardAccentL = new THREE.Mesh(new THREE.BoxGeometry(0.04, 0.04, 1.05), boardCoralMat);
+    boardAccentL.position.set(-0.105, 0.026, 0);
+    const boardAccentR = boardAccentL.clone();
+    boardAccentR.position.x = 0.105;
+    snowboardGroup.add(boardCore, boardEdge, boardCenterStripe, boardAccentL, boardAccentR);
+
+    // Curved twin-tip nose (-Z) and tail (+Z) with rounded tips
+    const tipCapGeo = new THREE.CylinderGeometry(0.165, 0.165, 0.036, 16);
+    [-1, 1].forEach(dir => {
+      const tipPivot = new THREE.Group();
+      tipPivot.position.set(0, 0.024, dir * 0.69);
+      tipPivot.rotation.x = -dir * 0.34;
+      const tipExt = new THREE.Mesh(new THREE.BoxGeometry(0.33, 0.036, 0.16), dir < 0 ? boardCoralMat : boardCyanMat);
+      tipExt.position.set(0, 0, dir * 0.08);
+      const tipRound = new THREE.Mesh(tipCapGeo, dir < 0 ? boardCoralMat : boardCyanMat);
+      tipRound.position.set(0, 0, dir * 0.15);
+      tipPivot.add(tipExt, tipRound);
+      snowboardGroup.add(tipPivot);
+    });
+
+    // Regular-stance sideways bindings + snowboard boots + highbacks (left foot front -Z, right foot back +Z)
+    [[-0.27, 0.24], [0.27, -0.18]].forEach(([bz, duckYaw]) => {
+      const bnd = new THREE.Group();
+      bnd.position.set(0, 0.04, bz);
+      bnd.rotation.y = -Math.PI * 0.5 + duckYaw; // boot toes point across deck (+X)
+      const plate = new THREE.Mesh(new THREE.CylinderGeometry(0.11, 0.12, 0.03, 12), boardEdgeMat);
+      plate.position.y = 0.015;
+      const sbBoot = new THREE.Mesh(new THREE.BoxGeometry(0.16, 0.24, 0.32), bootMat);
+      sbBoot.position.set(0, 0.14, 0);
+      sbBoot.castShadow = true;
+      const highback = new THREE.Mesh(new THREE.BoxGeometry(0.17, 0.26, 0.045), boardCyanMat);
+      highback.position.set(0, 0.15, 0.15);
+      highback.rotation.x = -0.16;
+      const strap = new THREE.Mesh(new THREE.BoxGeometry(0.18, 0.05, 0.14), boardCoralMat);
+      strap.position.set(0, 0.14, -0.02);
+      bnd.add(plate, sbBoot, highback, strap);
+      snowboardGroup.add(bnd);
+    });
+    snowboardGroup.visible = false;
+    skiAssembly.add(snowboardGroup);
+
+    // Body Rig: Lean Pivot -> Stance Yaw Pivot -> Pelvis -> Legs & Counter-Angulated Torso
     const bodyLeanGroup = new THREE.Group();
     playerRoot.add(bodyLeanGroup);
+    const stanceYawGroup = new THREE.Group();
+    bodyLeanGroup.add(stanceYawGroup);
 
     const jacketMat = new THREE.MeshStandardMaterial({ color: 0x1d6ff2, roughness: 0.55 });
     const pantsMat = new THREE.MeshStandardMaterial({ color: 0x1a2639, roughness: 0.65 });
@@ -809,7 +867,7 @@ AIのアプローチ:
 
     // Lower body (legs flex with crouch)
     const legsGroup = new THREE.Group();
-    bodyLeanGroup.add(legsGroup);
+    stanceYawGroup.add(legsGroup);
 
     function createLeg(side) {
       const g = new THREE.Group();
@@ -832,7 +890,7 @@ AIのアプローチ:
     // Upper body (counter-angulated for authentic alpine stance!)
     const torsoPivot = new THREE.Group();
     torsoPivot.position.set(0, 0.98, 0.04);
-    bodyLeanGroup.add(torsoPivot);
+    stanceYawGroup.add(torsoPivot);
 
     const torso = new THREE.Mesh(new THREE.BoxGeometry(0.48, 0.64, 0.28), jacketMat);
     torso.position.set(0, 0.32, 0);
@@ -1187,6 +1245,7 @@ AIのアプローチ:
       if (['Space', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight'].includes(e.code)) e.preventDefault();
       if (!keys[e.code]) {
         if (e.code === 'Space' || e.code === 'KeyJ') jumpQueued = true;
+        if (e.code === 'KeyB') setGearMode(gearMode === 'ski' ? 'board' : 'ski');
         if (e.code === 'KeyC') cycleCamera();
         if (e.code === 'KeyR') resetRun();
       }
@@ -1213,6 +1272,32 @@ AIのアプローチ:
       btn.addEventListener('pointercancel', onEnd);
       btn.addEventListener('pointerleave', onEnd);
     });
+
+    // Gear Mode: Alpine Skis vs Freestyle Snowboard
+    let gearMode = 'ski';
+    const gearBtn = document.getElementById('gear-btn');
+    function setGearMode(mode, silent = false) {
+      gearMode = mode === 'board' ? 'board' : 'ski';
+      const isBoard = gearMode === 'board';
+      leftSki.visible = !isBoard;
+      rightSki.visible = !isBoard;
+      snowboardGroup.visible = isBoard;
+      leftArm.poleGroup.visible = !isBoard;
+      rightArm.poleGroup.visible = !isBoard;
+      stanceYawGroup.rotation.y = isBoard ? -Math.PI * 0.44 : 0; // Regular stance: left foot front (-Z), chest right (+X)
+      leftLeg.g.position.x = isBoard ? -0.27 : -0.2;
+      rightLeg.g.position.x = isBoard ? 0.27 : 0.2;
+      headGroup.rotation.y = isBoard ? Math.PI * 0.42 : 0; // Look straight forward downhill over lead left shoulder!
+      gearBtn.textContent = isBoard ? 'GEAR: BOARD' : 'GEAR: SKI';
+      gearBtn.classList.toggle('active', isBoard);
+      leftTrack.hasPrev = false;
+      rightTrack.hasPrev = false;
+      if (!silent) {
+        playTone(isBoard ? 520 : 390, 0.12, 0.06, 'triangle', isBoard ? 740 : 540);
+        showCallout(isBoard ? 'SNOWBOARD MODE' : 'ALPINE SKI MODE');
+      }
+    }
+    gearBtn.onclick = () => { initAudio(); setGearMode(gearMode === 'ski' ? 'board' : 'ski'); };
 
     // Camera modes
     const CAM_MODES = ['CHASE', 'CLOSE', 'HELMET'];
@@ -3040,9 +3125,9 @@ AIのアプローチ:
           while (player.heading < -Math.PI) player.heading += Math.PI * 2;
         }
       } else {
-        // Smooth controlled air spin
-        const targetAirSpin = turnInput * 3.8;
-        player.turnRate += (targetAirSpin - player.turnRate) * (1 - Math.exp(-6 * dt));
+        // Smooth controlled air spin (snappier freestyle spins on snowboard!)
+        const targetAirSpin = turnInput * (gearMode === 'board' ? 4.8 : 3.8);
+        player.turnRate += (targetAirSpin - player.turnRate) * (1 - Math.exp(-6.5 * dt));
         player.heading += player.turnRate * dt;
         player.airSpinAccum += Math.abs(player.turnRate * dt);
       }
@@ -3065,13 +3150,16 @@ AIのアプローチ:
       const wantsTuck = !player.airborne && pushInput && !brakeInput && vFwdPre >= 11;
       player.tuckBlend += ((wantsTuck ? 1 : 0) - player.tuckBlend) * (1 - Math.exp(-7 * dt));
 
-      // Snowplow (low speed) vs Parallel Hockey-Stop (high speed)
-      const hockeyFactor = THREE.MathUtils.clamp((speed - 6) / 10, 0, 1);
-      const desiredHockeyDir = turnInput !== 0 ? Math.sign(turnInput) : (player.edgeAngle >= 0 ? 1 : -1);
-      const targetHockey = player.brakeBlend * hockeyFactor * desiredHockeyDir * (Math.PI * 0.41); // ~74 deg max
-      player.hockeyAngle += (targetHockey - player.hockeyAngle) * (1 - Math.exp(-9 * dt));
+      // Snowplow (low-speed ski) vs Parallel Hockey-Stop (high-speed ski) vs Full-Speed Heel/Toe Board Powerslide (snowboard!)
+      const isBoard = gearMode === 'board';
+      const hockeyFactor = isBoard ? 1.0 : THREE.MathUtils.clamp((speed - 6) / 10, 0, 1);
+      const desiredHockeyDir = isBoard
+        ? (turnInput !== 0 ? Math.sign(turnInput) : -1) // natural heel-side powerslide (-1) by default
+        : (turnInput !== 0 ? Math.sign(turnInput) : (player.edgeAngle >= 0 ? 1 : -1));
+      const targetHockey = player.brakeBlend * hockeyFactor * desiredHockeyDir * (isBoard ? Math.PI * 0.44 : Math.PI * 0.41);
+      player.hockeyAngle += (targetHockey - player.hockeyAngle) * (1 - Math.exp(-9.5 * dt));
 
-      const targetWedge = player.brakeBlend * (1 - hockeyFactor * 0.85) * 0.26;
+      const targetWedge = isBoard ? 0 : (player.brakeBlend * (1 - hockeyFactor * 0.85) * 0.26);
       player.wedgeAngle += (targetWedge - player.wedgeAngle) * (1 - Math.exp(-10 * dt));
 
       // --- C. Slope Forces (Gravity, Forward/Backward Skating, Anisotropic Carving & Braking) ---
@@ -3212,8 +3300,8 @@ AIのアプローチ:
           player.ridingCar = null;
           player.airTime = 0;
           player.airSpinAccum = 0;
-          // Crisp jump pop so you can jump cleanly onto cars, buses, fountains, ledges, and low roofs!
-          const baseJump = worldMode === 'glb' ? 10.8 : 9.8;
+          // Crisp jump / snowboard ollie pop so you can jump cleanly onto cars, buses, fountains, ledges, and low roofs!
+          const baseJump = (worldMode === 'glb' ? 10.8 : 9.8) + (isBoard ? 0.55 : 0);
           player.vy = baseJump + Math.min(speed * 0.14, 3.2) + Math.max(0, ground.slopeZ) * Math.max(0, speedForward) * 0.35;
           playTone(190, 0.18, 0.06, 'sine', 360);
         } else {
@@ -3360,11 +3448,18 @@ AIのアプローチ:
           player.trackDistAccum = 0;
           const totalYaw = player.heading + player.hockeyAngle;
           const trX = Math.cos(totalYaw), trZ = Math.sin(totalYaw);
-          const sep = 0.21;
           const gy = player.pos.y + 0.035;
-          const hw = 0.075 + player.brakeBlend * 0.08;
-          pushTrackSegment(leftTrack,  player.pos.x - trX * sep, gy, player.pos.z - trZ * sep, trX, trZ, hw);
-          pushTrackSegment(rightTrack, player.pos.x + trX * sep, gy, player.pos.z + trZ * sep, trX, trZ, hw);
+          if (isBoard) {
+            // Single wide carved snowboard track (widens dramatically on heel/toe powerslide!)
+            const boardHw = 0.165 + player.brakeBlend * 0.28;
+            pushTrackSegment(leftTrack, player.pos.x, gy, player.pos.z, trX, trZ, boardHw);
+            rightTrack.hasPrev = false;
+          } else {
+            const sep = 0.21;
+            const hw = 0.075 + player.brakeBlend * 0.08;
+            pushTrackSegment(leftTrack,  player.pos.x - trX * sep, gy, player.pos.z - trZ * sep, trX, trZ, hw);
+            pushTrackSegment(rightTrack, player.pos.x + trX * sep, gy, player.pos.z + trZ * sep, trX, trZ, hw);
+          }
         }
 
         // Spray on carving bite or braking
@@ -3400,86 +3495,118 @@ AIのアプローチ:
         : Math.atan(ground.slopeZ);
       skiAssembly.rotation.x += (targetPitch - skiAssembly.rotation.x) * (1 - Math.exp(-12 * dt));
 
-      // Snowplow wedge (ハの字: tips narrow in front, tails wide in back) & inside-edge roll
-      const skiHalfSep = 0.21 + player.wedgeAngle * 0.55;
-      leftSki.position.x  = -skiHalfSep;
-      rightSki.position.x =  skiHalfSep;
-      leftSki.rotation.y  = -player.wedgeAngle;
-      rightSki.rotation.y =  player.wedgeAngle;
-      const skiRoll = -player.edgeAngle * 0.48 + (player.brakeBlend > 0.3 ? Math.sign(player.hockeyAngle) * 0.38 * player.brakeBlend : 0);
-      leftSki.rotation.z  = skiRoll - player.wedgeAngle * 0.65;
-      rightSki.rotation.z = skiRoll + player.wedgeAngle * 0.65;
+      // Snowplow wedge (skis) vs toe/heel board edge roll (snowboard)
+      const skiRoll = -player.edgeAngle * (isBoard ? 0.54 : 0.48) + (player.brakeBlend > 0.3 ? Math.sign(player.hockeyAngle) * 0.42 * player.brakeBlend : 0);
+      if (isBoard) {
+        snowboardGroup.rotation.z = skiRoll;
+      } else {
+        const skiHalfSep = 0.21 + player.wedgeAngle * 0.55;
+        leftSki.position.x  = -skiHalfSep;
+        rightSki.position.x =  skiHalfSep;
+        leftSki.rotation.y  = -player.wedgeAngle;
+        rightSki.rotation.y =  player.wedgeAngle;
+        leftSki.rotation.z  = skiRoll - player.wedgeAngle * 0.65;
+        rightSki.rotation.z = skiRoll + player.wedgeAngle * 0.65;
+      }
 
       // Real centripetal lean into the turn: atan(v * omega / g), realistically capped at ±40°
       const centripetalG = (finalSpeed * player.turnRate) / GRAVITY;
-      const brakeLean = -Math.sign(player.hockeyAngle || 1) * player.brakeBlend * Math.min(finalSpeed / 14, 1) * 0.42;
+      const brakeLean = -Math.sign(player.hockeyAngle || 1) * player.brakeBlend * Math.min(finalSpeed / 14, 1) * (isBoard ? 0.48 : 0.42);
       const targetBank = player.airborne
         ? -player.turnRate * 0.08
-        : THREE.MathUtils.clamp(-Math.atan(centripetalG * 0.55) + brakeLean, -0.7, 0.7);
+        : THREE.MathUtils.clamp(-Math.atan(centripetalG * 0.55) + brakeLean, -0.72, 0.72);
       player.bankVisual += (targetBank - player.bankVisual) * (1 - Math.exp(-10 * dt));
       bodyLeanGroup.rotation.z = player.bankVisual;
 
-      // Knee flexion (crouch from tuck, carving compression, braking, and landing impact)
+      // Knee flexion (crouch from tuck, carving compression, braking, snowboard air grab, and landing impact)
+      const pumpBob = (isBoard && (isForwardPoling || isReversing)) ? Math.abs(Math.sin(player.skatePhase)) * 0.24 : 0;
+      const boardAirTuck = (isBoard && player.airborne) ? 0.34 : 0;
       const crouch = THREE.MathUtils.clamp(
-        0.14 + player.tuckBlend * 0.42 + Math.abs(player.bankVisual) * 0.24 + player.brakeBlend * 0.22 + player.landingSquash * 0.45,
-        0.08, 0.85
+        (isBoard ? 0.20 : 0.14) + player.tuckBlend * 0.42 + Math.abs(player.bankVisual) * 0.24 + player.brakeBlend * 0.22 + player.landingSquash * 0.45 + pumpBob + boardAirTuck,
+        0.08, 0.88
       );
       legsGroup.scale.y = 1 - crouch * 0.34;
       torsoPivot.position.y = 0.98 * legsGroup.scale.y + 0.06;
 
-      // Counter-angulation: torso stays slightly more upright than legs & faces slightly downhill!
-      torsoPivot.rotation.z = -player.bankVisual * 0.32;
-      torsoPivot.rotation.x = -(0.22 + player.tuckBlend * 0.62 + player.landingSquash * 0.25 + (player.airborne ? 0.16 : 0));
-      torsoPivot.rotation.y = THREE.MathUtils.clamp(player.hockeyAngle * 0.55 + player.edgeAngle * 0.18, -0.65, 0.65);
+      if (isBoard) {
+        // Surfy snowboard upper-body posture: counter-balanced shoulders, head locked downhill, freestyle air grab!
+        torsoPivot.rotation.z = player.edgeAngle * 0.14;
+        torsoPivot.rotation.x = -(0.14 + player.tuckBlend * 0.38 + player.landingSquash * 0.25 + (player.airborne ? 0.34 : 0));
+        torsoPivot.rotation.y = THREE.MathUtils.clamp(player.edgeAngle * 0.32 - player.hockeyAngle * 0.28, -0.55, 0.55);
+        headGroup.rotation.y = Math.PI * 0.42 - torsoPivot.rotation.y * 0.65;
+        headGroup.rotation.x = -torsoPivot.rotation.x * 0.55;
+        scarfPivot.rotation.x = -0.18 - Math.min(finalSpeed * 0.012, 0.25) + Math.sin(player.runTime * (9 + finalSpeed * 0.5)) * 0.1;
 
-      headGroup.rotation.x = -torsoPivot.rotation.x * 0.72;
-      scarfPivot.rotation.x = -torsoPivot.rotation.x * 0.5 - 0.12 - Math.min(finalSpeed * 0.012, 0.25) + Math.sin(player.runTime * (9 + finalSpeed * 0.5)) * 0.1;
+        if (player.airborne) {
+          // Stylish freestyle Indy/Mute board grab pose in midair!
+          leftArm.shoulder.rotation.x  =  0.75;
+          rightArm.shoulder.rotation.x = -0.35;
+          leftArm.shoulder.rotation.z  = -0.25;
+          rightArm.shoulder.rotation.z =  1.05;
+        } else {
+          // Outstretched snowboarder balance arms (lead left arm forward, rear right arm wide)
+          const pumpSwing = (isForwardPoling || isReversing) ? Math.sin(player.skatePhase) * 0.35 : 0;
+          leftArm.shoulder.rotation.x  =  0.18 + pumpSwing;
+          rightArm.shoulder.rotation.x = -0.18 - pumpSwing;
+          leftArm.shoulder.rotation.z  = -0.78 - Math.abs(player.bankVisual) * 0.32 + player.tuckBlend * 0.42;
+          rightArm.shoulder.rotation.z =  0.78 + Math.abs(player.bankVisual) * 0.32 - player.tuckBlend * 0.42;
+        }
+      } else {
+        // Counter-angulation: torso stays slightly more upright than legs & faces slightly downhill!
+        torsoPivot.rotation.z = -player.bankVisual * 0.32;
+        torsoPivot.rotation.x = -(0.22 + player.tuckBlend * 0.62 + player.landingSquash * 0.25 + (player.airborne ? 0.16 : 0));
+        torsoPivot.rotation.y = THREE.MathUtils.clamp(player.hockeyAngle * 0.55 + player.edgeAngle * 0.18, -0.65, 0.65);
 
-      // Arms & poles: verified biomechanics (+rotX swings arm FORWARD toward -Z, -rotX drives BACKWARD!)
-      // Forward double-poling: quick reach forward (+0.62) -> forceful push backward (-0.72)
-      // Reverse poling: reach back (-0.55) -> push forward (+0.58)
-      let armPitch = 0;
-      let poleTilt = 0;
-      let torsoPoleBow = 0;
-      if (isForwardPoling) {
-        const u = ((player.skatePhase % (Math.PI * 2)) + Math.PI * 2) % (Math.PI * 2) / (Math.PI * 2);
-        if (u < 0.34) {
-          // Recovery: swing arms forward to plant poles ahead of skis
-          const k = u / 0.34;
-          armPitch = THREE.MathUtils.lerp(-0.68, 0.62, k * k * (3 - 2 * k));
-        } else {
-          // Power drive: push poles firmly down and backward past hips
-          const k = (u - 0.34) / 0.66;
-          armPitch = THREE.MathUtils.lerp(0.62, -0.68, k);
-          torsoPoleBow = Math.sin(k * Math.PI) * 0.18;
+        headGroup.rotation.y = 0;
+        headGroup.rotation.x = -torsoPivot.rotation.x * 0.72;
+        scarfPivot.rotation.x = -torsoPivot.rotation.x * 0.5 - 0.12 - Math.min(finalSpeed * 0.012, 0.25) + Math.sin(player.runTime * (9 + finalSpeed * 0.5)) * 0.1;
+
+        // Arms & poles: verified biomechanics (+rotX swings arm FORWARD toward -Z, -rotX drives BACKWARD!)
+        // Forward double-poling: quick reach forward (+0.62) -> forceful push backward (-0.72)
+        // Reverse poling: reach back (-0.55) -> push forward (+0.58)
+        let armPitch = 0;
+        let poleTilt = 0;
+        let torsoPoleBow = 0;
+        if (isForwardPoling) {
+          const u = ((player.skatePhase % (Math.PI * 2)) + Math.PI * 2) % (Math.PI * 2) / (Math.PI * 2);
+          if (u < 0.34) {
+            // Recovery: swing arms forward to plant poles ahead of skis
+            const k = u / 0.34;
+            armPitch = THREE.MathUtils.lerp(-0.68, 0.62, k * k * (3 - 2 * k));
+          } else {
+            // Power drive: push poles firmly down and backward past hips
+            const k = (u - 0.34) / 0.66;
+            armPitch = THREE.MathUtils.lerp(0.62, -0.68, k);
+            torsoPoleBow = Math.sin(k * Math.PI) * 0.18;
+          }
+          poleTilt = THREE.MathUtils.clamp(-armPitch * 0.25, -0.25, 0.25);
+        } else if (isReversing) {
+          const u = ((player.skatePhase % (Math.PI * 2)) + Math.PI * 2) % (Math.PI * 2) / (Math.PI * 2);
+          if (u < 0.36) {
+            const k = u / 0.36;
+            armPitch = THREE.MathUtils.lerp(0.55, -0.58, k * k * (3 - 2 * k));
+          } else {
+            const k = (u - 0.36) / 0.64;
+            armPitch = THREE.MathUtils.lerp(-0.58, 0.55, k);
+          }
+          poleTilt = 0.22;
+        } else if (player.tuckBlend > 0.05) {
+          // World Cup downhill tuck: hands forward near chest, poles angled flat backward under arms!
+          armPitch = player.tuckBlend * 0.52;
+          poleTilt = -player.tuckBlend * 1.15;
+        } else if (player.airborne) {
+          armPitch = 0.25;
+          poleTilt = -0.35;
         }
-        poleTilt = THREE.MathUtils.clamp(-armPitch * 0.25, -0.25, 0.25);
-      } else if (isReversing) {
-        const u = ((player.skatePhase % (Math.PI * 2)) + Math.PI * 2) % (Math.PI * 2) / (Math.PI * 2);
-        if (u < 0.36) {
-          const k = u / 0.36;
-          armPitch = THREE.MathUtils.lerp(0.55, -0.58, k * k * (3 - 2 * k));
-        } else {
-          const k = (u - 0.36) / 0.64;
-          armPitch = THREE.MathUtils.lerp(-0.58, 0.55, k);
-        }
-        poleTilt = 0.22;
-      } else if (player.tuckBlend > 0.05) {
-        // World Cup downhill tuck: hands forward near chest, poles angled flat backward under arms!
-        armPitch = player.tuckBlend * 0.52;
-        poleTilt = -player.tuckBlend * 1.15;
-      } else if (player.airborne) {
-        armPitch = 0.25;
-        poleTilt = -0.35;
+
+        torsoPivot.rotation.x -= torsoPoleBow;
+        leftArm.shoulder.rotation.x  = armPitch;
+        rightArm.shoulder.rotation.x = armPitch;
+        leftArm.poleGroup.rotation.x  = poleTilt;
+        rightArm.poleGroup.rotation.x = poleTilt;
+        leftArm.shoulder.rotation.z  = -0.18 - Math.abs(player.bankVisual) * 0.25 + player.tuckBlend * 0.30;
+        rightArm.shoulder.rotation.z =  0.18 + Math.abs(player.bankVisual) * 0.25 - player.tuckBlend * 0.30;
       }
-
-      torsoPivot.rotation.x -= torsoPoleBow;
-      leftArm.shoulder.rotation.x  = armPitch;
-      rightArm.shoulder.rotation.x = armPitch;
-      leftArm.poleGroup.rotation.x  = poleTilt;
-      rightArm.poleGroup.rotation.x = poleTilt;
-      leftArm.shoulder.rotation.z  = -0.18 - Math.abs(player.bankVisual) * 0.25 + player.tuckBlend * 0.30;
-      rightArm.shoulder.rotation.z =  0.18 + Math.abs(player.bankVisual) * 0.25 - player.tuckBlend * 0.30;
 
       // --- I. Camera Tracking (360° Free-Follow + Reverse-Safe + Wall-Avoidance in GLB Mode!) ---
       const movingForward = (player.vel.x * fwdX + player.vel.y * fwdZ) >= -0.4;
@@ -3591,14 +3718,14 @@ AIのアプローチ:
         ? '#ff6b6b'
         : 'linear-gradient(90deg, #43d9c8, #63a4ff)';
 
-      let stance = 'GLIDE';
-      if (player.airborne) stance = 'AIRBORNE';
+      let stance = isBoard ? 'CRUISE' : 'GLIDE';
+      if (player.airborne) stance = isBoard ? 'OLLIE AIR' : 'AIRBORNE';
       else if (player.ridingCar) stance = player.ridingCar.carKind === 'bus' ? 'BUS SURF' : 'CAR SURF';
-      else if (isReversing) stance = 'BACKWARD';
-      else if (player.brakeBlend > 0.35) stance = hockeyFactor > 0.45 ? 'HOCKEY STOP' : 'SNOWPLOW';
-      else if (player.tuckBlend > 0.45) stance = 'RACING TUCK';
-      else if (Math.abs(player.edgeAngle) > 0.4 && finalSpeed > 8) stance = player.edgeAngle > 0 ? 'RIGHT CARVE' : 'LEFT CARVE';
-      else if (isForwardPoling) stance = 'SKATING';
+      else if (isReversing) stance = isBoard ? 'SWITCH' : 'BACKWARD';
+      else if (player.brakeBlend > 0.35) stance = isBoard ? (player.hockeyAngle >= 0 ? 'TOE SLIDE' : 'HEEL SLIDE') : (hockeyFactor > 0.45 ? 'HOCKEY STOP' : 'SNOWPLOW');
+      else if (player.tuckBlend > 0.45) stance = isBoard ? 'LOW TUCK' : 'RACING TUCK';
+      else if (Math.abs(player.edgeAngle) > 0.4 && finalSpeed > 8) stance = isBoard ? (player.edgeAngle > 0 ? 'TOE CARVE' : 'HEEL CARVE') : (player.edgeAngle > 0 ? 'RIGHT CARVE' : 'LEFT CARVE');
+      else if (isForwardPoling) stance = isBoard ? 'PUMPING' : 'SKATING';
       stanceBadgeEl.textContent = stance;
     }
 
