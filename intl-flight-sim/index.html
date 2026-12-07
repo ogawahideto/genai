@@ -1,0 +1,1862 @@
+<!--
+AIモデル: Claude Opus 5 (Claude Code)
+作成日時: 2026-12-07
+ユーザープロンプト:
+  国際線航空機乗客シミュレータを作ってほしい。チェックインから始まり、保安検査、出国手続き、
+  ラウンジ、買い物、搭乗ゲート、客室でのいろいろな活動、トランジット………目的地での入国審査、
+  荷物受け取り、税関、タクシーを拾って、市内まで。ファースト、ビジネス、エコノミーの違いとか、
+  機内でのいろいろな活動とか、工夫して面白くしてほしい
+AIのアプローチ:
+  - 旅程を 13 のフェーズに分解したフェーズ駆動エンジン（go(name) で遷移、タイムラインで進捗可視化）。
+  - 総予算 50 万円から運賃を引く設計にして「ファースト＝快適だが現地で使える金が消える」という
+    トレードオフを成立させ、3クラスの差を特典・待ち時間・座席・睡眠品質・優先搭乗・ラウンジ・
+    優先手荷物の全フェーズに波及させた。
+  - 保安検査は X 線ミニゲーム（禁止品／トレイに出す物／そのままでよい物の三分類）、
+    座席指定は実配列のシートマップ、入国審査は矛盾を突かれる質問応答として実装。
+  - 客室は「1ターン＝約1時間」のターン制。行動選択＋ランダムイベント＋座席特性と購入品による
+    補正（窓側は景色が良いがトイレに行きにくい、着圧ソックスが無いとエコノミー症候群、など）。
+  - 免税店での買い物が後の税関（酒の免税枠・高額品・食肉製品の検疫）とタクシー（現地通貨/eSIM）に
+    影響する因果の連鎖を仕込み、選択に後からツケが回る構造にした。
+実装の意図:
+  空港と客室で実際に起きる手続き・判断・小さな不幸を、体力/気分/所持金/時刻の4リソース管理ゲームに
+  翻訳した国際線フライト体験シミュレータ。単一HTML・依存ゼロ・スマホ対応。
+-->
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>国際線フライト・シミュレータ ─ チェックインから市内まで</title>
+<style>
+:root{
+  --bg:#060910; --card1:#111b30; --card2:#0d1424; --line:#223250;
+  --ink:#e9eff9; --dim:#8fa2c2; --cyan:#4fd3e0; --amber:#f5b942; --green:#5ddba0;
+  --red:#ff6f6f; --violet:#a98bff; --gold:#ffd27a;
+}
+*{box-sizing:border-box}
+html{-webkit-text-size-adjust:100%}
+body{
+  margin:0; min-height:100vh; color:var(--ink);
+  font-family:"Hiragino Kaku Gothic ProN","Yu Gothic UI","Yu Gothic",system-ui,-apple-system,"Segoe UI",sans-serif;
+  background:
+    radial-gradient(900px 520px at 18% -140px,rgba(79,211,224,.13),transparent 70%),
+    radial-gradient(900px 520px at 85% -80px,rgba(245,185,66,.10),transparent 70%),
+    linear-gradient(180deg,#101c33 0%,#0a1020 45%,#060910 100%);
+  background-attachment:fixed;
+}
+#app{max-width:980px;margin:0 auto;padding:12px 14px 70px}
+
+/* ---------- HUD ---------- */
+#hud{position:sticky;top:0;z-index:30;margin:0 -2px 10px;padding:9px 12px;
+  background:rgba(8,13,26,.86);backdrop-filter:blur(12px);
+  border:1px solid var(--line);border-radius:14px;box-shadow:0 10px 30px rgba(0,0,0,.4)}
+.hud-row{display:flex;gap:9px;align-items:center;flex-wrap:wrap}
+.hud-row+.hud-row{margin-top:8px}
+.pill{display:flex;gap:7px;align-items:center;background:#131f36;border:1px solid #27385c;
+  border-radius:99px;padding:5px 11px;font-size:12px;white-space:nowrap}
+.pill b{font:700 13px/1 ui-monospace,SFMono-Regular,Menlo,monospace;letter-spacing:.02em}
+.pill .lbl{color:var(--dim);font-size:10.5px;letter-spacing:.06em}
+.pill.clock b{color:var(--cyan);font-size:15px}
+.pill.cash b{color:var(--amber)}
+.bar{width:72px;height:6px;border-radius:99px;background:#1b2740;overflow:hidden}
+.bar>i{display:block;height:100%;border-radius:99px;transition:width .45s ease}
+.bar.stam>i{background:linear-gradient(90deg,#3ba57a,#5ddba0)}
+.bar.mood>i{background:linear-gradient(90deg,#c98cff,#ffb0d8)}
+.bar.low>i{background:linear-gradient(90deg,#b33,#ff6f6f)}
+.badge{font:800 11px/1 ui-monospace,monospace;border-radius:6px;padding:5px 7px;letter-spacing:.1em}
+.badge.F{background:linear-gradient(135deg,#ffd27a,#d79a2b);color:#2b1c00}
+.badge.J{background:linear-gradient(135deg,#9fe7f0,#3aa7b5);color:#042026}
+.badge.Y{background:#28344d;color:#a9bbd9}
+
+/* ---------- timeline ---------- */
+#tl{display:flex;gap:5px;overflow-x:auto;padding:2px 2px 8px;scrollbar-width:none}
+#tl::-webkit-scrollbar{display:none}
+.tlx{flex:0 0 auto;font-size:10.5px;letter-spacing:.04em;color:#5d6e8d;border:1px solid #1d2941;
+  background:#0c1322;border-radius:99px;padding:4px 10px;white-space:nowrap}
+.tlx.on{color:#07121b;background:linear-gradient(135deg,var(--cyan),#7ce0ea);border-color:#7ce0ea;font-weight:800}
+.tlx.done{color:#8aa0c2;border-color:#2b3c5e;background:#152136}
+
+/* ---------- card ---------- */
+.card{background:linear-gradient(180deg,var(--card1),var(--card2));border:1px solid var(--line);
+  border-radius:18px;padding:18px 18px 20px;box-shadow:0 22px 55px rgba(0,0,0,.45)}
+.fade{animation:fade .34s ease both}
+@keyframes fade{from{opacity:0;transform:translateY(10px)}to{opacity:1;transform:none}}
+.eyebrow{font:700 11px/1.5 ui-monospace,monospace;letter-spacing:.2em;color:var(--cyan);text-transform:uppercase}
+.card h2{margin:5px 0 5px;font-size:21px;line-height:1.35;letter-spacing:.01em}
+.card .sub{margin:0;color:var(--dim);font-size:13px;line-height:1.75}
+.art{margin:14px 0 4px;padding:16px 14px;border-radius:14px;border:1px solid #22314f;
+  background:linear-gradient(180deg,#0a122a,#070d1c);text-align:center}
+.art .big{font-size:40px;letter-spacing:.14em;line-height:1.3}
+.art .cap{margin-top:7px;color:var(--dim);font:600 11.5px/1.6 ui-monospace,monospace;letter-spacing:.08em}
+.body{margin-top:14px;font-size:13.8px;line-height:1.85}
+.body p{margin:0 0 9px}
+.body ul{margin:6px 0 10px;padding-left:1.15em}
+.body li{margin:3px 0}
+.flash{margin:9px 0;border-left:3px solid var(--cyan);background:#0f1b2e;border-radius:0 10px 10px 0;
+  padding:9px 12px;font-size:13.2px;line-height:1.8}
+.flash.good{border-color:var(--green);background:#0e1f22}
+.flash.bad{border-color:var(--red);background:#20121a}
+.flash.warn{border-color:var(--amber);background:#201a0d}
+.flash b{color:var(--gold)}
+.d{font:700 11.5px ui-monospace,monospace;margin-right:6px;padding:1px 5px;border-radius:5px}
+.d.up{color:#8ff0bd;background:rgba(93,219,160,.14)}
+.d.dn{color:#ffb0b0;background:rgba(255,111,111,.14)}
+.hr{height:1px;background:#1d2941;margin:14px 0}
+.kv{display:flex;justify-content:space-between;gap:10px;font-size:12.8px;padding:5px 0;border-bottom:1px dashed #1d2941}
+.kv span:first-child{color:var(--dim)}
+.kv b{font:600 12.5px ui-monospace,monospace}
+.tags{display:flex;gap:6px;flex-wrap:wrap;margin-top:8px}
+.tag{font-size:11px;background:#16233c;border:1px solid #2a3b5e;color:#aabfe0;border-radius:99px;padding:3px 9px}
+.tag.g{border-color:#2f6b52;color:#8ff0bd}
+.tag.r{border-color:#6b2f3a;color:#ffb0b0}
+
+/* ---------- choices ---------- */
+.choices{display:grid;gap:9px;margin-top:16px}
+.ch{display:flex;gap:11px;align-items:flex-start;text-align:left;width:100%;cursor:pointer;
+  background:#13203a;border:1px solid #27385c;border-radius:14px;padding:12px 13px;color:var(--ink);
+  font:inherit;transition:background .15s,border-color .15s,transform .12s}
+.ch:hover:not([disabled]){background:#1a2b4b;border-color:var(--cyan);transform:translateY(-1px)}
+.ch:active:not([disabled]){transform:translateY(0)}
+.ch[disabled]{opacity:.4;cursor:not-allowed}
+.ch .k{font-size:21px;line-height:1.15;flex:0 0 auto;width:26px;text-align:center}
+.ch .tx{flex:1 1 auto;min-width:0}
+.ch .t{font-weight:700;font-size:14.5px;line-height:1.5}
+.ch .h{color:var(--dim);font-size:12.2px;margin-top:3px;line-height:1.65}
+.ch .m{flex:0 0 auto;text-align:right;font:700 11.5px/1.6 ui-monospace,monospace;color:var(--amber);white-space:nowrap}
+.ch .m .t2{display:block;color:#7f93b4;font-weight:600}
+.ch.primary{background:linear-gradient(135deg,#17496b,#143050);border-color:#3e8fb0}
+.ch.primary:hover:not([disabled]){border-color:var(--cyan);background:linear-gradient(135deg,#1b5c85,#17395e)}
+.ch.gold{background:linear-gradient(135deg,#3a2c0b,#241a05);border-color:#8a6c22}
+.ch.gold:hover:not([disabled]){border-color:var(--gold)}
+.ch.done{opacity:.55}
+.ch.done .t::after{content:" ✓";color:var(--green)}
+
+/* ---------- seat map ---------- */
+.smap{margin:12px 0 4px;padding:12px 6px;border:1px solid #22314f;border-radius:14px;
+  background:linear-gradient(180deg,#0a122a,#070d1c);overflow-x:auto}
+.smap-in{display:flex;flex-direction:column;gap:5px;align-items:center;min-width:300px}
+.srow{display:flex;gap:5px;align-items:center}
+.rn{width:24px;flex:0 0 auto;font:700 10px ui-monospace,monospace;color:#5d6e8d;text-align:right}
+.seat{flex:0 0 auto;width:29px;height:29px;border-radius:7px;border:1px solid #2b3d63;background:#16233c;
+  font:700 9.5px ui-monospace,monospace;color:#9fb4d8;cursor:pointer;padding:0;transition:.12s}
+.seat:hover:not(.taken){background:#24395f;border-color:var(--cyan)}
+.seat.taken{background:#171b26;color:#3a4458;border-color:#222a3a;cursor:not-allowed}
+.seat.sel{background:linear-gradient(135deg,var(--amber),#e09a1f);color:#271a00;border-color:#ffd980;
+  box-shadow:0 0 0 3px rgba(245,185,66,.22)}
+.seat.wide{width:44px}
+.seat.suite{width:52px;height:34px}
+.aisle{width:13px;flex:0 0 auto}
+.smap-legend{display:flex;gap:10px;justify-content:center;flex-wrap:wrap;margin-top:9px;font-size:10.5px;color:var(--dim)}
+.exitmark{font:700 9px ui-monospace,monospace;color:#79e8a8;letter-spacing:.1em}
+
+/* ---------- x-ray ---------- */
+.xray{margin:12px 0 4px;padding:12px;border:1px solid #1f4f4a;border-radius:14px;position:relative;
+  overflow:hidden;background:linear-gradient(180deg,#05171a,#030e10)}
+.xray .scan{position:absolute;left:0;right:0;top:0;height:2px;pointer-events:none;
+  background:linear-gradient(90deg,transparent,rgba(79,211,224,.85),transparent);animation:scan 3s linear infinite}
+@keyframes scan{0%{transform:translateY(0)}100%{transform:translateY(420px)}}
+.xgrid{display:grid;grid-template-columns:repeat(auto-fill,minmax(98px,1fr));gap:7px;position:relative}
+.xi{border:1px solid #1d4a46;border-radius:10px;background:#07201f;padding:9px 6px;text-align:center;
+  cursor:pointer;color:#bfe9e5;font:inherit;transition:.12s}
+.xi:hover{border-color:var(--cyan);background:#0a2b29}
+.xi .ico{font-size:23px;line-height:1.3;filter:hue-rotate(120deg) saturate(.5) brightness(1.15)}
+.xi .nm{font-size:10.5px;margin-top:3px;line-height:1.4}
+.xi.out{border-color:var(--amber);background:#241d05;color:var(--gold)}
+.xi.out .ico{filter:none}
+.xi.out::after{content:"トレイへ";display:block;font:700 9px ui-monospace,monospace;color:var(--amber);margin-top:3px}
+.xhint{font-size:11.5px;color:#7fb8b3;margin-top:9px;line-height:1.7}
+
+/* ---------- porthole / cabin ---------- */
+.cabinart{display:flex;gap:14px;align-items:center;justify-content:center;flex-wrap:wrap}
+.porthole{width:104px;height:134px;border-radius:52px/60px;border:7px solid #1e2b45;flex:0 0 auto;
+  display:flex;align-items:center;justify-content:center;font-size:33px;
+  background:linear-gradient(180deg,#02050c,#0a1a39);box-shadow:inset 0 0 26px rgba(0,0,0,.8)}
+.cabinfo{text-align:left;font:600 11.5px/2 ui-monospace,monospace;color:#9db2d4}
+.cabinfo b{color:var(--cyan)}
+.meters{display:grid;grid-template-columns:repeat(auto-fit,minmax(132px,1fr));gap:8px;margin:10px 0 2px}
+.meter{background:#101c31;border:1px solid #223150;border-radius:11px;padding:8px 10px}
+.meter .mt{font-size:10.5px;color:var(--dim);letter-spacing:.05em}
+.meter .mv{font:700 13px ui-monospace,monospace;margin-top:2px}
+.nbr{margin-top:10px;padding:10px 12px;border:1px dashed #2b3c5e;border-radius:12px;background:#0e1830;font-size:12.6px;line-height:1.75}
+.nbr b{color:var(--gold)}
+
+/* ---------- result ---------- */
+.rank{font:800 54px/1 ui-monospace,monospace;text-align:center;letter-spacing:.06em;
+  background:linear-gradient(135deg,var(--gold),#ffb347);-webkit-background-clip:text;background-clip:text;color:transparent}
+.scorebar{display:flex;align-items:center;gap:9px;margin:7px 0;font-size:12.5px}
+.scorebar .nm{width:92px;flex:0 0 auto;color:var(--dim)}
+.scorebar .tr{flex:1 1 auto;height:9px;border-radius:99px;background:#1b2740;overflow:hidden}
+.scorebar .tr>i{display:block;height:100%;border-radius:99px;background:linear-gradient(90deg,#3a86b5,var(--cyan))}
+.scorebar .vl{width:52px;flex:0 0 auto;text-align:right;font:700 12px ui-monospace,monospace}
+.ach{display:grid;grid-template-columns:repeat(auto-fill,minmax(168px,1fr));gap:8px;margin-top:10px}
+.achi{border:1px solid #2a3b5e;border-radius:11px;background:#111c31;padding:9px 11px;font-size:12px;line-height:1.55}
+.achi b{display:block;color:var(--gold);font-size:12.5px}
+.share{width:100%;min-height:118px;margin-top:9px;background:#0a1120;color:#bed0ea;border:1px solid #223150;
+  border-radius:11px;padding:10px;font:12px/1.75 ui-monospace,monospace;resize:vertical}
+
+/* ---------- journal ---------- */
+#journal{margin-top:14px;border:1px solid var(--line);border-radius:14px;background:rgba(10,16,30,.62);overflow:hidden}
+#journal summary{cursor:pointer;padding:11px 14px;font-weight:700;font-size:13px;list-style:none}
+#journal summary::-webkit-details-marker{display:none}
+#journal summary::before{content:"▸ ";color:var(--cyan)}
+#journal[open] summary::before{content:"▾ "}
+.logline{display:flex;gap:10px;padding:6px 14px;font-size:12.3px;line-height:1.6;border-top:1px dashed #1b2742}
+.logline b{flex:0 0 auto;color:var(--cyan);font:600 11px ui-monospace,monospace;min-width:46px}
+footer{margin-top:18px;text-align:center;color:#55657f;font-size:11px;line-height:1.9}
+@media (max-width:520px){
+  .card{padding:15px 14px 17px;border-radius:15px}
+  .card h2{font-size:18.5px}
+  .art .big{font-size:33px}
+  .ch{padding:11px}
+  .ch .m{font-size:10.5px}
+  .porthole{width:84px;height:110px}
+}
+</style>
+</head>
+<body>
+<div id="app">
+  <div id="hud"></div>
+  <div id="tl"></div>
+  <div id="stage"></div>
+  <details id="journal"><summary>旅の記録</summary><div id="logbox"></div></details>
+  <footer>
+    国際線フライト・シミュレータ — 単一HTML / 依存ゼロ<br>
+    航空会社・便名・空港ラウンジ等はすべて架空です。手続きの流れは実際の国際線を参考にしています。
+  </footer>
+</div>
+<script>
+"use strict";
+/* ============================================================
+   国際線フライト・シミュレータ  ─ core
+   ============================================================ */
+const $  = (s,r=document)=>r.querySelector(s);
+const clamp=(v,a=0,b=100)=>Math.max(a,Math.min(b,v));
+const rnd  = a=>a[Math.floor(Math.random()*a.length)];
+const chance=p=>Math.random()<p;
+const yen  = n=>'¥'+Math.round(n).toLocaleString('ja-JP');
+const eur  = n=>'€'+Math.round(n).toLocaleString('ja-JP');
+const esc  = s=>String(s).replace(/[&<>]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;'}[c]));
+function hm(min){min=((Math.round(min)%1440)+1440)%1440;return String(Math.floor(min/60)).padStart(2,'0')+':'+String(min%60).padStart(2,'0');}
+
+/* 空港（オフセットは日本時間との差・分） */
+const AP={
+  HND:{n:'羽田',code:'HND',off:0,tz:'JST'},
+  DXB:{n:'ドバイ',code:'DXB',off:-300,tz:'GST'},
+  BCN:{n:'バルセロナ',code:'BCN',off:-480,tz:'CET'}
+};
+const BUDGET=500000;        /* 旅の総予算 */
+const RATE_CITY=165;        /* 市中レート 円/€ */
+const DEP1=21*60+55;        /* SO021 羽田発 21:55 JST  */
+const BOARD1=21*60+10;      /* 搭乗開始 */
+const CLOSE1=21*60+40;      /* 搭乗締切 */
+const FT1=11*60+40;         /* 飛行時間 11h40 */
+const FT2=7*60+5;           /* 飛行時間  7h05 */
+
+const CLASSES={
+  first:{k:'first',name:'ファースト',short:'ファースト',icon:'👑',badge:'F',fare:420000,
+    seat:'個室スイート 1-2-1 / フルフラット＋マットレス',
+    perks:['専用チェックインカウンター（待ち時間ゼロ）','優先保安検査レーン','ファーストラウンジ：シャワー・ダイニング・マッサージ',
+           '預け荷物 32kg×3 / 機内持込 14kg','優先搭乗（最初）・優先手荷物タグ','パジャマ・アメニティキット・コース料理'],
+    sleepQ:1.00, carry:14, checkKg:32, lounge:'first', prio:true, counterWait:0},
+  business:{k:'business',name:'ビジネス',short:'ビジネス',icon:'🥂',badge:'J',fare:250000,
+    seat:'1-2-1 スタッガード / フルフラット',
+    perks:['ビジネスクラスカウンター（待ち時間 約10分）','優先保安検査レーン','ビジネスラウンジ：シャワー・ビュッフェ・仮眠室',
+           '預け荷物 32kg×2 / 機内持込 14kg','優先搭乗・優先手荷物タグ','パジャマ・アメニティキット・和洋選択の機内食'],
+    sleepQ:0.85, carry:14, checkKg:32, lounge:'business', prio:true, counterWait:10},
+  economy:{k:'economy',name:'エコノミー',short:'エコノミー',icon:'💺',badge:'Y',fare:95000,
+    seat:'3-4-3 / シートピッチ 79cm・リクライニング 10cm',
+    perks:['一般カウンター（待ち時間 約35分）','一般保安検査レーン','ラウンジ利用なし（有料ラウンジは購入可）',
+           '預け荷物 23kg×1 / 機内持込 7kg','搭乗はグループ5（最後）','毛布・枕・簡易イヤホン'],
+    sleepQ:0.45, carry:7, checkKg:23, lounge:null, prio:false, counterWait:35}
+};
+
+const TL=['搭乗手続','保安検査','出国','ラウンジ','買い物','搭乗','機内①','乗継','機内②','入国','荷物','税関','市内'];
+
+/* 免税店・機内販売の商品 */
+const GOODS=[
+ {id:'pillow', icon:'🛏️', n:'ネックピロー',       p:3800,  w:0.4, d:'首が落ちない。エコノミーの救世主。'},
+ {id:'eye',    icon:'😴', n:'アイマスク＆耳栓',   p:1500,  w:0.1, d:'光と音を遮断。泣き声も遠ざかる。'},
+ {id:'sock',   icon:'🧦', n:'着圧ソックス',       p:2200,  w:0.1, d:'脚の浮腫みとエコノミークラス症候群に。'},
+ {id:'water',  icon:'💧', n:'水 500ml×2',        p:600,   w:1.0, d:'検査後なら持ち込める。客室は砂漠より乾く。'},
+ {id:'cream',  icon:'🧴', n:'保湿クリーム',       p:2600,  w:0.2, d:'湿度20%の客室で肌と喉を守る。'},
+ {id:'pill',   icon:'💊', n:'酔い止め',           p:900,   w:0.05,d:'乱気流が少し怖くなくなる。'},
+ {id:'choco',  icon:'🍫', n:'高級チョコ 2箱',     p:4500,  w:0.9, d:'おみやげ。人に配ると世界が優しくなる。'},
+ {id:'whisky', icon:'🥃', n:'ウイスキー 2本',     p:9800,  w:2.4, d:'免税枠は酒類2本まで。3本目から申告が必要。',alc:2},
+ {id:'perfume',icon:'🌸', n:'香水',               p:14000, w:0.4, d:'空港の免税店の匂いそのもの。'},
+ {id:'watch',  icon:'⌚', n:'腕時計',             p:280000,w:0.2, d:'20万円超。税関で申告対象になる。',high:true},
+ {id:'sim',    icon:'📶', n:'現地eSIM 10GB',      p:4500,  w:0,   d:'着陸した瞬間に地図と配車アプリが動く。'},
+ {id:'plug',   icon:'🔌', n:'変換プラグ C/F',     p:1200,  w:0.15,d:'これが無いと初日の夜、充電できない。'},
+ {id:'guide',  icon:'📙', n:'ガイドブック',       p:1800,  w:0.5, d:'ホテルの住所を即答できる。入国審査に強い。'},
+ {id:'jerky',  icon:'🥩', n:'牛肉ジャーキー',     p:1200,  w:0.3, d:'機内のお供。※ EUは食肉製品の持込禁止'},
+ {id:'batt',   icon:'🔋', n:'モバイルバッテリー', p:4800,  w:0.3, d:'電源の無い座席での命綱。'}
+];
+const G=id=>GOODS.find(g=>g.id===id);
+
+/* ============================================================ state */
+let S;
+function resetState(){
+  S={
+    phase:'title', tl:-1, clock:0, place:'HND',
+    cls:null, money:BUDGET, cash:0, stamina:100, mood:62,
+    bagKg:5.4, checkedKg:0, checked:false, carryOnly:false,
+    seat:null, seatMods:null, items:{}, exp:0, trouble:0,
+    sleepTotal:0, flags:{}, ach:[], log:[], delay:0, cabin:null,
+    moviesSeen:[], score:null
+  };
+}
+function has(id){return !!S.items[id];}
+function carryKg(){ let k=S.bagKg; for(const id in S.items) k+=G(id).w*S.items[id]; return Math.round(k*10)/10; }
+function logit(t){ S.log.push({t:hm(S.clock+AP[S.place].off)+' '+AP[S.place].code, x:t}); renderLog(); }
+function tick(m){ S.clock+=m; }
+function award(name,desc){ if(!S.ach.some(a=>a.n===name)) S.ach.push({n:name,d:desc}); }
+
+/* 変化量の表示付きステータス操作 */
+function fx(o){
+  const out=[];
+  if(o.stam){ S.stamina=clamp(S.stamina+o.stam); out.push(tagd('体力',o.stam)); }
+  if(o.mood){ S.mood=clamp(S.mood+o.mood);       out.push(tagd('気分',o.mood)); }
+  if(o.money){ S.money+=o.money;                 out.push(tagd2('所持金',(o.money>0?'+':'')+yen(o.money),o.money>0)); }
+  if(o.exp){ S.exp+=o.exp;                       out.push(tagd('旅の濃さ',o.exp)); }
+  if(o.cash){ S.cash+=o.cash;                    out.push(tagd2('現金',(o.cash>0?'+':'')+eur(o.cash),o.cash>0)); }
+  if(o.trouble){ S.trouble+=o.trouble; }
+  renderHud();
+  return out.join('');
+}
+const tagd =(n,v)=>`<span class="d ${v>0?'up':'dn'}">${n}${v>0?'+':''}${v}</span>`;
+const tagd2=(n,v,up)=>`<span class="d ${up?'up':'dn'}">${n} ${v}</span>`;
+
+/* ============================================================ render */
+function renderHud(){
+  const c=S.cls?CLASSES[S.cls]:null;
+  const lo=AP[S.place];
+  const day=Math.floor(S.clock/1440)+1;
+  const stamCls=S.stamina<30?'bar stam low':'bar stam';
+  const moodCls=S.mood<30?'bar mood low':'bar mood';
+  $('#hud').innerHTML=`
+  <div class="hud-row">
+    <div class="pill clock"><span class="lbl">${lo.code} ${lo.tz}</span><b>${hm(S.clock+lo.off)}</b><span class="lbl">${day}日目</span></div>
+    ${c?`<span class="badge ${c.badge}">${c.badge} ${c.short}</span>`:''}
+    ${S.seat?`<div class="pill"><span class="lbl">SEAT</span><b>${S.seat.id}</b></div>`:''}
+    <div class="pill cash"><span class="lbl">所持金</span><b>${yen(S.money)}</b></div>
+    ${S.cash?`<div class="pill cash"><span class="lbl">現金</span><b>${eur(S.cash)}</b></div>`:''}
+  </div>
+  <div class="hud-row">
+    <div class="pill"><span class="lbl">体力</span><div class="${stamCls}"><i style="width:${S.stamina}%"></i></div><b>${Math.round(S.stamina)}</b></div>
+    <div class="pill"><span class="lbl">気分</span><div class="${moodCls}"><i style="width:${S.mood}%"></i></div><b>${Math.round(S.mood)}</b></div>
+    <div class="pill"><span class="lbl">旅の濃さ</span><b>${S.exp}</b></div>
+    ${S.trouble?`<div class="pill"><span class="lbl">トラブル</span><b>${S.trouble}</b></div>`:''}
+  </div>`;
+}
+function renderTimeline(){
+  $('#tl').innerHTML=TL.map((t,i)=>`<div class="tlx ${i===S.tl?'on':(i<S.tl?'done':'')}">${i+1}. ${t}</div>`).join('');
+  const on=$('#tl .tlx.on'); if(on) on.scrollIntoView({block:'nearest',inline:'center',behavior:'smooth'});
+}
+function renderLog(){
+  $('#logbox').innerHTML=S.log.slice().reverse().map(l=>`<div class="logline"><b>${l.t}</b><span>${l.x}</span></div>`).join('');
+}
+
+function scene(o){
+  const st=$('#stage'); st.innerHTML='';
+  const c=document.createElement('div'); c.className='card fade';
+  c.innerHTML=`
+    ${o.eyebrow?`<div class="eyebrow">${o.eyebrow}</div>`:''}
+    <h2>${o.title}</h2>
+    ${o.sub?`<p class="sub">${o.sub}</p>`:''}
+    ${o.art?`<div class="art">${o.art}</div>`:''}
+    ${o.body?`<div class="body">${o.body}</div>`:''}
+    <div class="choices"></div>`;
+  st.appendChild(c);
+  const box=$('.choices',c);
+  (o.choices||[]).filter(Boolean).forEach(ch=>{
+    const b=document.createElement('button');
+    b.className='ch '+(ch.cls||'')+(ch.done?' done':'');
+    if(ch.lock) b.disabled=true;
+    b.innerHTML=`<span class="k">${ch.icon||'▸'}</span><span class="tx"><span class="t">${ch.label}</span>
+      ${(ch.lock||ch.hint)?`<span class="h">${ch.lock||ch.hint}</span>`:''}</span>
+      ${ch.meta?`<span class="m">${ch.meta}${ch.meta2?`<span class="t2">${ch.meta2}</span>`:''}</span>`:''}`;
+    b.onclick=()=>{ if(!b.disabled) ch.go(); };
+    box.appendChild(b);
+  });
+  renderHud(); renderTimeline();
+  if(o.noscroll!==true) window.scrollTo({top:0,behavior:'smooth'});
+}
+function resolveScene(o){
+  scene({eyebrow:o.eyebrow,title:o.title,sub:o.sub,art:o.art,body:o.body,
+    choices:[{icon:'➜',label:o.label||'続ける',cls:'primary',go:o.go}]});
+}
+const art=(big,cap)=>`<div class="big">${big}</div>${cap?`<div class="cap">${cap}</div>`:''}`;
+
+/* ============================================================ 1. タイトル */
+function pTitle(){
+  resetState(); renderLog();
+  scene({
+    eyebrow:'SKYORIENT AIRWAYS · INTERNATIONAL',
+    title:'国際線フライト・シミュレータ',
+    sub:'羽田 → ドバイ乗継 → バルセロナ。チェックインから市内のホテルに着くまでの18時間を、あなたが決める。',
+    art:art('🧳 ✈️ 🛂','HND 21:55 ─ DXB ─ BCN 11:15 (+1)'),
+    body:`
+    <div class="kv"><span>本日の便</span><b>SO021 HND 21:55 → DXB 04:35 (+1)</b></div>
+    <div class="kv"><span>乗継便</span><b>SO455 DXB 07:10 → BCN 11:15</b></div>
+    <div class="kv"><span>旅の総予算</span><b>${yen(BUDGET)}</b></div>
+    <p style="margin-top:12px">運賃は総予算から引かれる。<b>ファーストは快適だが、現地で使える金が消える。</b>
+    体力・気分・所持金・時刻の4つを管理しながら、13の関門を抜けて市内のホテルまでたどり着こう。</p>
+    <div class="tags">
+      <span class="tag">保安検査ミニゲーム</span><span class="tag">シートマップ指定</span>
+      <span class="tag">ターン制の機内アクティビティ</span><span class="tag">入国審査の質問応答</span>
+      <span class="tag">免税店の買い物が税関に響く</span>
+    </div>`,
+    choices:[{icon:'🎫',label:'旅を始める',cls:'primary',hint:'まずは搭乗クラスを決める',go:pClass}]
+  });
+}
+
+/* ============================================================ 2. クラス選択 */
+function pClass(){
+  S.tl=0;
+  const mk=k=>{
+    const c=CLASSES[k];
+    return {icon:c.icon,label:`${c.name}クラス`,
+      hint:`${c.seat}<br>${c.perks.slice(0,3).join(' / ')}`,
+      meta:yen(c.fare), meta2:`残り ${yen(BUDGET-c.fare)}`,
+      cls:k==='first'?'gold':'',
+      go:()=>pickClass(k)};
+  };
+  scene({eyebrow:'STEP 1 · FARE CLASS',title:'搭乗クラスを選ぶ',
+    sub:`総予算 ${yen(BUDGET)}。運賃を払った残りが、空港と現地で使える全てだ。`,
+    art:art('👑 🥂 💺','FIRST / BUSINESS / ECONOMY'),
+    choices:[mk('first'),mk('business'),mk('economy')]});
+}
+function pickClass(k){
+  S.cls=k; const c=CLASSES[k]; S.money=BUDGET-c.fare;
+  logit(`${c.name}クラスで SO021 を予約した（運賃 ${yen(c.fare)}）`);
+  if(k==='economy'){ S.mood-=2; S.exp+=1; }
+  if(k==='first'){ S.mood+=8; award('空の上の特権','ファーストクラスを選んだ'); }
+  if(k==='business'){ S.mood+=4; }
+  resolveScene({eyebrow:'E-TICKET',title:`${c.name}クラス ─ 予約完了`,
+    art:art(c.icon,`SO021 ${c.badge} CLASS · 残金 ${yen(S.money)}`),
+    body:`<p>${c.seat}</p><ul>${c.perks.map(p=>`<li>${p}</li>`).join('')}</ul>
+      <div class="flash">出発は <b>21:55</b>、搭乗開始 21:10、搭乗締切 <b>21:40</b>。さて、何時に空港へ行く？</div>`,
+    go:pArrive});
+}
+
+/* ============================================================ 3. 空港到着時刻 */
+function pArrive(){
+  const o=(t,icon,label,hint,f)=>({icon,label,hint,meta:hm(t),meta2:`出発まで ${Math.floor((DEP1-t)/60)}h${(DEP1-t)%60||''}`,go:()=>{
+    S.clock=t; S.startClock=t; f&&f(); logit(`羽田空港 第3ターミナルに到着（${hm(t)}）`); pCheckin();}});
+  scene({eyebrow:'STEP 2 · ARRIVAL AT AIRPORT',title:'空港に何時に着く？',
+    sub:'国際線の推奨は出発の3時間前。早く着けば空港を楽しめるが、その分だけ長く待つ。',
+    art:art('🚃 🚌 🚕','TOKYO → HANEDA T3'),
+    body:`<p>羽田空港第3ターミナル。深夜便の出発ラッシュで、どのカウンターにも列ができている。</p>`,
+    choices:[
+      o(17*60+30,'🚃','17:30 に着く（電車・余裕たっぷり）','4時間25分前。ラウンジと免税店をじっくり味わえる。移動で少し疲れる。',()=>fx({stam:-6,exp:1})),
+      o(19*60,'🚌','19:00 に着く（リムジンバス・標準）','2時間55分前。推奨どおり。座って来られたので体力は保てた。',()=>fx({stam:-2})),
+      o(20*60+25,'🚕','20:25 に着く（タクシー・ギリギリ）','1時間30分前。間に合うはずだが、何かあれば終わる。タクシー代 ¥8,600。',()=>fx({money:-8600,mood:-6,stam:-1}))
+    ]});
+}
+
+/* ============================================================ 4. チェックイン */
+function pCheckin(){
+  S.tl=0;
+  const c=CLASSES[S.cls];
+  scene({eyebrow:'STEP 3 · CHECK-IN',title:'チェックイン',
+    sub:`${AP.HND.n}空港 第3ターミナル 出発フロア。SO021 のカウンターはHカウンター。`,
+    art:art('🛄 🖥️ 👔',`SO021 → DXB · ${c.badge} CLASS`),
+    body:`<p>有人カウンター、自動チェックイン機、オンライン済みの荷物預け専用カウンター。
+      ${S.cls==='economy'?'一般カウンターの列は蛇行しながら出発ロビーの端まで伸びている。':
+      `${c.name}クラス専用カウンターには誰も並んでいない。`}</p>`,
+    choices:[
+      {icon:'👔',label:'有人カウンターに並ぶ',
+        hint:`${c.name}クラスの待ち時間は約${c.counterWait}分。座席の相談もできる。`,
+        meta:`${c.counterWait}分`,
+        go:()=>{ tick(c.counterWait);
+          if(S.cls==='first'){fx({mood:+5,exp:1});}
+          logit(`有人カウンターでチェックイン（${c.counterWait}分）`);
+          if(S.cls==='economy'&&chance(.5)){ fx({mood:-5,stam:-4});
+            flow('列の途中で機械トラブル','前の家族のパスポートが読み取れず、列が10分止まった。',10,'bad',pBagDrop);
+          } else pBagDrop(); }},
+      {icon:'🖥️',label:'自動チェックイン機＋自動手荷物預け機',
+        hint:'タッチパネルでパスポートをスキャン、自分でタグを巻いてベルトに乗せる。15分。慣れれば一番速い。',
+        meta:'15分',
+        go:()=>{ tick(15); fx({exp:1});
+          logit('自動チェックイン機で手続き（15分）');
+          if(chance(.35)){ fx({mood:-3});
+            flow('タグがうまく巻けない','粘着部分を裏返しに貼ってしまい、係員を呼ぶ。5分ロス。',5,'warn',pBagDrop);
+          } else pBagDrop(); }},
+      {icon:'📱',label:'オンラインチェックイン済みとして荷物だけ預ける',
+        hint:'搭乗券はスマホの中。専用カウンターに荷物を置くだけ。8分。ただし座席はもう選べない（自動割当）。',
+        meta:'8分',meta2:'座席は自動割当',
+        go:()=>{ tick(8); S.flags.autoSeat=true; fx({exp:1});
+          logit('オンラインチェックイン済み、手荷物のみ預託（8分）'); pBagDrop(); }}
+    ]});
+}
+function flow(title,text,min,kind,next){
+  resolveScene({eyebrow:'EVENT',title,body:`<div class="flash ${kind}">${text}</div>`,
+    art:art('⏳',`${min}分のロス · 現在 ${hm(S.clock)}`),go:next});
+}
+
+/* ============================================================ 5. 手荷物 */
+function pBagDrop(){
+  const c=CLASSES[S.cls];
+  const kg=Math.round((c.checkKg-1+Math.random()*3)*10)/10;   /* 実測値 */
+  const over=kg>c.checkKg;
+  scene({eyebrow:'STEP 3 · BAGGAGE',title:'預け荷物',
+    sub:`無料手荷物許容量は ${c.checkKg}kg。カウンターの秤にスーツケースを乗せる。`,
+    art:art('⚖️ 🧳',`計測値 ${kg.toFixed(1)} kg / 許容 ${c.checkKg}.0 kg`),
+    body:over?`<div class="flash bad">秤が <b>${kg.toFixed(1)}kg</b> を示した。<b>${(kg-c.checkKg).toFixed(1)}kg の超過</b>。
+      係員が申し訳なさそうな顔でこちらを見ている。</div>`
+      :`<div class="flash good">${kg.toFixed(1)}kg。許容量内。タグが巻かれ、スーツケースはベルトの奥へ消えていった。</div>
+      ${c.prio?'<p>タグには <b>PRIORITY</b> の札が追加された。到着地で先に出てくるはずだ。</p>':''}`,
+    choices: over?[
+      {icon:'💳',label:'超過料金を払う',hint:'クレジットカードで即決。何も考えなくて済む。',meta:yen(12000),
+        go:()=>{fx({money:-12000,mood:-5}); S.checked=true; S.checkedKg=kg; logit(`超過手荷物料金 ${yen(12000)} を支払った`); afterBag();}},
+      {icon:'🤹',label:'その場で開けて機内持込に移す',hint:'床にスーツケースを広げる羞恥プレイ。10分。手荷物が重くなる。',meta:'10分',meta2:'手荷物 +1.8kg',
+        go:()=>{tick(10); S.bagKg+=1.8; fx({mood:-7,stam:-3,exp:1}); S.checked=true; S.checkedKg=c.checkKg;
+          logit('床で荷物を詰め替えて超過を回避した'); afterBag();}},
+      {icon:'🎁',label:'重い土産を諦めて空港の宅配カウンターへ',hint:'自宅に送り返す。送料は安いが、持っていくつもりだった物が消える。',meta:yen(2800),
+        go:()=>{fx({money:-2800,mood:-4}); S.checked=true; S.checkedKg=c.checkKg;
+          logit('超過分を自宅に送り返した'); afterBag();}}
+    ]:[
+      {icon:'✅',label:'預けて身軽になる',hint:`機内には ${carryKg()}kg のバッグだけ持ち込む。`,cls:'primary',
+        go:()=>{S.checked=true; S.checkedKg=kg; logit(`スーツケース ${kg.toFixed(1)}kg を預けた`); afterBag();}},
+      {icon:'🎒',label:'預けずに全部機内に持ち込む',hint:`許容 ${c.carry}kg。到着地で荷物待ちをしなくて済むが、網棚争いと液体物の制限がある。`,
+        lock: carryKg()+6>c.carry?`合計 ${(carryKg()+6).toFixed(1)}kg で持込許容 ${c.carry}kg を超える`:null,
+        meta:'荷物受取なし',
+        go:()=>{S.carryOnly=true; S.bagKg+=6; fx({exp:2,mood:+3}); award('機内持込のみ','スーツケースを預けずに国境を越えた');
+          logit('荷物は預けず、すべて機内持込にした'); afterBag();}}
+    ]});
+}
+function afterBag(){ if(S.flags.autoSeat){ autoSeat(); } else pSeat(); }
+
+/* ============================================================ 6. 座席指定 */
+const SEATMAP={
+  economy :{rows:[40,41,42,43,44,45,46,47,48],cols:[['A','B','C'],['D','E','F','G'],['H','J','K']],taken:0.62,cell:'seat'},
+  business:{rows:[5,6,7,8,9],cols:[['A'],['D','F'],['K']],taken:0.50,cell:'seat wide'},
+  first   :{rows:[1,2],cols:[['A'],['D','F'],['K']],taken:0.30,cell:'seat suite'}
+};
+function seatTraits(k,row,col){
+  const m={view:0,sleep:0,stam:0,access:0,noise:0,notes:[]};
+  const map=SEATMAP[k];
+  const isWin=col==='A'||col==='K';
+  const isAisle=['C','D','G','H'].includes(col)||k!=='economy';
+  const isMid=['B','E','F','J'].includes(col)&&k==='economy';
+  if(isWin){ m.view+=2; m.access-=1; m.notes.push('窓側：景色は独占できるが、トイレには隣の人を越えていく'); }
+  if(k==='economy'&&isAisle){ m.access+=2; m.sleep-=0.04; m.notes.push('通路側：いつでも立てる。代わりにカートと人の肘が当たる'); }
+  if(isMid){ m.access-=1; m.sleep-=0.05; m.notes.push('中央席：両側が他人。10時間、肩が触れ合う'); }
+  if(k!=='economy'&&(col==='D'||col==='F')){ m.notes.push('中央ペア席：隣の席とはパーティションで仕切れる'); if(k==='first') m.notes.push('ファーストの中央2席は仕切りを下げると繋がる（通称ハニムーンスイート）'); }
+  if(k!=='economy'&&isWin){ m.sleep+=0.03; m.notes.push('窓側スイート：直接通路に出られて、しかも窓がある'); }
+  if(k==='economy'&&row===42){ m.sleep+=0.05; m.stam+=1; m.notes.push('非常口席：足元は劇的に広い。ただし肘掛けは固定、足元に荷物は置けず、やや寒い'); }
+  if(k==='economy'&&row>=47){ m.noise+=1; m.sleep-=0.08; m.notes.push('最後方：ギャレーの物音とトイレの行列。リクライニングも浅い'); }
+  if(k==='economy'&&row===40){ m.notes.push('区画の最前列：前の席が倒れてこない'); m.sleep+=0.03; }
+  return m;
+}
+let seatPick=null;
+function pSeat(){
+  S.tl=0; seatPick=null;
+  const k=S.cls, map=SEATMAP[k];
+  const taken={};
+  map.rows.forEach(r=>map.cols.flat().forEach(c=>{ taken[r+c]=chance(map.taken); }));
+  const draw=()=>{
+    let h='<div class="smap"><div class="smap-in">';
+    h+='<div class="srow"><span class="rn"></span><span class="exitmark">◄ EXIT</span></div>';
+    map.rows.forEach(r=>{
+      h+=`<div class="srow"><span class="rn">${r}</span>`;
+      map.cols.forEach((grp,gi)=>{
+        grp.forEach(c=>{
+          const id=r+c, tk=taken[id], sel=seatPick===id;
+          h+=`<button class="${map.cell}${tk?' taken':''}${sel?' sel':''}" data-id="${id}" ${tk?'disabled':''}>${c}</button>`;
+        });
+        if(gi<map.cols.length-1) h+='<span class="aisle"></span>';
+      });
+      h+=(k==='economy'&&r===42)?'<span class="exitmark">EXIT</span>':'';
+      h+='</div>';
+    });
+    h+='</div><div class="smap-legend"><span>■ 選択可</span><span style="color:#3a4458">■ 予約済み</span>'
+      +`<span style="color:var(--amber)">■ あなたの席</span><span>${CLASSES[k].seat}</span></div></div>`;
+    return h;
+  };
+  const render=()=>{
+    const t=seatPick?seatTraits(k,parseInt(seatPick),seatPick.slice(-1)):null;
+    scene({noscroll:!!seatPick,eyebrow:'STEP 4 · SEAT SELECTION',title:'座席を選ぶ',
+      sub:`SO021 / ${CLASSES[k].name}クラス客室。10時間以上を過ごす場所を、38cmの精度で決める。`,
+      art:draw(),
+      body:t?`<div class="flash"><b>${seatPick}</b> を選択中<ul>${t.notes.map(n=>`<li>${n}</li>`).join('')}</ul></div>`
+        :'<p>座席をタップして特性を確認できる。窓側・通路側・非常口・最後方で、フライトの質はかなり変わる。</p>',
+      choices:[
+        seatPick?{icon:'✅',label:`${seatPick} で確定する`,cls:'primary',go:()=>confirmSeat(seatPick,taken)}:null,
+        {icon:'🎲',label:'係員に「おまかせ」と伝える',hint:'どこになるかは運次第。選ぶ時間は節約できる。',
+          go:()=>{ const free=Object.keys(taken).filter(i=>!taken[i]); confirmSeat(rnd(free),taken,true); }}
+      ]});
+    document.querySelectorAll('.seat:not(.taken)').forEach(b=>{
+      b.onclick=()=>{ seatPick=b.dataset.id; render(); };
+    });
+  };
+  render();
+}
+function autoSeat(){
+  const k=S.cls,map=SEATMAP[k];
+  const r=rnd(map.rows), c=rnd(map.cols.flat());
+  confirmSeat(r+''+c,{},true);
+}
+function confirmSeat(id,taken,auto){
+  const k=S.cls, row=parseInt(id), col=id.slice(-1);
+  S.seat={id,row,col}; S.seatMods=seatTraits(k,row,col);
+  /* 隣席の状況 */
+  const neighborFree = k==='economy' ? (row>=47?chance(.35):chance(.12)) : chance(.3);
+  S.flags.neighborFree=neighborFree;
+  tick(auto?2:6);
+  logit(`座席 ${id} を${auto?'おまかせで割り当てられた':'指定した'}`);
+  if(!auto) fx({exp:1});
+  resolveScene({eyebrow:'BOARDING PASS',title:`座席 ${id}`,
+    art:art('🎟️',`SO021 · ${CLASSES[k].badge} · SEAT ${id} · GATE 112`),
+    body:`<ul>${S.seatMods.notes.map(n=>`<li>${n}</li>`).join('')}</ul>
+      ${neighborFree?'<div class="flash good">座席表では<b>隣が空席</b>のようだ。出発まで変わらなければ、とても静かな夜になる。</div>':''}
+      <div class="kv"><span>搭乗ゲート</span><b>112（出国後、徒歩12分）</b></div>
+      <div class="kv"><span>搭乗開始</span><b>${hm(BOARD1)}</b></div>
+      <div class="kv"><span>搭乗締切</span><b>${hm(CLOSE1)}</b></div>`,
+    label:'保安検査場へ向かう',go:pSecLane});
+}
+
+/* ============================================================ 7. 保安検査 */
+function pSecLane(){
+  S.tl=1;
+  const c=CLASSES[S.cls];
+  const wait=c.prio?4:(S.clock>19*60?22:14);
+  scene({eyebrow:'STEP 5 · SECURITY',title:'保安検査場',
+    sub:'手荷物検査とボディスキャン。ここから先は見送りの人は入れない。',
+    art:art('🛃 📡 👟',`X-RAY SCREENING · ${hm(S.clock)}`),
+    body:`<p>一般レーンは${wait>18?'かなり':'それなりに'}混んでいる（約${wait}分）。
+      ${c.prio?`${c.name}クラスの搭乗券があれば優先レーンに入れる（約4分）。`:'優先レーンの入口には係員が立っていて、搭乗券を確認している。'}</p>`,
+    choices:[
+      c.prio?{icon:'⚡',label:'優先レーン（ファスト・トラック）',hint:'搭乗券を見せて左へ。ほぼ待ち時間なし。',meta:'4分',
+        go:()=>{tick(4); logit('優先レーンで保安検査へ'); pSecGame();}}:null,
+      {icon:'🚶',label:'一般レーンに並ぶ',hint:`トレイを取って順番を待つ。約${wait}分。`,meta:`${wait}分`,
+        go:()=>{tick(wait); fx({stam:-3}); logit(`一般レーンに${wait}分並んだ`); pSecGame();}},
+      !c.prio?{icon:'🎟️',label:'ファストトラック券を買う',hint:'エコノミーでも優先レーンに入れる当日券。',meta:yen(2500),meta2:'4分',
+        go:()=>{tick(4); fx({money:-2500,mood:+3}); logit('ファストトラック券を購入'); pSecGame();}}:null
+    ]});
+}
+
+/* X線ミニゲーム */
+const XITEMS=[
+ {id:'pc',    icon:'💻',n:'ノートPC',        v:'out', why:'ノートPCはバッグから出して別のトレイに。これは正解。'},
+ {id:'liq',   icon:'🧴',n:'化粧水 180ml',    v:'ban', why:'機内持込の液体物は1容器100mlまで。180mlの容器は中身が少なくてもNG。'},
+ {id:'bottle',icon:'🥤',n:'水 500ml（中身入り）',v:'ban',why:'検査場より手前で買った飲み物は持ち込めない。目の前で捨てることになる。'},
+ {id:'zip',   icon:'🧷',n:'液体物のジッパー袋',v:'out',why:'100ml以下の容器をまとめた透明袋は、出してトレイに。これは正解。'},
+ {id:'sciss', icon:'✂️',n:'折りたたみハサミ',v:'ban', why:'刃物は刃長にかかわらず機内持込不可。預け荷物に入れるべきだった。'},
+ {id:'light', icon:'🔥',n:'ライター ×2',     v:'ban', why:'ライターは1人1個まで。2個目は放棄になる。'},
+ {id:'tool',  icon:'🧰',n:'ミニ工具セット',  v:'ban', why:'ドライバーやレンチは凶器になりうるため機内持込不可。'},
+ {id:'spray', icon:'🧯',n:'制汗スプレー 200ml',v:'ban',why:'エアゾールは容量と総量の制限がある。200ml缶は持ち込めない。'},
+ {id:'batt',  icon:'🔋',n:'モバイルバッテリー',v:'in', why:'リチウムイオンバッテリーは<b>預けず</b>機内持込が正しい。バッグに入れたままでよい。'},
+ {id:'cam',   icon:'📷',n:'カメラ',          v:'in',  why:'そのままでよい。出す必要はない。'},
+ {id:'umb',   icon:'☂️',n:'折りたたみ傘',    v:'in',  why:'折りたたみ傘はそのまま通る。長い杖状のものは別扱い。'},
+ {id:'book',  icon:'📘',n:'文庫本',          v:'in',  why:'そのままでよい。'},
+ {id:'empty', icon:'🍶',n:'空の水筒',        v:'in',  why:'空であれば持ち込める。検査後に給水機で満たせばよい。'},
+ {id:'coin',  icon:'🪙',n:'小銭入れ',        v:'in',  why:'ポケットの金属は出すが、バッグの中の小銭はそのままでよい。'}
+];
+let xState=null;
+function pSecGame(){
+  const base=XITEMS.filter(i=>['pc','zip'].includes(i.id));
+  const bans=XITEMS.filter(i=>i.v==='ban').sort(()=>Math.random()-.5).slice(0,3);
+  const ins =XITEMS.filter(i=>i.v==='in').sort(()=>Math.random()-.5).slice(0,4);
+  xState={items:base.concat(bans,ins).sort(()=>Math.random()-.5),out:{}};
+  drawXray();
+}
+function drawXray(){
+  const grid=xState.items.map(i=>
+    `<button class="xi${xState.out[i.id]?' out':''}" data-id="${i.id}">
+      <div class="ico">${i.icon}</div><div class="nm">${i.n}</div></button>`).join('');
+  scene({noscroll:true,eyebrow:'X-RAY · CARRY-ON INSPECTION',title:'手荷物をトレイに出す',
+    sub:'検査台の前。バッグの中身がモニタに並んでいる。出すべき物をタップして、トレイに移そう。',
+    art:`<div class="xray"><div class="scan"></div><div class="xgrid">${grid}</div>
+      <div class="xhint">タップで「トレイへ出す」。<b>出すべき物</b>＝①機内に持ち込めない物（放棄）②ノートPC ③液体物の袋。
+      出さなくてよい物を出すと、検査員の手間が増えて時間をロスする。</div></div>`,
+    choices:[
+      {icon:'📡',label:'検査を受ける',cls:'primary',hint:`${Object.keys(xState.out).filter(k=>xState.out[k]).length}点をトレイに出した`,go:judgeXray}
+    ]});
+  document.querySelectorAll('.xi').forEach(b=>{
+    b.onclick=()=>{ const id=b.dataset.id; xState.out[id]=!xState.out[id]; drawXray(); };
+  });
+}
+function judgeXray(){
+  let miss=[],ok=0;
+  xState.items.forEach(i=>{
+    const out=!!xState.out[i.id];
+    const should=(i.v==='ban'||i.v==='out');
+    if(out===should) ok++;
+    else miss.push({i,out});
+  });
+  const perfect=miss.length===0;
+  const lost=xState.items.filter(i=>i.v==='ban'&&xState.out[i.id]);
+  const caught=xState.items.filter(i=>i.v==='ban'&&!xState.out[i.id]);
+  const penalty=miss.length*4;
+  tick(6+penalty);
+  let b='';
+  if(perfect){
+    fx({mood:+8,exp:2}); award('保安検査マスター','手荷物検査を一度も止められずに通過した');
+    b+='<div class="flash good">バッグはベルトの上を一度も止まらずに通過した。検査員が「スムーズですね」と笑った。</div>';
+  }else{
+    fx({mood:-miss.length*3,stam:-2,trouble:miss.length>2?1:0});
+    b+=`<div class="flash bad">バッグがモニタの前で止まり、検査員が呼ばれた。<b>${miss.length}点の判断ミス</b>、約${penalty}分のロス。</div>`;
+  }
+  if(caught.length) b+=`<div class="flash warn">バッグから出てきた物：${caught.map(i=>i.icon+i.n).join('、')}。
+    「こちらはお預かりできません」と言われ、目の前の回収箱に入れられた。</div>`;
+  if(lost.length) b+=`<div class="flash">自分から申告して放棄した物：${lost.map(i=>i.icon+i.n).join('、')}。賢明な判断。</div>`;
+  b+='<div class="hr"></div><p><b>判定の内訳</b></p>';
+  b+=xState.items.map(i=>{
+    const out=!!xState.out[i.id], should=(i.v==='ban'||i.v==='out'), good=(out===should);
+    return `<div class="kv"><span>${i.icon} ${i.n}</span><b style="color:${good?'var(--green)':'var(--red)'}">${good?'OK':'ミス'}</b></div>
+      <div style="font-size:12px;color:var(--dim);padding:2px 0 7px;line-height:1.6">${i.why}</div>`;
+  }).join('');
+  /* ボディスキャン */
+  const body = chance(.3)?'<div class="flash warn">ボディスキャナで腰のあたりが赤く光った。ベルトのバックルだった。両手を広げて軽く触診され、3分。</div>':'';
+  if(body) tick(3);
+  logit(perfect?'保安検査を完璧に通過':`保安検査で${miss.length}点のミス（${penalty}分ロス）`);
+  resolveScene({eyebrow:'SECURITY CLEARED',title:perfect?'検査場をするりと抜けた':'検査場を抜けた',
+    art:art(perfect?'✨ 🛃 ✨':'😓 🛃',`正答 ${ok}/${xState.items.length} · 現在 ${hm(S.clock)}`),
+    body:b+body,label:'出国審査へ',go:pEmig});
+}
+
+/* ============================================================ 8. 出国審査 */
+function pEmig(){
+  S.tl=2;
+  scene({eyebrow:'STEP 6 · EMIGRATION',title:'出国審査',
+    sub:'日本を出る手続き。ここを抜ければ、法律上はもう日本の外だ。',
+    art:art('🛂 📘','JAPAN IMMIGRATION · DEPARTURE'),
+    body:`<p>顔認証ゲートが6台並び、有人カウンターは2つだけ開いている。
+      顔認証ゲートは速いが、<b>パスポートに出国スタンプは押されない</b>。</p>`,
+    choices:[
+      {icon:'📷',label:'顔認証ゲートを通る',hint:'パスポートを置いて、カメラを見るだけ。2分。',meta:'2分',
+        go:()=>{tick(2); logit('顔認証ゲートで出国'); emigDone('ゲートが音もなく開いた。2秒で日本を出た。スタンプのないパスポートが少し味気ない。');}},
+      {icon:'🖋️',label:'有人カウンターに並んでスタンプをもらう',hint:'「スタンプをお願いします」と伝えれば押してもらえる。旅の記念になる。9分。',meta:'9分',meta2:'旅の濃さ+',
+        go:()=>{tick(9); fx({exp:2,mood:+4}); award('スタンプ収集家','あえて有人カウンターで出国スタンプをもらった');
+          logit('有人カウンターで出国スタンプをもらった');
+          emigDone('職員がパスポートをめくり、空いたページに <b>HANEDA 出国</b> のスタンプを押した。小さな音が気持ちいい。');}}
+    ]});
+}
+function emigDone(txt){
+  const left=BOARD1-S.clock;
+  resolveScene({eyebrow:'AIRSIDE',title:'制限エリアに入った',
+    art:art('🌙 🛫',`搭乗開始まで ${Math.max(0,Math.floor(left/60))}時間${Math.max(0,left%60)}分`),
+    body:`<div class="flash">${txt}</div>
+      <p>免税店の照明と、どこへ行くとも知れないアナウンス。${left>60?'搭乗までまだ時間がある。':'搭乗まであまり時間がない。'}</p>
+      <div class="kv"><span>現在時刻</span><b>${hm(S.clock)} JST</b></div>
+      <div class="kv"><span>搭乗開始 / 締切</span><b>${hm(BOARD1)} / ${hm(CLOSE1)}</b></div>
+      <div class="kv"><span>搭乗ゲート</span><b>112（徒歩12分）</b></div>`,
+    label:'ラウンジ／ロビーへ',go:pLounge});
+}
+
+/* ============================================================ 9. ラウンジ／制限エリア */
+const LOUNGE=[
+ {id:'shower',icon:'🚿',n:'シャワーを浴びる',min:30,cls:['first','business'],
+   t:'アメニティ付きの個室シャワー。長距離便の前に体を流しておくと、到着まで驚くほど違う。',fx:{stam:12,mood:8,exp:1},ach:['離陸前のシャワー','出発前にラウンジのシャワーを使った']},
+ {id:'dine',icon:'🍽️',n:'ダイニングで食事をとる',min:40,cls:['first','business'],
+   t:'きちんとした皿で供される温かい食事。機内食をあてにしないのは、実は上級者の作法だ。',fx:{stam:15,mood:7}},
+ {id:'noodle',icon:'🍜',n:'ヌードルバーでラーメンを頼む',min:20,cls:['first','business'],
+   t:'出国後の一杯。日本を出る直前に食べる醤油ラーメンには、妙な説得力がある。',fx:{stam:10,mood:9,exp:1},ach:['出国後の一杯','ラウンジのヌードルバーでラーメンを食べた']},
+ {id:'champ',icon:'🥂',n:'シャンパンを一杯',min:15,cls:['first','business'],
+   t:'よく冷えたグラス。旅が始まった実感が、泡と一緒に立ちのぼる。ただし機内では水分が逃げる。',fx:{mood:9,stam:-3},flag:'drank'},
+ {id:'nap',icon:'😴',n:'仮眠スペースで横になる',min:60,cls:['first','business'],
+   t:'リクライニングチェアと薄い毛布。深くは眠れないが、夜行便の前の1時間は金より重い。',fx:{stam:18,mood:3}},
+ {id:'massage',icon:'💆',n:'マッサージを受ける',min:30,cls:['first'],
+   t:'ファーストラウンジの予約制スパ。肩と首を15分ずつ。これが運賃に含まれているという事実。',fx:{stam:10,mood:12,exp:1},ach:['地上の贅沢','ファーストラウンジでマッサージを受けた']},
+ {id:'work',icon:'💻',n:'溜まった仕事を片付ける',min:40,cls:null,
+   t:'Wi-Fiは速い。受信箱を空にして、上司に「しばらく時差の向こうです」と書き送る。',fx:{mood:-5,exp:1,stam:-4},flag:'workdone'},
+ {id:'food',icon:'🍛',n:'フードコートでカレーを食べる',min:30,cls:null,
+   t:'制限エリア内の食堂。深夜でも開いている店は限られる。可もなく不可もなく、腹は満たされる。',fx:{stam:11,mood:3,money:-1600}},
+ {id:'bench',icon:'🪑',n:'ベンチで座って待つ',min:30,cls:null,
+   t:'コンセントのある席を見つけてスマホを充電する。人の流れを眺めているだけで、意外と時間は過ぎる。',fx:{stam:5}},
+ {id:'walk',icon:'🚶',n:'ターミナルを一周して展望デッキを見る',min:25,cls:null,
+   t:'ガラス越しに、自分が乗る機体が照明に照らされている。あれに乗るのだ、と毎回少し驚く。',fx:{mood:7,exp:2,stam:-3},ach:['機体を見た','出発前に自分の乗る機体を眺めた']},
+ {id:'water',icon:'🚰',n:'給水機で水筒を満たす',min:5,cls:null,
+   t:'検査後なら水は自由だ。機内の乾燥対策はここから始まる。',fx:{exp:1},flag:'refill'}
+];
+function pLounge(){ S.tl=3; S.hubFeed=[]; loungeHub(); }
+function loungeHub(){
+  const c=CLASSES[S.cls];
+  const left=BOARD1-S.clock, toClose=CLOSE1-S.clock;
+  S.flags.done=S.flags.done||{};
+  const avail=LOUNGE.filter(a=>{
+    if(a.cls&&!a.cls.includes(S.cls)) return S.flags.paidLounge&&a.cls.includes('business');
+    return true;
+  });
+  const ch=avail.map(a=>{
+    const done=S.flags.done[a.id];
+    return {icon:a.icon,label:a.n,hint:done?'もう済ませた':a.t,meta:`${a.min}分`,done:!!done,
+      lock: done?'（済）': (a.min+12>toClose? '時間が足りない（搭乗締切に間に合わない）':null),
+      go:()=>doLounge(a)};
+  });
+  if(S.cls==='economy'&&!S.flags.paidLounge)
+    ch.unshift({icon:'🎫',label:'有料ラウンジの当日券を買う',hint:'エコノミーでも入れる共用ラウンジ。シャワー・ビュッフェ・仮眠室が使えるようになる。',
+      meta:yen(4500),go:()=>{fx({money:-4500,mood:+4}); S.flags.paidLounge=true; logit('有料ラウンジの当日券を購入');
+        S.hubFeed=['<div class="flash good">当日券を買ってラウンジに入った。椅子の硬さがロビーとは違う。</div>']; loungeHub();}});
+  ch.push({icon:'🛍️',label:'免税店で買い物をする',cls:'primary',hint:'機内と現地で効いてくる物を仕込む。液体物も検査後なら自由に買える。',meta:'店内へ',go:pDuty});
+  ch.push({icon:'💱',label:'両替所でユーロに替える',hint:`空港レートは ¥178/€（市中より割高）。現地でタクシーや電車に現金が必要になることがある。`,
+    meta:'10分',go:pExchange});
+  ch.push({icon:'🚶',label:'搭乗ゲート 112 へ向かう',hint:`徒歩12分。${left>0?`搭乗開始まで ${Math.floor(left/60)}時間${left%60}分。`:'もう搭乗が始まっている。'}`,
+    meta:'12分',go:()=>{tick(12); logit('ゲート112へ移動'); pGate();}});
+  const feed=(S.hubFeed||[]).join(''); S.hubFeed=[];
+  const loungeName=S.cls==='first'?'ファーストクラス・ラウンジ':S.cls==='business'?'ビジネスクラス・ラウンジ':
+    (S.flags.paidLounge?'共用ラウンジ（当日券）':'出発ロビー（制限エリア）');
+  scene({eyebrow:'STEP 7 · AIRSIDE · '+(left>0?`BOARDING IN ${Math.floor(left/60)}H${String(left%60).padStart(2,'0')}`:'BOARDING NOW'),
+    title:loungeName,
+    sub: left>0?`搭乗開始 ${hm(BOARD1)} / 締切 ${hm(CLOSE1)}。ゲートまで徒歩12分。やりたいことを選ぼう。`
+               :'搭乗がすでに始まっている。そろそろゲートへ向かったほうがいい。',
+    art:art(S.cls==='first'?'🥃 🛋️ 🚿':S.cls==='business'?'🍜 🛋️ 🚿':(S.flags.paidLounge?'🛋️ 🍽️':'🪑 📺 ☕'),
+      `${hm(S.clock)} JST · 体力 ${Math.round(S.stamina)} / 気分 ${Math.round(S.mood)}`),
+    body:feed+(left<30&&left>-999?`<div class="flash warn">残り時間が少ない。ゲートまでの12分を忘れないこと。</div>`:''),
+    choices:ch});
+}
+function doLounge(a){
+  tick(a.min); S.flags.done[a.id]=true;
+  const d=fx(a.fx||{});
+  if(a.flag) S.flags[a.flag]=true;
+  if(a.ach) award(a.ach[0],a.ach[1]);
+  logit(a.n);
+  S.hubFeed=[`<div class="flash good"><b>${a.icon} ${a.n}</b><br>${a.t}<br>${d}</div>`];
+  loungeHub();
+}
+/* 両替 */
+function pExchange(){
+  const o=(j,e)=>({icon:'💱',label:`${yen(j)} をユーロに替える`,hint:`手数料込みで ${eur(e)}。市中レートなら ${eur(Math.round(j/RATE_CITY))} 相当。`,
+    meta:eur(e),lock:S.money<j?'所持金が足りない':null,
+    go:()=>{tick(10); fx({money:-j,cash:e}); logit(`${yen(j)} を ${eur(e)} に両替`);
+      S.hubFeed=[`<div class="flash">窓口で ${eur(e)} を受け取った。空港レートの割高分は、安心料だと思うことにする。</div>`]; loungeHub();}});
+  scene({eyebrow:'CURRENCY EXCHANGE',title:'両替所',
+    sub:'現地のタクシーや券売機では、カードが使えない場面がまだある。',
+    art:art('💱 💶','¥178 / €1 （空港レート）'),
+    body:`<p>到着するのは日曜の昼のバルセロナ。空港の両替所は、だいたいどこでも割高だ。
+      現地ATMで下ろすほうがレートは良いが、着いた直後に探す手間がかかる。</p>
+      <div class="kv"><span>現在の現金</span><b>${eur(S.cash)}</b></div>`,
+    choices:[o(50000,280),o(20000,112),
+      {icon:'🏧',label:'両替しない（現地ATMかカードで何とかする)',hint:'レートは良いが、現金が必要な選択肢が後で選べなくなる。',
+        go:()=>{S.hubFeed=['<div class="flash">両替所を素通りした。カードがあれば大抵は大丈夫。大抵は。</div>']; loungeHub();}}]});
+}
+/* 免税店 */
+function pDuty(){
+  S.tl=4;
+  const c=CLASSES[S.cls], kg=carryKg();
+  const ch=GOODS.map(g=>{
+    const owned=S.items[g.id]||0;
+    const overW=kg+g.w>c.carry;
+    return {icon:g.icon,label:g.n+(owned?` ×${owned}`:''),hint:g.d,meta:yen(g.p),meta2:g.w?`${g.w}kg`:'重さなし',
+      lock: S.money<g.p?'所持金が足りない': overW?`手荷物が ${c.carry}kg を超える`:null,
+      go:()=>{ tick(5); S.items[g.id]=(S.items[g.id]||0)+1; fx({money:-g.p,mood:+3,exp:1});
+        logit(`免税店で ${g.n} を購入（${yen(g.p)}）`);
+        if(g.id==='watch') award('空港で散財','免税店で20万円超の買い物をした');
+        pDuty(); }};
+  });
+  ch.push({icon:'🚪',label:'買い物を終えてラウンジ／ロビーに戻る',cls:'primary',go:loungeHub});
+  scene({noscroll:true,eyebrow:'DUTY FREE',title:'免税店',
+    sub:`所持金 ${yen(S.money)} / 機内持込 ${kg.toFixed(1)}kg（上限 ${c.carry}kg）。1点につき5分。`,
+    art:art('🛍️ 🥃 🌸',`${hm(S.clock)} JST · 搭乗締切 ${hm(CLOSE1)}`),
+    body:`<p>検査後なので液体物も自由に買える。<b>ここで何を買うかが、客室の10時間と、到着後の税関と市内移動を左右する。</b></p>
+      <div class="tags"><span class="tag">酒類の免税枠は2本まで</span><span class="tag">20万円超の品は申告対象</span>
+        <span class="tag">EUは食肉製品の持込禁止</span></div>`,
+    choices:ch});
+}
+
+/* ============================================================ 10. 搭乗ゲート */
+function pGate(){
+  S.tl=5;
+  const ev=[];
+  if(chance(.35)){ ev.push('gatechange'); }
+  if(chance(.3)) ev.push('delay');
+  if(chance(.22)) ev.push('overbook');
+  if(S.cls==='economy'&&chance(.3)) ev.push('upgrade');
+  gateStep(ev);
+}
+function gateStep(ev){
+  if(!ev.length) return boardingCall();
+  const e=ev.shift();
+  if(e==='gatechange'){
+    tick(14); fx({stam:-6,mood:-6});
+    logit('搭乗ゲートが112→145に変更された');
+    return resolveScene({eyebrow:'GATE CHANGE',title:'ゲート変更のアナウンス',
+      art:art('📢 🏃',' GATE 112 → GATE 145 '),
+      body:`<div class="flash bad">「SO021便をご利用のお客様、搭乗ゲートが <b>145番</b> に変更となりました」。
+        145番は同じターミナルの反対の端。動く歩道を使っても14分かかる。</div>
+        <p>同じ便の乗客たちが一斉に立ち上がり、同じ方向へ歩き出す小さな民族移動が始まった。</p>`,
+      go:()=>gateStep(ev)});
+  }
+  if(e==='delay'){
+    const d=rnd([25,40,55]); S.delay=d; tick(d); fx({mood:-7});
+    logit(`SO021が${d}分の出発遅延`);
+    return resolveScene({eyebrow:'DELAYED',title:`出発が ${d}分 遅れる`,
+      art:art('⏱️ ✈️',`新しい出発時刻 ${hm(DEP1+d)}`),
+      body:`<div class="flash warn">到着機の整備の都合で出発が <b>${d}分</b> 遅れるとのアナウンス。
+        ドバイでの乗継時間は2時間35分しかない。<b>この遅れは、そのまま乗継のリスクになる。</b></div>`,
+      go:()=>gateStep(ev)});
+  }
+  if(e==='overbook'){
+    return scene({eyebrow:'VOLUNTEER REQUESTED',title:'オーバーブッキングのお願い',
+      art:art('🙋 💰',`協力金 ${yen(80000)} + ホテル`),
+      body:`<div class="flash">「本日のSO021便は満席となっております。<b>翌日の便に振り替えていただけるお客様</b>に、
+        協力金 ${yen(80000)} と空港ホテルのお部屋をご用意しております」</div>
+        <p>グランドスタッフがカウンターの前で、期待を込めて客席を見渡している。</p>`,
+      choices:[
+        {icon:'🙅',label:'断って予定どおり乗る',hint:'旅程は1分も狂わない。',go:()=>gateStep(ev)},
+        {icon:'🙋',label:'名乗り出て翌日便に振り替える',hint:'8万円とホテル1泊。ただし現地での1日が丸ごと消える。',
+          meta:'+'+yen(80000),meta2:'到着1日遅れ',
+          go:()=>{fx({money:80000,mood:+6,exp:2,trouble:1}); S.flags.lateDay=true; S.clock+=1440;
+            award('振替の達人','オーバーブッキングに名乗り出て協力金を得た');
+            logit('オーバーブッキングに応じ、翌日便に振替（協力金8万円）');
+            resolveScene({title:'翌日の同じ時刻、同じゲート',art:art('🏨 ➜ 🛫','1日後 · 体力は回復した'),
+              body:`<div class="flash good">空港ホテルのベッドで眠り、翌日の同じ便に乗る。
+                体力は満タン、財布は8万円ぶん重い。ただし現地での初日は失われた。${fx({stam:30})}</div>`,
+              go:()=>gateStep(ev)});}}
+      ]});
+  }
+  if(e==='upgrade'){
+    const price=85000;
+    return scene({eyebrow:'UPGRADE OFFER',title:'当日アップグレードの打診',
+      art:art('💺 ➜ 🥂',`ビジネスクラス ${yen(price)}`),
+      body:`<div class="flash">「ビジネスクラスに空席がございます。${yen(price)} でアップグレードいかがでしょうか」。
+        フルフラットの11時間40分と、79cmの11時間40分。その差が8万5千円。</div>`,
+      choices:[
+        {icon:'🥂',label:'アップグレードする',hint:'座席・食事・ラウンジ以降の扱いがビジネスになる。現地での予算は減る。',
+          meta:'-'+yen(price),lock:S.money<price?'所持金が足りない':null,
+          go:()=>{fx({money:-price,mood:+12,exp:2}); S.cls='business'; S.seatMods=seatTraits('business',6,'K');
+            S.seat={id:'6K',row:6,col:'K'}; award('空中の階級移動','当日アップグレードでビジネスクラスへ');
+            logit(`ゲートでビジネスクラスにアップグレード（${yen(price)}）`);
+            resolveScene({title:'座席 6K ─ ビジネスクラス',art:art('🥂','SEAT 6K · FULL FLAT'),
+              body:'<div class="flash good">新しい搭乗券が印刷された。フルフラットの11時間40分を買った。後悔は、たぶん、しない。</div>',
+              go:()=>gateStep(ev)});}},
+        {icon:'💺',label:'断る',hint:'8万5千円は現地での4泊に化ける。',go:()=>gateStep(ev)}
+      ]});
+  }
+}
+function boardingCall(){
+  const c=CLASSES[S.cls];
+  const late=S.clock>CLOSE1+S.delay;
+  const kg=carryKg(), over=kg>c.carry;
+  if(late){
+    tick(4); fx({stam:-18,mood:-15,trouble:1});
+    award('滑り込みセーフ','最終呼び出しで名前を呼ばれながら搭乗した');
+    logit('最終呼び出しでゲートに駆け込んだ');
+    return resolveScene({eyebrow:'FINAL CALL',title:'最終呼び出し',
+      art:art('🏃‍♂️ 💨 🚪',`FINAL CALL · ${hm(S.clock)}`),
+      body:`<div class="flash bad">「SO021便でドバイへご出発の <b>お客様</b>、ただ今最終のご案内をしております」。
+        自分の便名が、空港中のスピーカーから自分を責めている。走った。息が上がり、汗が引かない。</div>
+        <p>ゲートの係員は何も言わず搭乗券を読み取り、ドアを閉めた。</p>`,
+      go:()=>gateBoard(over,kg)});
+  }
+  const groups=c.prio?'優先搭乗（グループ1）':'グループ5';
+  resolveScene({eyebrow:'NOW BOARDING',title:'搭乗開始',
+    art:art('🎟️ 🚪 ✈️',`SO021 · ${groups} · ${hm(S.clock)}`),
+    body:`<p>${c.prio?
+      `「ファースト、ビジネスクラスのお客様、お手持ちの搭乗券で優先的にご案内いたします」。<b>最初に機内に入れる</b>ので、頭上の収納棚は選び放題だ。`:
+      `グループ1から順に案内が始まる。<b>グループ5</b>はいちばん最後。列の後ろで、前の人の後頭部を20分眺めることになる。`}</p>
+      ${!c.prio?'<div class="flash warn">最後に入ると、自分の席の上の収納棚はもう埋まっている可能性が高い。</div>':''}`,
+    label:'搭乗する',go:()=>{ tick(c.prio?6:22); fx({stam:c.prio?-1:-5}); gateBoard(over,kg); }});
+}
+function gateBoard(over,kg){
+  if(over){
+    return scene({eyebrow:'CARRY-ON CHECK',title:'手荷物のサイズと重さを量られる',
+      art:art('⚖️ 🎒',`${kg.toFixed(1)}kg / 上限 ${CLASSES[S.cls].carry}kg`),
+      body:`<div class="flash bad">ゲートの係員が「お手荷物、少し重そうですね」と秤を指した。
+        <b>${kg.toFixed(1)}kg</b>、上限 ${CLASSES[S.cls].carry}kg を超えている。</div>`,
+      choices:[
+        {icon:'🧳',label:'素直に預ける',hint:'無料だが、免税店で買った物は機内で一切使えなくなる。',
+          go:()=>{S.flags.carryTaken=true; fx({mood:-8}); logit('機内持込手荷物をゲートで預けさせられた');
+            resolveScene({title:'バッグはベルトの向こうへ',art:art('😶 🧳','機内で使える買い物：なし'),
+              body:'<div class="flash bad">ネックピローも水も保湿クリームも、いま貨物室にある。11時間40分、素手で戦うことになった。</div>',
+              go:enterCabin});}},
+        {icon:'😐',label:'「いつもこれで乗ってます」と押し通す',hint:'半分の確率で見逃される。失敗すれば結局預けることになり、気分も落ちる。',
+          go:()=>{ if(chance(.5)){ fx({mood:+4,exp:1}); logit('手荷物の重量超過を押し通した');
+              resolveScene({title:'通った',art:art('😏 🎒','PASSED'),
+                body:'<div class="flash good">係員は少し考えて、「次回からお気をつけください」と通してくれた。買った物はすべて手元にある。</div>',go:enterCabin});
+            } else { S.flags.carryTaken=true; fx({mood:-12,trouble:1}); logit('押し通そうとして失敗、手荷物を預けた');
+              resolveScene({title:'通らなかった',art:art('😩 🧳','TAG ATTACHED'),
+                body:'<div class="flash bad">別の係員が呼ばれ、結局タグを巻かれた。後ろの乗客の視線が痛い。</div>',go:enterCabin});}}}
+      ]});
+  }
+  enterCabin();
+}
+
+/* ============================================================ 11. 客室 */
+const MOVIES=['『雲の向こう、約束の便』','『TOKYO DRIFTER 2』','『沈黙のギャレー』','『最終進入』',
+  '『乗継48時間』','『ヒマラヤ上空10600m』','『誰も知らない免税店』','『夜間飛行』','『搭乗橋の向こう』'];
+const NBRS=[
+ {icon:'👨‍💼',n:'赴任帰りの駐在員',t:'ドバイで乗り継いでナイロビへ戻るという。「3回目の赴任なんですよ」と笑う。',
+   talk:{mood:7,exp:2},talktxt:'現地の治安、物価、水の味。ガイドブックに書いていないことを30分ぶん教えてもらった。'},
+ {icon:'🎒',n:'バックパッカーの学生',t:'膝に大きなザックを抱えている。片道だけ買ってきたらしい。',
+   talk:{mood:6,exp:3},talktxt:'「帰りの便はまだ決めてません」と言われ、自分の旅程がやけに窮屈に思えてくる。'},
+ {icon:'👶',n:'赤ちゃんを抱いた母親',t:'生後8か月。離陸前からすでに申し訳なさそうな顔をしている。',
+   talk:{mood:4,exp:2},talktxt:'「大丈夫ですよ」と言ったら、本当に泣き止んだ。母親の肩が目に見えて下がった。',baby:true},
+ {icon:'😤',n:'不機嫌そうな男性',t:'搭乗した瞬間からアイマスクを装着し、全人類との交渉を拒否している。',
+   talk:{mood:-3,exp:1},talktxt:'話しかけたら「...ええ」とだけ返ってきた。それ以上の情報は得られなかった。'},
+ {icon:'👵',n:'娘の出産に向かう女性',t:'初孫に会いにスペインへ行くのだという。携帯の待受は超音波写真だ。',
+   talk:{mood:9,exp:2},talktxt:'孫の名前の候補を4つ聞かされ、どれが良いか真剣に検討させられた。悪くない時間だった。'},
+ {icon:'🧑‍🎤',n:'ツアー移動中のミュージシャン',t:'機内持込のギターケースを巡って、CAと穏やかな交渉をしている。',
+   talk:{mood:8,exp:3},talktxt:'ヘッドホンを片方貸してくれた。まだ発売していない曲だという。'}
+];
+const usable=id=>!!S.items[id]&&!S.flags.carryTaken;
+function useUp(id){ if(S.items[id]) S.items[id]--; if(!S.items[id]) delete S.items[id]; }
+function sleepQ(){
+  let q=CLASSES[S.cls].sleepQ+(S.seatMods?S.seatMods.sleep:0);
+  if(usable('pillow')) q+= S.cls==='economy'?0.18:0.06;
+  if(usable('eye'))    q+= 0.12;
+  if(S.flags.pajama)   q+= 0.07;
+  if(S.flags.neighborFree) q+= S.cls==='economy'?0.12:0.03;
+  if(S.cabin&&S.cabin.belt) q-=0.10;
+  return Math.max(.15,Math.min(1.18,q));
+}
+const LEGS={
+ 1:{code:'SO021',from:'HND',to:'DXB',turns:12,ft:FT1,meals:[1,9],
+    route:[
+     {v:'🌃',t:'離陸直後 ─ 東京湾',d:'ベルトサインが消え、窓の下で東京の光が傾いて遠ざかっていく。'},
+     {v:'🍱',t:'日本海上空',d:'ギャレーからワゴンの音。機内食サービスが始まった。'},
+     {v:'🌑',t:'中国東北部上空',d:'客室の照明が落ちた。モニタの光だけが点々と残る。'},
+     {v:'🏜️',t:'ゴビ砂漠上空',d:'窓の外は完全な黒。地上の灯りが1時間に一度しか現れない。'},
+     {v:'✨',t:'モンゴル上空',d:'窓に額をつけると、見たことのない数の星が見える。'},
+     {v:'🏔️',t:'天山山脈上空',d:'モニタの外気温表示は -62℃。窓ガラスの内側がわずかに冷たい。'},
+     {v:'🌌',t:'カザフスタン上空',d:'客室は静まり、聞こえるのは空調の音だけ。夜のいちばん深いところ。'},
+     {v:'🌫️',t:'アラル海跡上空',d:'地平線の端が、ほんのわずかに藍色に変わり始めた。'},
+     {v:'🌅',t:'カスピ海上空',d:'西へ飛んでいるのに、夜明けが追いついてくる。雲の上の日の出。'},
+     {v:'☕',t:'イラン高原上空',d:'照明が明るくなり、朝食の香りが流れてきた。'},
+     {v:'🏝️',t:'ペルシャ湾上空',d:'降下開始のアナウンス。シートベルトサインが点灯した。'},
+     {v:'🛬',t:'ドバイ 着陸',d:'砂色の街と、ありえない高さのビルが窓の下を流れていく。'}
+    ]},
+ 2:{code:'SO455',from:'DXB',to:'BCN',turns:7,ft:FT2,meals:[1,5],
+    route:[
+     {v:'🌇',t:'離陸 ─ アラビア半島',d:'朝日の中を離陸。2本目のフライトは、体にはもう夜でも朝でもない。'},
+     {v:'🥐',t:'紅海上空',d:'朝食のトレイ。パンとオムレツとヨーグルト。'},
+     {v:'🏺',t:'エジプト上空',d:'窓の下にナイルの緑の帯と、その両側の砂。'},
+     {v:'🌊',t:'地中海上空',d:'海の色が変わった。ここから先はもうヨーロッパの空だ。'},
+     {v:'🏝️',t:'クレタ島上空',d:'白い船跡が点々と見える。高度が少し下がった気がする。'},
+     {v:'🍊',t:'イタリア半島上空',d:'軽食のサービス。到着まであと2時間を切った。'},
+     {v:'🛬',t:'バルセロナ 着陸',d:'左に地中海、右に赤い屋根の街。車輪が出る音。'}
+    ]}
+};
+function enterCabin(){
+  S.tl=6;
+  const c=CLASSES[S.cls];
+  const binFull=!c.prio&&!S.flags.carryTaken&&chance(.55);
+  if(binFull){ fx({mood:-5,stam:-2}); logit('頭上の収納棚が満杯で、荷物を4列後ろに置いた'); }
+  S.flags.nbr=S.flags.neighborFree?null:rnd(NBRS);
+  resolveScene({eyebrow:'WELCOME ABOARD · SO021',title:'客室に入る',
+    art:art(c.icon+' 🛩️',`SEAT ${S.seat.id} · ${c.badge} CLASS · ${c.seat.split(' / ')[0]}`),
+    body:`<p>${S.cls==='first'?'CAが名前で挨拶し、スイートへ案内される。ドアを閉めれば、ここは個室だ。ウェルカムシャンパンのグラスが運ばれてきた。':
+      S.cls==='business'?'ウェルカムドリンクのトレイが差し出される。シートの操作パネルを押すと、背もたれが静かに倒れた。':
+      '通路を進み、肘をぶつけながら自分の列にたどり着く。シートには毛布と枕と、小さなイヤホンが置かれている。'}</p>
+    ${binFull?'<div class="flash bad">自分の座席の上の収納棚は、すでに他人のバッグで満杯だった。4列後ろの棚に押し込む。降りるとき取りに戻ることになる。</div>':''}
+    ${S.flags.nbr?`<div class="nbr">${S.flags.nbr.icon} 隣の席は <b>${S.flags.nbr.n}</b>。${S.flags.nbr.t}</div>`:
+      '<div class="flash good">隣の席は空席のままドアが閉まった。<b>この便でいちばん幸運な乗客はあなただ。</b></div>'}
+    ${S.cls!=='economy'?`${fx({mood:+6})}`:''}`,
+    label:'離陸',go:()=>startLeg(1)});
+}
+function startLeg(leg){
+  S.tl=leg===1?6:8;
+  const L=LEGS[leg];
+  S.cabin={leg,turns:L.turns,route:L.route,meals:L.meals,per:Math.round(L.ft/L.turns),
+    turn:0,hyd:60,slept:0,meals_n:0,movies:0,stretch:0,belt:true,feed:[],done:{},code:L.code,to:L.to};
+  if(leg===1){ S.place='HND'; logit(`SO021 離陸（${hm(S.clock)} JST）`); }
+  else { logit(`SO455 離陸（ドバイ ${hm(S.clock+AP.DXB.off)}）`); }
+  const takeoff=leg===1?
+    {t:'離陸',d:'エンジンが推力を上げ、背中がシートに押しつけられる。滑走路の灯りが線になり、浮いた。',a:'🛫'}:
+    {t:'2本目の離陸',d:'同じ航空会社、違う機体。体内時計はもうどこの時間でもない。',a:'🛫'};
+  resolveScene({eyebrow:`${L.code} · ${AP[L.from].code} → ${AP[L.to].code}`,title:takeoff.t,
+    art:art(takeoff.a,`飛行時間 ${Math.floor(L.ft/60)}h${String(L.ft%60).padStart(2,'0')} · ${L.turns}ターン`),
+    body:`<p>${takeoff.d}</p><p>これから ${Math.floor(L.ft/60)}時間${L.ft%60}分。
+      1ターンごとに行動を選ぼう。<b>寝るか、観るか、食べるか、歩くか。</b>選ばなかったものは、このフライトでは手に入らない。</p>`,
+    label:'ベルトサインが消える',go:()=>{S.cabin.belt=false; cabinTurn();}});
+}
+/* --- 行動の一覧 --- */
+function cabinActs(){
+  const C=S.cabin, c=CLASSES[S.cls], A=[], rest=C.turns-C.turn;
+  const isMeal=C.meals.includes(C.turn);
+  const belt=C.belt;
+  if(isMeal&&!C.done['meal'+C.turn]) A.push(mealAct());
+  /* 睡眠 */
+  const q=sleepQ();
+  [[1,'仮眠をとる'],[3,'しっかり眠る'],[5,'到着まで眠り込む']].forEach(([h,n])=>{
+    if(h<=rest) A.push({icon:'😴',n,turns:h,meta:`${h}時間`,meta2:`睡眠品質 ${Math.round(q*100)}%`,
+      hint: q>=.85?'フルフラットで水平になれる。地上のベッドに近い眠り。':
+            q>=.6 ?'倒した背もたれと枕で、それなりに眠れる。':
+            '首が落ち、膝が前の座席に当たる。眠りは浅い。'+(usable('pillow')?'':'（ネックピローがあれば改善する）'),
+      go:()=>{
+        const gain=Math.round(h*8*q), sl=h*q;
+        S.cabin.slept+=sl; S.sleepTotal+=sl;
+        let s=fx({stam:gain,mood: q<0.5?-2*h:3});
+        if(q<0.45) s+='<br>浅い眠りを何度も中断され、首と腰が痛い。';
+        if(q>=0.9) s+='<br>気がついたら数時間が消えていた。これが運賃の正体だ。';
+        if(h>=5) award('機上の熟睡','機内で5時間連続で眠った');
+        return `${h}時間眠った。${s}`;
+      }});
+  });
+  /* 映画・音楽・読書 */
+  A.push({icon:'🎬',n:'映画を観る',turns:1,meta:'1ターン',hint:`機内エンタメは${S.cls==='economy'?'座席背面の10インチ':'大型モニタとノイズキャンセリングヘッドホン'}。`,
+    go:()=>{ const m=rnd(MOVIES.filter(x=>!S.moviesSeen.includes(x))||MOVIES)||rnd(MOVIES);
+      S.moviesSeen.push(m); S.cabin.movies++;
+      if(S.cabin.movies===3) award('機内映画3本','1フライトで映画を3本観た');
+      return `${m} を観た。${S.cls==='economy'?'イヤホンの右だけ音が小さい気がする。':'音がいい。地上で観るより集中できる。'}${fx({mood:+7,stam:-3})}`;}});
+  A.push({icon:'🎧',n:'音楽を聴いて目を閉じる',turns:1,meta:'1ターン',hint:'眠れはしないが、頭の中が静かになる。',
+    go:()=>`プレイリストを流して目を閉じた。眠ったのか起きていたのか、自分でもよく分からない時間が過ぎる。${fx({stam:+5,mood:+3})}`});
+  A.push({icon:'📖',n:'本を読む',turns:1,meta:'1ターン',hint:'読書灯をつける。周りは暗い。',
+    go:()=>`読書灯の下で文字を追う。${usable('guide')?'ガイドブックの地図を頭に入れた。到着後に効くはずだ。':'機内誌の路線図を眺めているうちに、知らない都市の名前を10個覚えた。'}${fx({mood:+5,exp: usable('guide')?2:1})}`});
+  /* 体を動かす */
+  A.push({icon:'🚶',n:'立ってストレッチ・通路を歩く',turns:1,meta:'1ターン',
+    lock: belt?'ベルトサイン点灯中は席を離れられない':null,
+    hint:'ふくらはぎを伸ばし、ギャレーの近くまで歩く。長距離便でいちばん軽視される重要行動。',
+    go:()=>{ S.cabin.stretch++; return `通路を2往復し、ギャレーの横で肩を回した。血が巡る感じがする。${fx({stam:+9,mood:+3})}`;}});
+  A.push({icon:'🚻',n:'トイレに行く',turns:1,meta:'1ターン',
+    lock: belt?'ベルトサイン点灯中':null,
+    hint: S.seat&&(S.seat.col==='A'||S.seat.col==='K')&&S.cls==='economy'?'窓側なので、隣の人を起こして通してもらう必要がある。':'顔を洗うと少し生き返る。',
+    go:()=>{ let t='';
+      if(S.cls==='economy'&&(S.seat.col==='A'||S.seat.col==='K')&&S.flags.nbr){
+        t=`眠っている${S.flags.nbr.n}に「すみません」を3回言って通してもらった。${fx({mood:-3,stam:+3})}`;
+      } else t=`冷たい水で顔を洗い、歯を磨いた。鏡の中の自分は思ったより疲れている。${fx({stam:+4,mood:+4})}`;
+      return t;}});
+  /* 水分 */
+  A.push({icon:'💧',n: usable('water')?'持ち込んだ水を飲む':'CAに水をもらう',turns:1,meta:'1ターン',
+    hint:'客室の湿度は20%以下。砂漠より乾いている。',
+    go:()=>{ S.cabin.hyd=clamp(S.cabin.hyd+28); if(usable('water')) useUp('water');
+      return `水を500ml飲んだ。喉の張りつきが取れた。${fx({stam:+4})}`;}});
+  /* 窓 */
+  A.push({icon:'🪟',n:'窓の外を見る',turns:1,meta:'1ターン',
+    hint: (S.seat.col==='A'||S.seat.col==='K')?'窓は自分のものだ。':'窓側の人の肩越しに覗くことになる。',
+    go:()=>{ const win=(S.seat.col==='A'||S.seat.col==='K');
+      const r=S.cabin.route[Math.min(S.cabin.turn,S.cabin.route.length-1)];
+      if(!win) return `隣の窓のシェードが下りていて、ほとんど何も見えなかった。${fx({mood:-1})}`;
+      let bonus='';
+      if(chance(.3)){ bonus='<br><b>オーロラだ。</b>緑のカーテンが地平線の上で揺れている。10分間、瞬きを忘れた。';
+        award('オーロラを見た','機内からオーロラを目撃した'); return bonus+fx({mood:+14,exp:3}); }
+      return `${r.d}${bonus}${fx({mood:+6,exp:1})}`;}});
+  /* クラス別 */
+  if(S.cls!=='economy'&&!S.flags.pajama) A.push({icon:'👕',n:'パジャマに着替える',turns:1,meta:'1ターン',
+    hint:'配られた上下に着替えると、睡眠の質が変わる。',
+    go:()=>{S.flags.pajama=true; award('空のパジャマ','機内でパジャマに着替えた');
+      return `トイレで着替えた。ベルトを外して綿の服になった途端、体が「寝ていい」と理解する。${fx({mood:+7,stam:+3})}`;}});
+  if(S.cls!=='economy'&&!S.flags.amenity) A.push({icon:'🧳',n:'アメニティキットを開ける',turns:1,meta:'1ターン',
+    hint:'歯ブラシ、保湿クリーム、アイマスク、靴下、リップ。なぜか毎回少し嬉しい。',
+    go:()=>{S.flags.amenity=true; S.items['eye']=(S.items['eye']||0)+1; S.items['cream']=(S.items['cream']||0)+1;
+      return `ポーチを開ける。歯ブラシ、保湿クリーム、アイマスク、靴下。<b>アイマスクと保湿クリームを入手した。</b>${fx({mood:+5})}`;}});
+  if(S.cls==='first'&&!S.flags.shower&&S.cabin.leg===1&&S.cabin.turn>=2) A.push({icon:'🚿',n:'機内のシャワーを使う',turns:1,meta:'1ターン',cls:'gold',
+    hint:'高度10,000mでシャワーを浴びる。水は5分間。',lock: belt?'ベルトサイン点灯中':null,
+    go:()=>{S.flags.shower=true; award('高度10,000mのシャワー','ファーストクラスの機内シャワーを使った');
+      return `ドアを閉め、床が揺れるシャワー室で5分間お湯を浴びた。<b>雲の上で髪を洗っている</b>という事実が、しばらく頭から離れない。${fx({stam:+14,mood:+16,exp:3})}`;}});
+  if(S.cls==='first'&&!S.flags.bar&&S.cabin.turn>=2) A.push({icon:'🥃',n:'バーカウンターへ行く',turns:1,meta:'1ターン',cls:'gold',
+    lock: belt?'ベルトサイン点灯中':null,hint:'機体後方のスタンディングバー。深夜でも誰かいる。',
+    go:()=>{S.flags.bar=true; award('空中のバー','機内のバーカウンターで一杯飲んだ');
+      return `バーテンダー役のCAと、同じ便の見知らぬ乗客が2人。「どこまで?」から始まる会話を3つした。
+        ${rnd(['うち1人は20年ドバイに住んでいて、行くべき食堂を紙に書いてくれた。','うち1人は明日が結婚式だと言って、全員にシャンパンを奢った。'])}${fx({mood:+13,exp:3,stam:-4})}`;}});
+  if(S.cls!=='economy') A.push({icon:'🍷',n:'ワインのペアリングを頼む',turns:1,meta:'1ターン',
+    hint:'ソムリエ監修のリストから1杯。高度では味覚が3割落ちるので、濃い赤が合う。',
+    go:()=>`グラスが置かれ、小さなナッツの皿が添えられた。${fx({mood:+8,stam:-3})}<br>（高度では脱水も進む）`
+      +(()=>{S.cabin.hyd=clamp(S.cabin.hyd-10);return '';})()});
+  if(S.cls==='economy') A.push({icon:'🧣',n:'CAに毛布をもう一枚頼む',turns:1,meta:'1ターン',
+    hint:'客室はたいてい寒すぎる。',go:()=>{S.flags.blanket2=true;
+      return `毛布をもう一枚もらえた。腰から下に巻くと、ようやく寒くなくなった。${fx({mood:+5,stam:+3})}`;}});
+  if(S.cls==='economy'&&S.flags.nbr&&!S.flags.movedSeat&&chance(.9)) A.push({icon:'🔄',n:'空いている席を探して移動する',turns:1,meta:'1ターン',
+    lock: belt?'ベルトサイン点灯中':null,hint:'離陸後、空席の列を見つけられれば3席占領できる。賭けではある。',
+    go:()=>{ S.flags.movedSeat=true;
+      if(chance(.3)){ S.flags.neighborFree=true; S.flags.nbr=null; S.seatMods.sleep+=0.12;
+        award('3席占領','エコノミーで空席の列を確保した');
+        return `後方に3席まるごと空いた列を発見。CAに確認して移動した。<b>肘掛けを上げて横になれる。</b>これはもう別のクラスだ。${fx({mood:+15,exp:2})}`;}
+      return `通路をひと往復したが、空席はどこも誰かが先に寝ていた。元の席に戻る。${fx({mood:-3,stam:-2})}`;}});
+  /* 人と関わる */
+  if(S.flags.nbr&&!S.flags.talked) A.push({icon:S.flags.nbr.icon,n:`隣の${S.flags.nbr.n}と話す`,turns:1,meta:'1ターン',
+    hint:S.flags.nbr.t,
+    go:()=>{S.flags.talked=true; const nb=S.flags.nbr;
+      let extra='';
+      if(usable('choco')){ useUp('choco'); extra='<br>チョコを一粒すすめたら、とても喜ばれた。'; fx({mood:+4}); }
+      return `${nb.talktxt}${extra}${fx(nb.talk)}`;}});
+  /* 仕事・買い物 */
+  A.push({icon:'📶',n:'機内Wi-Fiで仕事を片付ける',turns:1,meta:yen(2800),meta2:'1ターン',
+    hint: (S.cls==='economy'&&!usable('batt'))?'座席に電源がない。バッテリー残量との勝負になる。':'電源とWi-Fi。雲の上のオフィス。',
+    go:()=>{ let t=`${yen(2800)}のWi-Fiパスを買い、受信箱を空にした。`;
+      if(S.cls==='economy'&&!usable('batt')) t+='バッテリーが18%になって強制終了。';
+      S.flags.workdone=true; award('空中出社','高度10,000mで仕事をした');
+      return t+fx({money:-2800,mood:-6,exp:2,stam:-5});}});
+  A.push({icon:'🛒',n:'機内販売のカタログを見る',turns:1,meta:'1ターン',hint:'地上の免税店より少し高く、品数は少ない。',
+    go:'SHOP'});
+  if(usable('jerky')) A.push({icon:'🥩',n:'持ち込んだジャーキーを食べる',turns:1,meta:'1ターン',
+    hint:'機内食の間の空腹に。※EUには持ち込めないので、食べきるのが正解でもある。',
+    go:()=>{ useUp('jerky'); S.flags.jerkyEaten=true;
+      return `ジャーキーを食べきった。塩分が体に染みる。<b>これで到着時に検疫の心配はなくなった。</b>${fx({stam:+6,mood:+4})}`;}});
+  if(usable('cream')) A.push({icon:'🧴',n:'保湿クリームを塗る',turns:1,meta:'1ターン',hint:'湿度20%の客室で、顔と手を守る。',
+    go:()=>{S.flags.moisturized=true; return `顔と手に塗り込む。乾燥でひりつく感覚が引いた。${fx({mood:+5})}`;}});
+  return A;
+}
+function mealAct(){
+  const first=S.cabin.meals[0]===S.cabin.turn;
+  const label=first?(S.cabin.leg===1?'機内食（ディナー）':'機内食（朝食）'):'機内食（到着前）';
+  return {icon:'🍽️',n:label,turns:1,meta:'1ターン',cls:'primary',
+    hint: S.cls==='first'?'アラカルト。好きなタイミングで好きな皿を頼める。':
+          S.cls==='business'?'和食か洋食、コース仕立てで供される。':
+          'チキンかビーフ。ワゴンが近づくにつれ緊張が高まる。',
+    go:'MEAL'};
+}
+
+/* --- ターン描画 --- */
+function cabinTurn(){
+  const C=S.cabin;
+  if(C.turn>=C.turns) return endLeg();
+  const r=C.route[Math.min(C.turn,C.route.length-1)];
+  const left=(C.turns-C.turn)*C.per;
+  const loc=AP[C.to];
+  const acts=cabinActs();
+  const feed=C.feed.join(''); C.feed=[];
+  const hydTxt=C.hyd>70?'良好':C.hyd>45?'やや乾燥':C.hyd>25?'喉が渇いている':'脱水気味';
+  scene({noscroll:C.turn>0,
+    eyebrow:`${C.code} · ${C.turn+1}/${C.turns} 時間目 · 残り ${Math.floor(left/60)}h${String(left%60).padStart(2,'0')}`,
+    title:`${r.v} ${r.t}`,
+    sub:r.d,
+    art:`<div class="cabinart"><div class="porthole">${r.v}</div><div class="cabinfo">
+        高度 <b>${10000+Math.round(Math.sin(C.turn)*600)}m</b><br>
+        外気温 <b>-${52+C.turn%9}℃</b><br>
+        日本時間 <b>${hm(S.clock)}</b><br>
+        ${loc.n}時間 <b>${hm(S.clock+loc.off)}</b><br>
+        座席 <b>${S.seat.id}</b>${C.belt?' · <b style="color:var(--amber)">ベルトサイン点灯</b>':''}
+      </div></div>
+      <div class="meters">
+        <div class="meter"><div class="mt">睡眠</div><div class="mv">${C.slept.toFixed(1)} 時間ぶん</div></div>
+        <div class="meter"><div class="mt">水分</div><div class="mv">${hydTxt}</div></div>
+        <div class="meter"><div class="mt">食事</div><div class="mv">${C.meals_n} 回</div></div>
+        <div class="meter"><div class="mt">立って歩いた</div><div class="mv">${C.stretch} 回</div></div>
+      </div>`,
+    body:feed+(C.hyd<30?'<div class="flash warn">喉がはりついている。水を飲んだほうがいい。</div>':'')
+      +(C.belt?'<div class="flash warn">ベルトサインが点灯している。立ち歩く行動は選べない。</div>':''),
+    choices:acts.map(a=>({icon:a.icon,label:a.n,hint:a.hint,meta:a.meta,meta2:a.meta2,cls:a.cls,lock:a.lock,
+      go:()=>doAct(a)}))});
+}
+function doAct(a){
+  const C=S.cabin;
+  if(a.go==='MEAL') return mealScene();
+  if(a.go==='SHOP') return cabinShop();
+  const t=a.turns||1;
+  const txt=a.go();
+  C.feed=[`<div class="flash good"><b>${a.icon} ${a.n}</b><br>${txt}</div>`];
+  logit(a.n);
+  advanceTurns(t);
+}
+function advanceTurns(t){
+  const C=S.cabin;
+  C.turn+=t; tick(C.per*t);
+  C.hyd=clamp(C.hyd-7*t);
+  if(C.belt&&chance(.75)) C.belt=false;
+  if(C.turn<C.turns && chance(.52)) cabinEvent();
+  if(C.hyd<=0){ C.feed.push(`<div class="flash bad">完全に脱水した。頭が痛い。${fx({stam:-8,mood:-5})}</div>`); C.hyd=10; }
+  cabinTurn();
+}
+/* --- 機内食 --- */
+function mealScene(){
+  const C=S.cabin;
+  C.done['meal'+C.turn]=true;
+  const fin=(txt,o,ach)=>{
+    C.meals_n++; C.hyd=clamp(C.hyd+10);
+    if(ach) award(ach[0],ach[1]);
+    C.feed=[`<div class="flash good"><b>🍽️ 機内食</b><br>${txt}${fx(o)}</div>`];
+    logit('機内食をとった'); advanceTurns(1);
+  };
+  if(S.cls==='first'){
+    return scene({noscroll:true,eyebrow:'À LA CARTE',title:'アラカルトから選ぶ',
+      sub:'メニューブックが置かれる。好きな時間に、好きな皿を、好きな順で。',
+      art:art('🍾 🥩 🍮','FIRST CLASS DINING'),
+      choices:[
+        {icon:'🥩',label:'和牛フィレのステーキ（焼き加減を指定）',hint:'ミディアムレアで。ちゃんとミディアムレアで出てくる。',
+          go:()=>fin('ステーキは本当にミディアムレアだった。地上のレストランとの差を探すほうが難しい。',{stam:16,mood:14,exp:2},['空の美食家','ファーストクラスでアラカルトのコースを味わった'])},
+        {icon:'🍣',label:'和食のコース（先付から水菓子まで）',hint:'塗りの器で8品。茶碗蒸しが揺れない不思議。',
+          go:()=>fin('先付、椀物、造り、焼物。高度10,000mで出汁の味がきちんと立っている。',{stam:15,mood:15,exp:3},['空の美食家','ファーストクラスで和食のコースを味わった'])},
+        {icon:'🍜',label:'軽く済ませる（うどんだけ頼む）',hint:'実は深夜便でいちばん賢い選択。消化が軽く、よく眠れる。',
+          go:()=>fin('温かいうどんを一杯だけ。胃が重くならず、このあと素直に眠れそうだ。',{stam:10,mood:8,exp:1})},
+        {icon:'🚫',label:'食事を断って、すぐ寝る',hint:'到着地の時間に体を合わせる。上級者の時差ボケ対策。',
+          go:()=>{S.flags.skipMeal=true; award('時差ボケ対策','機内食を断って到着地の時間に合わせた');
+            fin('「後ほどお持ちしましょうか」と言われたが断った。到着地はまだ夜。寝るべき時間に寝る。',{mood:4,exp:2})}}
+      ]});
+  }
+  if(S.cls==='business'){
+    return scene({noscroll:true,eyebrow:'MAIN COURSE',title:'和食か、洋食か',
+      sub:'コース仕立てで順に供される。白いテーブルクロスが敷かれた。',
+      art:art('🍱 🍖','BUSINESS CLASS MEAL'),
+      choices:[
+        {icon:'🍱',label:'和食を選ぶ',hint:'小鉢がいくつも並ぶ。味は濃いめ、高度に合わせてある。',
+          go:()=>fin('小鉢が順に並び、最後にご飯と味噌汁。日本を出る最後の和食になる。',{stam:13,mood:11,exp:1})},
+        {icon:'🍖',label:'洋食を選ぶ',hint:'前菜、メイン、チーズ、デザート。ワインが進む。',
+          go:()=>fin('前菜からデザートまで4皿。テーブルクロスの上で食べる機内食は、やはり別物だ。',{stam:13,mood:12,exp:1})},
+        {icon:'🚫',label:'断って先に寝る',hint:'フルフラットで寝る時間を最大化する。',
+          go:()=>{S.flags.skipMeal=true; award('時差ボケ対策','機内食を断って到着地の時間に合わせた');
+            fin('食事を断り、先にフラットにしてもらった。到着時のコンディションを買う判断。',{mood:4,exp:2})}}
+      ]});
+  }
+  const beefOut=chance(.45);
+  return scene({noscroll:true,eyebrow:'CHICKEN OR BEEF',title:'ワゴンが近づいてくる',
+    sub:'「チキン、オア、ビーフ？」3列前からその声が聞こえ始める。',
+    art:art('🍗 ❓ 🥘','ECONOMY MEAL SERVICE'),
+    body:beefOut?'<div class="flash warn">前の列で「ビーフは終了いたしました」という声が聞こえた。嫌な予感がする。</div>':'',
+    choices:[
+      {icon:'🍗',label:'チキンを頼む',hint:'まず売り切れない。安全策。',
+        go:()=>fin('チキンのトレイ。ご飯、小さなサラダ、パン、謎のケーキ。悪くない。温かいだけで十分だ。',{stam:9,mood:6})},
+      {icon:'🥘',label:'ビーフを頼む',hint:beefOut?'おそらく売り切れている。':'残っていれば、こちらのほうが当たりが多い。',
+        go:()=>{ if(beefOut){ return fin('「申し訳ございません、ビーフは終了しております」。チキンになった。同じ値段で、少し敗北した気分。',{stam:9,mood:-2}); }
+          award('ビーフを確保','エコノミーでビーフを勝ち取った');
+          return fin('ビーフが残っていた。デミグラスの匂い。10列後ろの人には申し訳ないが、これは勝ちだ。',{stam:10,mood:9,exp:1});}},
+      {icon:'🚫',label:'「何もいりません」と断って寝る',hint:'到着地の時間に体を合わせる。胃も軽い。',
+        go:()=>{S.flags.skipMeal=true; award('時差ボケ対策','機内食を断って到着地の時間に合わせた');
+          fin('トレイを断り、毛布を被った。隣でカトラリーの音がする中で眠るのは、少し修行に近い。',{mood:2,exp:2})}},
+      {icon:'🌱',label:'事前予約していたベジタリアンミールを受け取る',hint:'特別機内食は一般配膳より先に運ばれてくる。実は最速で食べられる裏技。',
+        go:()=>{award('特別機内食','事前予約の特別機内食を受け取った');
+          fin('全員の配膳が始まる前に、名前を呼ばれてトレイが届いた。周りがまだ待っている間に食べ終える優越感。',{stam:9,mood:9,exp:2})}}
+    ]});
+}
+/* --- 機内販売 --- */
+function cabinShop(){
+  const list=['pillow','eye','sock','cream','choco','perfume','whisky','batt'].map(G);
+  const ch=list.map(g=>{
+    const p=Math.round(g.p*1.15/100)*100;
+    return {icon:g.icon,label:g.n,hint:g.d,meta:yen(p),lock:S.money<p?'所持金が足りない':null,
+      go:()=>{ S.items[g.id]=(S.items[g.id]||0)+1; fx({money:-p,mood:+3,exp:1});
+        logit(`機内販売で ${g.n} を購入`);
+        S.cabin.feed=[`<div class="flash good">${g.icon} <b>${g.n}</b> を機内で購入した。CAが丁寧に包んでくれた。</div>`];
+        advanceTurns(1); }};
+  });
+  ch.push({icon:'↩️',label:'何も買わずにカタログを閉じる',cls:'primary',go:()=>{
+    S.cabin.feed=['<div class="flash">カタログを30分眺めて、何も買わずに閉じた。これもまた機内の正しい過ごし方だ。</div>'];
+    advanceTurns(1);}});
+  scene({noscroll:true,eyebrow:'INFLIGHT SALES',title:'機内販売',
+    sub:`所持金 ${yen(S.money)}。地上の免税店より1割ほど高い。`,
+    art:art('🛒 ✈️','DUTY FREE ON BOARD'),choices:ch});
+}
+/* --- ランダムイベント --- */
+function cabinEvent(){
+  const C=S.cabin, eco=S.cls==='economy', win=(S.seat.col==='A'||S.seat.col==='K');
+  const pool=[
+   {w:14,f:()=>{ C.belt=true;
+     if(usable('pill')) return `<div class="flash warn"><b>乱気流</b><br>機体が数秒間落ちるように揺れた。酔い止めが効いていて、ほとんど平気だ。</div>`;
+     return `<div class="flash bad"><b>乱気流</b><br>機体が落ちるように揺れ、客室に小さな悲鳴。トレイのコーヒーが波打つ。${fx({mood:-5,stam:-3})}</div>`;}},
+   {w:9,c:()=>eco&&S.flags.nbr&&S.flags.nbr.baby,f:()=>{
+     if(usable('eye')) return `<div class="flash"><b>赤ちゃんが泣き出した</b><br>耳栓をしているので、音は遠い水面の向こうにある。</div>`;
+     return `<div class="flash bad"><b>赤ちゃんが泣き出した</b><br>気圧で耳が痛いのだろう。母親が必死であやしている。誰も悪くないのがつらい。${fx({mood:-6})}</div>`;}},
+   {w:8,c:()=>eco,f:()=>`<div class="flash bad"><b>前の席がフルリクライン</b><br>前の人が背もたれを限界まで倒した。モニタが30cm手前に来て、膝が当たる。${fx({mood:-5})}</div>`},
+   {w:7,c:()=>eco&&win&&S.flags.nbr,f:()=>`<div class="flash"><b>隣の人がトイレに立つ</b><br>浅い眠りを起こされ、膝を抱えて通してあげた。${fx({mood:-3,stam:-2})}</div>`},
+   {w:8,f:()=>`<div class="flash good"><b>CAがチョコレートを配りに来た</b><br>「よく眠れていますか」と小さな声で聞かれた。${fx({mood:+5})}</div>`},
+   {w:7,c:()=>win,f:()=>`<div class="flash good"><b>機長アナウンス</b><br>「左手の窓の下に、${rnd(['ヒマラヤ山脈の北壁','カスピ海','満月に照らされた砂漠','ペルシャ湾の油田の灯り'])}が見えております」。シェードを上げる。${fx({mood:+8,exp:2})}</div>`},
+   {w:6,f:()=>`<div class="flash warn"><b>機内アナウンス</b><br>「お客様の中にお医者様、看護師の方はいらっしゃいませんか」。10列ほど前が騒がしい。<br>しばらくして、医師だという女性が席を立った。客室が静かに安心する。${fx({exp:2})}</div>`},
+   {w:6,c:()=>!S.flags.moisturized&&!usable('cream'),f:()=>`<div class="flash bad"><b>乾燥</b><br>唇が割れ、コンタクトが張りつく。湿度は砂漠以下だ。${fx({mood:-4})}</div>`},
+   {w:5,c:()=>eco,f:()=>`<div class="flash bad"><b>イヤホンの片方が聞こえない</b><br>備品のイヤホンの右だけが死んでいる。交換してもらったが、新しい方は左が弱い。${fx({mood:-3})}</div>`},
+   {w:5,f:()=>{ S.clock-=18; return `<div class="flash good"><b>追い風</b><br>「予定より早く到着する見込みです」。偏西風が味方した。到着が18分早まった。${fx({mood:+4})}</div>`;}},
+   {w:5,c:()=>!eco,f:()=>`<div class="flash good"><b>CAが名前で話しかけてきた</b><br>搭乗前に名簿を覚えているのだ。「お休みのところ失礼します」と小声で水を置いていった。${fx({mood:+6})}</div>`},
+   {w:4,c:()=>eco,f:()=>`<div class="flash bad"><b>肘掛けの領土問題</b><br>隣の人の肘が、明確に境界線を越えてきた。無言の押し合いが2時間続く。${fx({mood:-4})}</div>`},
+   {w:4,f:()=>`<div class="flash"><b>トイレの行列</b><br>食後のトイレに8人並んでいる。全員が同じことを考えた結果だ。${fx({stam:-2})}</div>`},
+   {w:4,c:()=>C.turn>=4,f:()=>`<div class="flash good"><b>夜明け</b><br>シェードの隙間から、異常に鮮やかなオレンジが差し込んできた。雲の上の日の出は速い。${fx({mood:+7,exp:1})}</div>`},
+   {w:3,c:()=>!eco,f:()=>`<div class="flash"><b>隣のスイートから寝息</b><br>パーティション越しに、幸せそうな寝息が聞こえる。自分も寝たほうがいい気がしてくる。</div>`},
+   {w:3,f:()=>`<div class="flash warn"><b>WCの水が流れない</b><br>前方のトイレが使用不能になった。後方まで歩くことになる。${fx({stam:-2,mood:-2})}</div>`}
+  ];
+  const ok=pool.filter(p=>!p.c||p.c());
+  let tot=ok.reduce((a,b)=>a+b.w,0), r=Math.random()*tot;
+  for(const p of ok){ r-=p.w; if(r<=0){ S.cabin.feed.push(p.f()); return; } }
+}
+/* --- レグ終了 --- */
+function endLeg(){
+  const C=S.cabin, eco=S.cls==='economy';
+  let b='';
+  /* エコノミークラス症候群 */
+  if(eco&&C.stretch===0&&!usable('sock')&&C.leg===1){
+    fx({stam:-15,mood:-8,trouble:1});
+    b+=`<div class="flash bad"><b>脚が痛い</b><br>11時間40分、一度も立たなかった。ふくらはぎが固く張り、靴が入らないほど足が浮腫んでいる。
+      着圧ソックスも履いていなかった。${'<span class="d dn">体力-15</span><span class="d dn">気分-8</span>'}</div>`;
+  } else if(eco&&(C.stretch>0||usable('sock'))&&C.leg===1){
+    b+='<div class="flash good">定期的に立ったか着圧ソックスを履いていたおかげで、脚の浮腫みはほとんどない。</div>';
+    award('血は巡る','長距離便でエコノミークラス症候群を回避した');
+  }
+  if(C.hyd<30){ fx({stam:-6}); b+='<div class="flash warn">喉が完全にはりついている。到着後しばらく声が出にくい。</div>'; }
+  if(C.slept<2&&C.leg===1){ fx({mood:-5}); b+='<div class="flash bad">ほとんど眠れなかった。到着地は朝で、これから長い一日が始まる。</div>'; }
+  if(C.slept>=6){ award('空中睡眠の達人','1フライトで6時間ぶん以上の睡眠を確保した'); b+='<div class="flash good">十分に眠れた。体内時計の移行がかなり進んでいる。</div>'; }
+  if(C.meals_n===0){ b+='<div class="flash warn">結局何も食べなかった。空腹で手が震えている。</div>'; fx({stam:-5}); }
+  tick(14); /* 着陸〜駐機〜降機 */
+  if(C.leg===1){
+    S.place='DXB';
+    logit(`ドバイ到着（現地 ${hm(S.clock+AP.DXB.off)}）`);
+    resolveScene({eyebrow:'ARRIVED · DXB',title:'ドバイ国際空港に着陸',
+      art:art('🛬 🏜️',`現地時間 ${hm(S.clock+AP.DXB.off)} · 日本時間 ${hm(S.clock)}`),
+      body:`<p>車輪が接地し、逆推力の音。窓の外は夜明け前の砂色の空港で、見たこともない数の同じ塗装の機体が並んでいる。</p>
+        ${b}
+        <div class="kv"><span>睡眠（品質込み）</span><b>${C.slept.toFixed(1)} 時間ぶん</b></div>
+        <div class="kv"><span>食事</span><b>${C.meals_n} 回</b></div>
+        <div class="kv"><span>観た映画</span><b>${C.movies} 本</b></div>
+        <div class="kv"><span>立って歩いた回数</span><b>${C.stretch} 回</b></div>`,
+      label:'機外へ',go:pTransit});
+  } else {
+    S.place='BCN';
+    logit(`バルセロナ到着（現地 ${hm(S.clock+AP.BCN.off)}）`);
+    resolveScene({eyebrow:'ARRIVED · BCN',title:'バルセロナ・エルプラット空港',
+      art:art('🛬 🌊',`現地時間 ${hm(S.clock+AP.BCN.off)} · 日本時間 ${hm(S.clock)}`),
+      body:`<p>左手に地中海、右手に赤い屋根の街。接地と同時に、機内のどこかで拍手が起きた。</p>${b}
+        <p>ドアが開く。<b>乾いた、少し暖かい空気</b>が流れ込んできた。ここまで ${Math.floor((S.clock-S.startClock)/60)} 時間${(S.clock-S.startClock)%60}分。</p>`,
+      label:'入国審査へ',go:pImmig});
+  }
+}
+
+/* ============================================================ 12. トランジット（ドバイ） */
+const TRANSIT=[
+ {id:'sec',icon:'🛃',n:'乗継保安検査を受ける',min:18,must:true,
+   t:'乗継客も全員もう一度検査を受ける。ここで買った水は、また捨てることになる。',fx:{stam:-4,mood:-3}},
+ {id:'shower',icon:'🚿',n:'乗継ラウンジでシャワーを浴びる',min:35,cls:['first','business'],
+   t:'11時間40分ぶんの空気を洗い流す。乗継でこれができるかどうかが、クラスの最大の差かもしれない。',fx:{stam:16,mood:14,exp:2},
+   ach:['乗継でシャワー','トランジット中にシャワーを浴びた']},
+ {id:'lounge',icon:'🍳',n:'乗継ラウンジで朝食をとる',min:30,cls:['first','business'],
+   t:'まだ現地時間は5時前。それでもビュッフェは完全に稼働している。',fx:{stam:12,mood:7}},
+ {id:'wash',icon:'🪥',n:'洗面所で顔を洗い、歯を磨く',min:12,
+   t:'鏡の中の自分と目が合う。11時間の飛行は、だいたい顔に出る。',fx:{stam:6,mood:6}},
+ {id:'coffee',icon:'☕',n:'コーヒーを買って並ぶ',min:16,
+   t:'世界中の乗継客が同じ列に並んでいる。カップには自分の名前が少し違う綴りで書かれていた。',fx:{stam:5,mood:5,money:-900}},
+ {id:'shop',icon:'🌸',n:'巨大な免税店を歩く',min:22,
+   t:'金のインゴットの自販機と、天井まで積まれたチョコレートの山。ドバイの免税店は規模が違う。',fx:{mood:8,exp:2}},
+ {id:'rest',icon:'🪑',n:'静かなベンチを探して横になる',min:25,
+   t:'動く歩道から離れた一角に、誰もいないベンチの列があった。20分だけ目を閉じる。',fx:{stam:11,mood:3}},
+ {id:'watch',icon:'👀',n:'乗継客を眺める',min:20,
+   t:'5大陸ぶんの服装と言語が、同じ床の上を歩いている。空港がいちばん面白いのはこの時間だ。',fx:{mood:7,exp:3},
+   ach:['世界の交差点','乗継ハブで世界中の乗客を眺めた']},
+ {id:'water',icon:'💧',n:'給水機で水筒を満たす',min:6,
+   t:'検査後の給水機。2本目のフライトのための備え。',fx:{exp:1},flag:'refill2'}
+];
+function pTransit(){
+  S.tl=7;
+  S.dep2=Math.floor(S.clock/1440)*1440+(12*60+10);
+  if(S.dep2<S.clock+30) return missConnection();
+  S.hubFeed=[`<div class="flash">到着ゲートからコンコースに出る。巨大な天井と、終わらない動く歩道。
+    ${S.cls!=='economy'?'優先降機で、ほとんど待たずに機外に出られた。':'前方の乗客が全員降りるのを、立ったまま12分待った。'}</div>`];
+  transitHub();
+}
+function transitHub(){
+  const left=S.dep2-S.clock;
+  S.flags.tdone=S.flags.tdone||{};
+  const avail=TRANSIT.filter(a=>!a.cls||a.cls.includes(S.cls));
+  const ch=avail.map(a=>{
+    const done=S.flags.tdone[a.id];
+    return {icon:a.icon,label:a.n+(a.must&&!done?'（必須）':''),hint:done?'もう済ませた':a.t,
+      meta:`${a.min}分`,done:!!done,cls:a.must&&!done?'primary':'',
+      lock: done?'（済）':(a.min+20>left?'乗継便に間に合わなくなる':null),
+      go:()=>doTransit(a)};
+  });
+  if(!S.flags.tdone.sec&&left<45) ch.unshift({icon:'🏃',label:'保安検査とゲートへ全力で走る',cls:'primary',
+    hint:'もう余裕はない。検査の列に割り込ませてもらい、動く歩道を走る。',meta:'30分',
+    go:()=>{ tick(30); S.flags.tdone.sec=true; fx({stam:-14,mood:-8});
+      logit('乗継保安検査とゲートまで全力で走った');
+      if(S.clock>S.dep2) return missConnection();
+      award('乗継ダッシュ','乗継時間ギリギリでゲートに滑り込んだ');
+      resolveScene({title:'B22、ドアはまだ開いていた',art:art('🏃‍♂️ 💨 🚪','JUST IN TIME'),
+        body:'<div class="flash good">検査官に搭乗券の時刻を見せたら、列の先頭に通してくれた。動く歩道を走り、ゲートに着いたときには最後の数人が搭乗しているところだった。</div>',
+        go:boardLeg2});}});
+  ch.push({icon:'🚶',label:'乗継ゲート B22 へ向かう',cls:S.flags.tdone.sec?'primary':'',
+    hint: S.flags.tdone.sec?'コンコースB行きの地下電車で8分、そこから徒歩12分。':'乗継保安検査を通らないとゲートエリアに入れない。',
+    lock: S.flags.tdone.sec?null:'先に乗継保安検査を受ける必要がある',
+    meta:'20分',
+    go:()=>{ tick(20); fx({stam:-4});
+      if(S.clock>S.dep2) return missConnection();
+      logit('乗継ゲート B22 に到着'); boardLeg2(); }});
+  scene({eyebrow:`STEP 8 · TRANSIT · DXB · 乗継まで ${Math.floor(left/60)}h${String(left%60).padStart(2,'0')}`,
+    title:'ドバイ国際空港 コンコースA',
+    sub:`SO455 バルセロナ行きは ${hm(S.dep2+AP.DXB.off)} 発、ゲート B22。残り時間は多くない。`,
+    art:art('🏜️ 🛗 🕌',`現地 ${hm(S.clock+AP.DXB.off)} · 日本時間 ${hm(S.clock)}`),
+    body:(S.hubFeed||[]).join('')+(left<70?'<div class="flash warn">乗継時間が1時間強しかない。保安検査と移動に最低40分は見ておくこと。</div>':''),
+    choices:ch});
+  S.hubFeed=[];
+}
+function doTransit(a){
+  tick(a.min); S.flags.tdone[a.id]=true;
+  const d=fx(a.fx||{});
+  if(a.flag) S.flags[a.flag]=true;
+  if(a.ach) award(a.ach[0],a.ach[1]);
+  logit('乗継：'+a.n);
+  S.hubFeed=[`<div class="flash good"><b>${a.icon} ${a.n}</b><br>${a.t}<br>${d}</div>`];
+  if(S.clock>S.dep2) return missConnection();
+  transitHub();
+}
+function missConnection(){
+  S.flags.missedConnection=true;
+  fx({mood:-20,stam:-8,trouble:2});
+  const wait=360;
+  S.clock=S.dep2+wait;
+  logit('乗継便に乗り遅れ、6時間後の振替便になった');
+  award('乗継失敗','ドバイで乗継便を逃した');
+  resolveScene({eyebrow:'MISSED CONNECTION',title:'ゲートのドアは閉まっていた',
+    art:art('🚪 😱',`振替便 ${hm(S.clock+AP.DXB.off)} 発 · 6時間待ち`),
+    body:`<div class="flash bad">B22に着いたとき、搭乗橋はすでに外されていた。
+      カウンターに走り、乗継カウンターの長い列に並び、<b>6時間後の便</b>に振り替えてもらう。
+      航空会社の都合ではないので、ホテルは出ない。</div>
+      <p>食事券を1枚もらい、コンコースのベンチで6時間を過ごした。
+      預けた荷物は、おそらく予定の便で先に行ってしまっている。</p>`,
+    label:'振替便に搭乗する',go:boardLeg2});
+}
+function boardLeg2(){
+  S.tl=8;
+  resolveScene({eyebrow:'SO455 · DXB → BCN',title:'2本目の搭乗',
+    art:art('🎟️ ✈️',`SEAT ${S.seat.id} · 飛行時間 7h05`),
+    body:`<p>同じクラス、同じ座席番号。だが体はもうどこの時間でもない。
+      ${S.cls==='economy'?'7時間はもう「短い便」に感じられる。これが長距離便の恐ろしさだ。':'フラットにできる7時間は、ほとんど贅沢の極みに思える。'}</p>`,
+    label:'離陸',go:()=>startLeg(2)});
+}
+
+/* ============================================================ 13. 入国審査 */
+function pImmig(){
+  S.tl=9;
+  tick(S.cls!=='economy'?6:14);
+  scene({eyebrow:'STEP 10 · IMMIGRATION',title:'入国審査の列を選ぶ',
+    sub:'シェンゲン協定域外からの到着。審査ブースの上に表示が出ている。',
+    art:art('🛂 🇪🇺','EU/EEA/CH  ·  ALL PASSPORTS'),
+    body:`<p>左の「EU / EEA / CH」の列は10人ほど。右の「ALL PASSPORTS」の列は、見える限り60人以上が蛇行している。
+      自動化ゲートも数台あるが、対象の国籍が小さく書かれている。</p>`,
+    choices:[
+      {icon:'🚶',label:'「ALL PASSPORTS」の列に並ぶ',hint:'正しい列。長いが、確実に進む。約35分。',meta:'35分',cls:'primary',
+        go:()=>{tick(35); fx({stam:-6}); logit('入国審査の列に35分並んだ'); immigQ(0,0);}},
+      {icon:'🏃',label:'空いている「EU/EEA/CH」の列に並ぶ',hint:'速そうに見える。日本のパスポートが対象かどうかは、並んでみれば分かる。',meta:'?',
+        go:()=>{tick(12); fx({mood:-8,stam:-4,trouble:1}); logit('間違った列に並び、並び直した');
+          resolveScene({title:'「This line is for EU citizens」',art:art('🙅‍♂️ 🛂','並び直し · +35分'),
+            body:'<div class="flash bad">ブースの直前で係官に手で示され、隣の長い列の最後尾へ送られた。12分が無駄になり、しかも最後尾からやり直しだ。</div>',
+            go:()=>{tick(35); fx({stam:-6}); immigQ(0,0);}});}},
+      {icon:'📷',label:'自動化ゲートを試す',hint:'端末にパスポートを置いてみる。対象外ならエラーで弾かれるだけだ。',meta:'8分',
+        go:()=>{tick(8);
+          if(chance(.4)){ fx({mood:+8,exp:1}); logit('自動化ゲートで入国（EESの生体登録済み）');
+            award('自動化ゲート突破','到着国の自動化ゲートで入国審査を通過した');
+            return immigDone(0,'端末が顔写真を読み、ゲートが開いた。質問は一度もなかった。EESの生体情報登録が済んでいたおかげだ。');}
+          fx({mood:-4}); logit('自動化ゲートは対象外、有人ブースへ');
+          resolveScene({title:'赤いバツが点灯した',art:art('❌ 📷','有人ブースへ · +30分'),
+            body:'<div class="flash warn">「SEE OFFICER」。初回入国は生体情報の登録が必要で、結局有人ブースに並ぶことになった。</div>',
+            go:()=>{tick(30); fx({stam:-5}); immigQ(0,0);}});}}
+    ]});
+}
+const IMQ=[
+ {q:'“What is the purpose of your visit?”（渡航の目的は？）',
+  a:[{t:'“Sightseeing.”（観光です）',ok:1,r:'係官は頷いて次の質問に移った。'},
+     {t:'“Business meetings.”（商談です）',ok:0,r:'「ではビジネスビザか招へい状は？」と聞かれ、言葉に詰まる。観光のつもりなら観光と言うべきだった。'},
+     {t:'“...Tourist? Maybe work a little.”（観光…少し仕事も）',ok:0,r:'係官の目が上がった。目的が曖昧な渡航者は、いちばん時間をかけて調べられる。'}]},
+ {q:'“How long will you stay?”（滞在期間は？）',
+  a:[{t:'“Ten days. I leave on the 17th.”（10日間、17日に出国します）',ok:1,r:'復路の便名まで添えると、係官はもう画面を見ていなかった。'},
+     {t:'“I am not sure yet.”（まだ決めていません）',ok:0,r:'「帰りの航空券は持っていますか」。滞在期間が不明な旅行者は、不法滞在の候補として扱われる。'},
+     {t:'“Maybe a few months.”（数か月かな）',ok:0,r:'ビザなし滞在の上限は90日。「数か月」は最悪の答え方だった。'}]},
+ {q:'“Where are you staying?”（宿泊先は？）',
+  a:[{t:'ホテルの予約確認書を見せる',ok:1,r:'住所と電話番号が印字された紙を見せると、係官はそれを一瞥しただけだった。',need:null},
+     {t:'“A hotel in the city center.”（市内のホテルです）',ok:0,r:'「どのホテル？住所は？」と重ねて聞かれ、スマホの電波を探してしどろもどろになる。'},
+     {t:'“At a friend’s place.”（友人の家です）',ok:0,r:'「友人の名前と住所、滞在の証明は？」友人宅滞在は、申告が最も面倒な選択肢だ。'}]}
+];
+function immigQ(i,err){
+  if(i>=IMQ.length) return immigDone(err);
+  const q=IMQ[i];
+  scene({eyebrow:`IMMIGRATION · QUESTION ${i+1}/3`,title:'審査ブース',
+    sub:q.q,
+    art:art('🛂 👮',`PASSPORT CONTROL · ${hm(S.clock+AP.BCN.off)} CET`),
+    body:`<p>指紋リーダーに4本の指を置かされ、正面のカメラを見るよう指示される。係官がパスポートの最後の数ページを、無言でめくっている。</p>
+      ${i===2&&usable('guide')?'<div class="flash good">ガイドブックにホテルの住所を書き込んでおいた。すぐ出せる。</div>':''}`,
+    choices:q.a.map(a=>({icon:a.ok?'💬':'💬',label:a.t,hint:'',
+      go:()=>{ tick(2);
+        const ok=a.ok===1;
+        if(!ok) fx({mood:-5});
+        resolveScene({title:ok?'“OK.”':'“Hmm.”',art:art(ok?'✅':'⚠️',ok?'ANSWER ACCEPTED':'FOLLOW-UP QUESTION'),
+          body:`<div class="flash ${ok?'good':'bad'}">${a.r}</div>`,
+          go:()=>immigQ(i+1,err+(ok?0:1))});}}))});
+}
+function immigDone(err,special){
+  if(special){
+    logit('入国審査を通過');
+    return resolveScene({eyebrow:'ENTRY GRANTED',title:'入国',art:art('🇪🇸 ✅','ENTRY STAMP · BCN'),
+      body:`<div class="flash good">${special}</div>`,label:'荷物受取へ',go:pBaggage});
+  }
+  if(err===0){
+    fx({mood:+8,exp:2}); award('完璧な入国審査','入国審査の質問に一度も詰まらなかった');
+    logit('入国審査を一度も詰まらずに通過');
+    return resolveScene({eyebrow:'ENTRY GRANTED',title:'スタンプの音',art:art('🇪🇸 ✅','ENTRY STAMP · BCN'),
+      body:`<div class="flash good">質問は30秒で終わった。入国スタンプの乾いた音がして、パスポートが返ってくる。
+        「Enjoy your stay.」 ─ 国境を越えた。</div>`,label:'荷物受取へ',go:pBaggage});
+  }
+  const sec=err>=2;
+  if(sec){
+    tick(45); fx({mood:-15,stam:-10,trouble:1});
+    award('別室の住人','入国審査で二次審査室に送られた');
+    logit('二次審査室で45分の追加審査を受けた');
+    return resolveScene({eyebrow:'SECONDARY INSPECTION',title:'別室に案内される',
+      art:art('🚪 🪑',`SECONDARY · 45分 · ${hm(S.clock+AP.BCN.off)} CET`),
+      body:`<div class="flash bad">パスポートを持った係官に「こちらへ」と言われ、小さな部屋に通された。
+        机と椅子だけの部屋で、同じ質問を順番を変えてもう一度される。復路の予約、所持金、職業、ホテル。</div>
+        <p>45分後、何の説明もなくパスポートが返され、スタンプが押されていた。
+        悪いことは何もしていないのに、全身から力が抜ける。</p>`,
+      label:'荷物受取へ',go:pBaggage});
+  }
+  tick(12); fx({mood:-5});
+  logit('入国審査で追加質問を受けた');
+  resolveScene({eyebrow:'ENTRY GRANTED',title:'少し長引いた審査',art:art('🛂 😐','ENTRY STAMP · +12分'),
+    body:`<div class="flash warn">追加の質問をいくつか受け、復路の予約画面をスマホで見せてようやく通過した。
+      うしろに並んでいた人たちの視線が背中に刺さる。</div>`,label:'荷物受取へ',go:pBaggage});
+}
+
+/* ============================================================ 14. 荷物受け取り */
+function pBaggage(){
+  S.tl=10;
+  if(S.carryOnly){
+    fx({mood:+10,exp:2});
+    award('ベルトを素通り','預け荷物なしでターンテーブルを横目に通過した');
+    logit('預け荷物なし ─ ターンテーブルを素通り');
+    return resolveScene({eyebrow:'STEP 11 · BAGGAGE',title:'ターンテーブルを横目に通過',
+      art:art('🎒 ➜ 🚪','NO CHECKED BAGGAGE'),
+      body:`<div class="flash good">ベルトの周りに群がる200人の横を、肩のバッグひとつで歩いて抜ける。
+        <b>この瞬間だけは、ファーストクラスの乗客より自由だ。</b></div>
+        <p>機内持込だけで来た判断が、いまここで回収された。</p>`,
+      label:'税関へ',go:pCustoms});
+  }
+  const prio=CLASSES[S.cls].prio;
+  const lostP=S.flags.missedConnection?0.45:0.06;
+  const lost=chance(lostP);
+  const wait=prio?6:(18+Math.floor(Math.random()*14));
+  tick(wait);
+  if(lost) return bagLost(wait);
+  const ev=[];
+  if(chance(.3)) ev.push('似たスーツケースを一度持ち上げてしまい、ネームタグを見て慌てて戻した。');
+  if(chance(.25)) ev.push('キャスターのひとつが割れていて、片側を引きずるように転がすしかない。');
+  if(chance(.2)) ev.push('ベルトが5分間止まり、全員が無言でターンテーブルを見つめる時間があった。');
+  let m={mood: prio?+6:0, stam:-3};
+  if(ev.length&&ev[1]) m.mood-=6;
+  const d=fx(m);
+  logit(`預け荷物を受け取った（${wait}分）`);
+  resolveScene({eyebrow:'STEP 11 · BAGGAGE CLAIM',title:prio?'PRIORITY タグの効き目':'ターンテーブル 7番',
+    art:art('🧳 🔄',`待ち時間 ${wait}分 · ${hm(S.clock+AP.BCN.off)} CET`),
+    body:`<p>${prio?'ベルトが回り始めて3つ目に、オレンジの PRIORITY タグをつけた自分のスーツケースが出てきた。'
+      :`ベルトの前に人が二重に並ぶ。自分の荷物が出てきたのは ${wait}分後、ほとんど最後のほうだった。`}</p>
+      ${ev.map(e=>`<div class="flash warn">${e}</div>`).join('')}
+      ${d?`<div class="flash">${d}</div>`:''}`,
+    label:'税関へ',go:pCustoms});
+}
+function bagLost(wait){
+  fx({mood:-22,stam:-6,trouble:2});
+  S.flags.bagLost=true;
+  award('ロストバゲージ','預けた荷物が同じ便で着かなかった');
+  tick(40);
+  logit('預け荷物が到着せず、ロストバゲージの申告をした');
+  resolveScene({eyebrow:'BAGGAGE NOT ARRIVED',title:'ベルトが空になった',
+    art:art('🧳 ❓',`PIR 申告 · 40分 · ${hm(S.clock+AP.BCN.off)} CET`),
+    body:`<div class="flash bad">ベルトが止まり、最後の荷物が運ばれていき、自分のスーツケースは出てこなかった。
+      ${S.flags.missedConnection?'<b>乗継を逃したので、荷物だけが予定の便で先に着いてしまった</b>のだ。':'タグの行方が分からないという。'}</div>
+      <p>カウンターで PIR（紛失手荷物報告書）を書く。ホテル名、滞在日数、バッグの色と形。
+      「おそらく明日の便で届きます。ホテルまでお送りします」。
+      <b>今夜は、いま着ている服だけで過ごすことになった。</b></p>
+      <div class="flash">当座の生活用品代として ${yen(15000)} 相当の補償が出た。${fx({money:15000})}</div>`,
+    label:'税関へ',go:pCustoms});
+}
+
+/* ============================================================ 15. 税関 */
+function pCustoms(){
+  S.tl=11;
+  const alc=(S.items['whisky']||0)*2;
+  const high=!!S.items['watch'];
+  const meat=!!S.items['jerky'];
+  const need=alc>2||high||meat;
+  const list=[];
+  if(alc>2) list.push(`ウイスキー ${alc}本（免税枠は2本まで）`);
+  if(high)  list.push('腕時計 1点（20万円超の高額品）');
+  if(meat)  list.push('牛肉ジャーキー（EUは食肉製品の持込が原則禁止）');
+  scene({eyebrow:'STEP 12 · CUSTOMS',title:'税関 ─ 緑か、赤か',
+    sub:'出口の手前に2つの通路がある。緑は「申告なし」、赤は「申告あり」。',
+    art:art('🟩 🚪 🟥','NOTHING TO DECLARE  ·  GOODS TO DECLARE'),
+    body:`<p>制服の職員が2人、緑の通路の出口に立って、流れてくる乗客を無表情で見ている。
+      ビーグル犬を連れた検疫官が、スーツケースの列の匂いを順番に確認している。</p>
+      ${need?`<div class="flash warn">持ち込んでいる物のうち、<b>申告が必要なもの</b>：<ul>${list.map(l=>`<li>${l}</li>`).join('')}</ul></div>`
+        :'<div class="flash good">免税枠を超えるもの、申告が必要なものは持っていない。堂々と緑を通れる。</div>'}`,
+    choices:[
+      {icon:'🟥',label:'赤い通路（申告する）',hint:need?'正しい選択。税額を払えば終わる。時間はかかる。':'申告するものは何も無いが、念のため職員に聞いてみることもできる。',
+        meta:need?'25分':'10分',go:()=>customsRed(need,alc,high,meat)},
+      {icon:'🟩',label:'緑の通路（申告なし）',hint:need?'抜けられる可能性は高い。見つかれば没収と罰金になる。':'正しい選択。そのまま出口へ。',
+        meta:'3分',go:()=>customsGreen(need,alc,high,meat)}
+    ]});
+}
+function customsRed(need,alc,high,meat){
+  tick(need?25:10);
+  let b='',tax=0;
+  if(alc>2){ tax+=Math.round((alc-2)*2400); b+=`<div class="flash">超過したウイスキー ${alc-2}本ぶんの酒税・関税 ${yen(Math.round((alc-2)*2400))} を払った。</div>`; }
+  if(high){ tax+=24000; b+=`<div class="flash">腕時計を申告。付加価値税相当として ${yen(24000)} を納付し、書類にスタンプをもらった。</div>`; }
+  if(meat){ b+=`<div class="flash warn">ジャーキーは「持ち込めません」と言われ、その場で回収箱へ。悪意がないので罰金はなし。</div>`; }
+  if(!need) b+=`<div class="flash">「申告するものは何も無いんですが」と言ったら、職員は少し笑って緑の通路を指した。10分の寄り道。</div>`;
+  fx({money:-tax,mood:need?+4:-2,exp:need?2:0});
+  if(need) award('正直者','申告が必要な物をきちんと赤い通路で申告した');
+  logit(need?`税関で正しく申告（納税 ${yen(tax)}）`:'税関で念のため申告を相談');
+  resolveScene({eyebrow:'DECLARED',title:'申告を済ませた',art:art('🟥 ✅',tax?`納税 ${yen(tax)}`:'申告なし'),
+    body:b+'<p>書類の控えを財布に入れる。面倒だが、国境でいちばん安いのは正直さだ。</p>',
+    label:'到着ロビーへ',go:pTaxi});
+}
+function customsGreen(need,alc,high,meat){
+  tick(3);
+  if(!need){
+    fx({mood:+5});
+    logit('税関を緑の通路で通過');
+    return resolveScene({eyebrow:'NOTHING TO DECLARE',title:'緑の通路を抜ける',art:art('🟩 ➜ 🚪','CLEARED'),
+      body:'<div class="flash good">職員と目が合ったが、何も聞かれなかった。自動ドアが開く。<b>到着ロビーだ。</b></div>',
+      label:'到着ロビーへ',go:pTaxi});
+  }
+  const caught=meat?chance(.55):chance(.28);
+  if(!caught){
+    fx({mood:+6,trouble:1}); S.flags.smuggled=true;
+    award('冷や汗','申告すべき物を持って緑の通路を抜けた');
+    logit('申告が必要な物を持って緑の通路を通過した');
+    return resolveScene({eyebrow:'NOTHING TO DECLARE',title:'何も聞かれなかった',art:art('😬 🟩','PASSED'),
+      body:`<div class="flash warn">職員の前を3秒で通り過ぎた。誰も呼び止めなかった。
+        自動ドアの外に出た瞬間に、心臓の音がようやく聞こえた。<b>運が良かっただけだ。</b></div>`,
+      label:'到着ロビーへ',go:pTaxi});
+  }
+  let fine=0,b='';
+  if(meat){ fine+=18000; b+=`<div class="flash bad">ビーグル犬が自分のバッグの前で座り込み、尻尾を振った。
+    ジャーキーが出てきた。<b>動物検疫違反</b>として没収＋過料 ${yen(18000)}。犬は悪くない。</div>`; }
+  if(alc>2){ fine+=12000; b+=`<div class="flash bad">バッグを開けられ、ウイスキー${alc}本が並べられた。超過分は没収、過料 ${yen(12000)}。</div>`; }
+  if(high){ fine+=20000; b+=`<div class="flash bad">腕時計の箱とレシートを見つけられた。<b>無申告の高額品</b>として、税額に加えて過料 ${yen(20000)}。</div>`; }
+  tick(50); fx({money:-fine,mood:-25,stam:-8,trouble:2});
+  award('緑の通路で捕まる','無申告で緑の通路を通り、検査で見つかった');
+  logit(`税関で無申告が発覚（過料 ${yen(fine)}）`);
+  resolveScene({eyebrow:'INSPECTION',title:'「Sir, this way please.」',
+    art:art('🚨 🧳',`過料 ${yen(fine)} · 50分`),
+    body:b+`<p>金属の台の上で、スーツケースの中身が全部並べられた。下着まで。
+      書類に署名し、カードで過料を払う。<b>税関で節約しようとするのは、いちばん高い買い物だ。</b></p>`,
+    label:'到着ロビーへ',go:pTaxi});
+}
+
+/* ============================================================ 16. タクシー／市内へ */
+function pTaxi(){
+  S.tl=12;
+  const simOK=!!S.items['sim'];
+  const cash=S.cash;
+  scene({eyebrow:'STEP 13 · TO THE CITY',title:'到着ロビー ─ 市内までの最後の20km',
+    sub:`バルセロナ・エルプラット空港 T1 到着ロビー。現地時間 ${hm(S.clock+AP.BCN.off)}。ホテルは市内中心部。`,
+    art:art('🚕 🚆 📱',`現金 ${eur(S.cash)} · 所持金 ${yen(S.money)}`),
+    body:`<p>自動ドアを出た瞬間に、数人の男が「タクシー？タクシー？」と寄ってくる。
+      その奥に正規タクシーの乗り場を示す黄色い標識、反対側に鉄道とバスの案内板が見える。</p>
+      ${simOK?'<div class="flash good">eSIMを買っておいたので、ロビーを出た瞬間にスマホが現地の電波を拾った。地図も配車アプリも動く。</div>'
+        :'<div class="flash warn">現地の電波がない。空港の無料Wi-Fiは、メール認証に10分ほどかかりそうだ。</div>'}
+      ${cash?'':'<div class="flash warn">ユーロの現金を持っていない。現金のみの選択肢は選べない。</div>'}`,
+    choices:[
+      {icon:'🚕',label:'正規タクシー乗り場に並ぶ',hint:'黒と黄色の車体、ルーフの緑ランプ、メーター。空港から市内は定額 €39、カードも使える。',
+        meta:eur(39),meta2:'25分',
+        go:()=>{ tick(25);
+          const pay=cash>=39?{cash:-39}:{money:-39*RATE_CITY};
+          fx(Object.assign({mood:+8,exp:1},pay));
+          logit('正規タクシーで市内へ（€39）');
+          arriveCity('正規タクシーは12台が列をなしていて、2分で順番が来た。運転手は黙ってメーターを倒し、空港定額料金の表を指で示した。<br>高速に乗り、丘の上に街が見えてくる。<b>何も起こらないことの価値</b>を、こういうときに知る。',25);}},
+      {icon:'📱',label:'配車アプリで呼ぶ',hint: simOK?'アプリで呼べば €28、料金は事前確定でカード決済。到着時間も見える。':'先に空港Wi-Fiに繋ぐ必要がある（+12分）。',
+        meta:eur(28),meta2:simOK?'22分':'34分',
+        go:()=>{ const extra=simOK?0:12; tick(22+extra);
+          if(!simOK) fx({mood:-4});
+          fx({money:-28*RATE_CITY,mood:+6,exp:1});
+          logit(`配車アプリで市内へ（€28${extra?'・Wi-Fi設定に12分':''}）`);
+          arriveCity(`${simOK?'アプリで呼んだ車は4分で到着した。料金は乗る前から確定している。'
+            :'空港Wi-Fiのメール認証に12分かかったが、なんとかアプリで車を呼べた。'}
+            後席に座り、運転手と一言も交わさずに市内へ。<b>値段交渉のない移動</b>は、それ自体が旅のご褒美だ。`,22+extra);}},
+      {icon:'🚆',label:'空港鉄道で市内へ',hint:'€6弱。乗り換えが1回あり、スーツケースを持って階段を上下する。',
+        meta:eur(6),meta2:'45分',lock:(!cash&&!simOK)?'券売機は現金かタッチ決済。どちらも用意がない':null,
+        go:()=>{ tick(45);
+          const pay=cash>=6?{cash:-6}:{money:-6*RATE_CITY};
+          fx(Object.assign({stam:-10,mood:+2,exp:3},pay));
+          award('公共交通で市内へ','空港から鉄道で市内に入った');
+          logit('空港鉄道で市内へ（€6）');
+          arriveCity('券売機の前で10分迷い、ホームでさらに8分待った。車内は週末の観光客で満員で、スーツケースを足の間に挟んで立つ。<br>乗り換えの階段にエスカレーターはなかった。<b>節約の代償はいつも体力で支払われる。</b>それでも、窓の外を流れる最初の街並みは、タクシーの後席より旅の実感がある。',45);}},
+      {icon:'🤝',label:'声をかけてきた男についていく',hint:'「メーターより安いよ、€40で市内まで」と言っている。車は乗り場ではなく、立体駐車場の2階にあるという。',
+        meta:'€40?',meta2:'リスクあり',
+        go:touts}
+    ]});
+}
+function touts(){
+  tick(12);
+  scene({eyebrow:'UNLICENSED',title:'立体駐車場の2階',
+    art:art('🚗 💬','NO METER · NO RECEIPT'),
+    body:`<div class="flash warn">案内されたのは乗り場ではなく薄暗い駐車場だった。白いワゴン。ルーフにランプはなく、メーターもない。
+      スーツケースを積み込まれた後で、男がこう言う。<br><b>「市内まで €120。荷物代込みでね」</b></div>
+      <p>さっき聞いた金額の3倍だ。彼は笑っているが、荷物はもう後ろのドアの中にある。</p>`,
+    choices:[
+      {icon:'🗣️',label:'「€40と言ったはずだ」と突っぱねて降りる',hint:'荷物を自分で出して、正規の乗り場に戻る。気分は悪いが財布は守れる。',
+        go:()=>{ tick(16); fx({mood:-12,stam:-6,trouble:1});
+          award('ぼったくり回避','白タクの料金交渉を蹴って正規タクシーに戻った');
+          logit('白タクの料金提示を拒否し、正規タクシー乗り場へ戻った');
+          const pay=S.cash>=39?{cash:-39}:{money:-39*RATE_CITY};
+          fx(Object.assign({},pay)); tick(25);
+          arriveCity('荷物を自分で引きずり出して、黄色い標識の方へ戻った。背中に何か言われたが、振り返らなかった。<br>正規タクシーの運転手にそのことを話したら、肩をすくめて「毎日いるよ」と言った。<b>28分と、それなりの精神力を支払った。</b>',41);}},
+      {icon:'💬',label:'€60まで値切って乗る',hint:'半分まで下げられるかもしれない。いずれにせよ正規料金より高い。',
+        go:()=>{ tick(22);
+          const price=chance(.6)?60:90;
+          const pay=S.cash>=price?{cash:-price}:{money:-price*RATE_CITY};
+          fx(Object.assign({mood:-8,exp:1,trouble:1},pay));
+          logit(`白タクと交渉し €${price} で市内へ`);
+          arriveCity(`${price===60?'粘って €60 まで下げた。':'「これ以上は無理だ」と言われ、€90 で手打ちにした。'}
+            車内にはタクシーメーターの代わりに芳香剤が3つ吊るされていて、高速を異常な速度で飛ばした。
+            ホテルの前で領収書を求めたら、「そういうのは無い」と言われた。<b>正規料金の${(price/39).toFixed(1)}倍</b>を払ったことになる。`,22);}},
+      {icon:'💳',label:'言われた €120 をそのまま払う',hint:'一番楽で、一番高い。旅の最初の夜に後味が残る。',
+        go:()=>{ tick(20);
+          const pay=S.cash>=120?{cash:-120}:{money:-120*RATE_CITY};
+          fx(Object.assign({mood:-18,trouble:2},pay));
+          logit('白タクに €120 を支払った');
+          arriveCity('何も言わずに払った。ホテルのフロントで「空港から€120」と言ったら、スタッフが本当に気の毒そうな顔をした。<br><b>この話は、帰国後に何度も人に話すことになる。</b>',20);}}
+    ]});
+}
+
+/* ============================================================ 17. 結果 */
+function arriveCity(txt,min){
+  S.tl=12;
+  logit('市内のホテルにチェックイン ─ 旅程完了');
+  resolveScene({eyebrow:'ARRIVED',title:'ホテルのフロント',
+    art:art('🏨 🌇',`${hm(S.clock+AP.BCN.off)} CET · 旅程完了`),
+    body:`<p>${txt}</p>
+      <div class="flash good">「ようこそ。パスポートをお預かりします」。
+      カードキーを受け取り、部屋のドアを開け、スーツケースを倒すように置いて、ベッドに座る。
+      ${S.flags.bagLost?'手元には機内持込のバッグだけ。スーツケースは明日届くという。':''}
+      窓を開けると、${hm(S.clock+AP.BCN.off)}の街の音が入ってきた。<b>到着だ。</b></div>`,
+    label:'旅の総括を見る',go:pResult});
+}
+function pResult(){
+  const dur=S.clock-(S.startClock||17*60+30);
+  const left=S.money+Math.round(S.cash*RATE_CITY);
+  const sc={
+    comfort:Math.round(S.mood),
+    body:Math.round(S.stamina),
+    thrift:clamp(Math.round(left/1800)),
+    rich:clamp(S.exp*4),
+    jet:clamp(Math.round(S.sleepTotal*11)),
+    smooth:clamp(100-S.trouble*18)
+  };
+  const total=Math.round(sc.comfort*1.1+sc.body*1.0+sc.thrift*0.9+sc.rich*1.3+sc.jet*0.9+sc.smooth*0.8);
+  S.score=total;
+  const rank= total>=485?'S':total>=420?'A':total>=350?'B':total>=280?'C':'D';
+  const cm={
+    S:'完璧な国際線。手続きは滞らず、体は休め、金は残り、見るべきものは全部見た。あなたは空港という装置を使いこなしている。',
+    A:'非常に良い旅。いくつかの小さな不運はあったが、判断はおおむね正しかった。到着した夜から動ける体力が残っている。',
+    B:'まずまずの旅。誰にでも起こることが、順番に起こっただけだ。次はラウンジと睡眠にもう少し時間を割きたい。',
+    C:'疲れる旅になった。空港で失った時間と、客室で削られた体力が、到着後の初日に効いてくる。',
+    D:'生還したこと自体が成果だ。手続き、座席、荷物、税関。どこかでもう少し慎重であれば、別の旅になっていた。'
+  }[rank];
+  const c=CLASSES[S.cls];
+  if(S.mood>=85) award('上機嫌のまま到着','気分85以上でホテルに到着した');
+  if(S.stamina>=80) award('鉄の旅人','体力80以上でホテルに到着した');
+  if(S.trouble===0) award('無事故無違反','トラブルをひとつも起こさずに市内に到達した');
+  if(left>=300000) award('倹約家','旅費を30万円以上残して到着した');
+  if(S.cls==='economy'&&total>=370) award('エコノミーの達人','エコノミークラスでAランク以上を達成した');
+  const bar=(n,v)=>`<div class="scorebar"><span class="nm">${n}</span><span class="tr"><i style="width:${clamp(v)}%"></i></span><span class="vl">${v}</span></div>`;
+  const share=`国際線フライト・シミュレータ\n${c.name}クラスで 羽田→ドバイ→バルセロナ を踏破\n`
+    +`ランク ${rank}（${total}点）\n快適度 ${sc.comfort} / 体力 ${sc.body} / 旅の濃さ ${sc.rich}\n`
+    +`所要 ${Math.floor(dur/60)}時間${dur%60}分 / 残金 ${yen(left)} / トラブル ${S.trouble}件\n`
+    +`実績 ${S.ach.length}個: ${S.ach.slice(0,3).map(a=>a.n).join('・')}${S.ach.length>3?' ほか':''}`;
+  scene({eyebrow:'JOURNEY COMPLETE · HND → DXB → BCN',title:'旅の総括',
+    art:`<div class="rank">RANK ${rank}</div><div class="cap">${total} POINTS · ${c.name}クラス</div>`,
+    body:`<p>${cm}</p>
+      <div class="hr"></div>
+      ${bar('快適度',sc.comfort)}${bar('体力',sc.body)}${bar('節約',sc.thrift)}
+      ${bar('旅の濃さ',sc.rich)}${bar('時差への適応',sc.jet)}${bar('段取りの良さ',sc.smooth)}
+      <div class="hr"></div>
+      <div class="kv"><span>搭乗クラス</span><b>${c.name}（運賃 ${yen(c.fare)}）</b></div>
+      <div class="kv"><span>座席</span><b>${S.seat?S.seat.id:'—'}</b></div>
+      <div class="kv"><span>家を出てから</span><b>${Math.floor(dur/60)}時間${dur%60}分</b></div>
+      <div class="kv"><span>機内睡眠（品質込み）</span><b>${S.sleepTotal.toFixed(1)}時間ぶん</b></div>
+      <div class="kv"><span>残った旅費</span><b>${yen(left)}</b></div>
+      <div class="kv"><span>トラブル</span><b>${S.trouble}件</b></div>
+      <div class="kv"><span>観た映画</span><b>${S.moviesSeen.length}本${S.moviesSeen.length?'（'+S.moviesSeen.join('、')+'）':''}</b></div>
+      <div class="hr"></div>
+      <p><b>獲得した実績 ${S.ach.length} 個</b></p>
+      <div class="ach">${S.ach.map(a=>`<div class="achi"><b>${a.n}</b>${a.d}</div>`).join('')||'<div class="achi">実績なし</div>'}</div>
+      <div class="hr"></div>
+      <p><b>記録を共有する</b></p>
+      <textarea class="share" id="sharebox" readonly>${esc(share)}</textarea>`,
+    choices:[
+      {icon:'📋',label:'記録をコピーする',go:()=>{
+        const t=$('#sharebox'); t.select();
+        try{ navigator.clipboard.writeText(t.value); }catch(e){ try{document.execCommand('copy');}catch(e2){} }
+        alert('記録をコピーしました');}},
+      {icon:'🔁',label:'別のクラスでもう一度飛ぶ',cls:'primary',go:pTitle}
+    ]});
+  logit(`ランク ${rank}（${total}点）で旅程を完了`);
+}
+
+/* ============================================================ boot */
+resetState(); renderLog(); pTitle();
+</script>
+</body>
+</html>
