@@ -198,9 +198,14 @@ AIのアプローチ:
       .panel { padding: 10px 12px; }
       .controls-hint { font-size: 11px; }
     }
+    #speed-fx {
+      position: fixed; inset: 0; width: 100%; height: 100%;
+      pointer-events: none; z-index: 6; mix-blend-mode: screen;
+    }
   </style>
 </head>
 <body>
+  <canvas id="speed-fx"></canvas>
   <div id="hud">
     <div class="top-row">
       <div class="panel">
@@ -235,10 +240,12 @@ AIのアプローチ:
         <div><span class="k">A</span><span class="k">D</span> / <span class="k">←</span><span class="k">→</span> カービングターン（空中スピン）</div>
         <div><span class="k">W</span> / <span class="k">↑</span> 前進スケーティング・クラウチング加速</div>
         <div><span class="k">S</span> / <span class="k">↓</span> ブレーキ（停止・低速時は後ろ漕ぎ）</div>
-        <div><span class="k">Space</span> / <span class="k">J</span> ジャンプ（車・建物・屋上への飛び乗り可）　<span class="k">B</span> スキー/スノボ切替　<span class="k">C</span> 視点　<span class="k">R</span> 復帰</div>
+        <div><span class="k">Space</span> / <span class="k">J</span> ジャンプ（車・建物・屋上への飛び乗り可）　<span class="k">B</span> スキー/スノボ　<span class="k">T</span> 時間帯　<span class="k">C</span> 視点　<span class="k">R</span> 復帰</div>
       </div>
       <div class="toolbar">
         <button class="tbtn" id="gear-btn">GEAR: SKI</button>
+        <button class="tbtn active" id="fx-btn">FX: CINEMA</button>
+        <button class="tbtn active" id="sky-btn">SKY: DAY</button>
         <button class="tbtn active" id="traffic-btn">TRAFFIC: ON</button>
         <button class="tbtn active" id="hd-btn">HD: ON</button>
         <button class="tbtn active" id="sound-btn">SOUND ON</button>
@@ -356,6 +363,10 @@ AIのアプローチ:
     import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
     import { DRACOLoader } from 'three/addons/loaders/DRACOLoader.js';
     import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js';
+    import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
+    import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
+    import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
+    import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
 
     /* =========================================================================
        1. CONFIGURATION (Real-feel Alpine Carving Parameters)
@@ -371,11 +382,11 @@ AIのアプローチ:
     const WORLD_HALF_W = 260;
 
     /* =========================================================================
-       2. THREE.JS SCENE & ATMOSPHERE
+       2. THREE.JS SCENE, CINEMATIC BLOOM, IBL REFLECTIONS & ALPINE SKY THEMES
        ========================================================================= */
     const scene = new THREE.Scene();
     scene.background = new THREE.Color(0x9ec7f0);
-    scene.fog = new THREE.FogExp2(0xb6d6f5, 0.0022);
+    scene.fog = new THREE.FogExp2(0xb6d6f5, 0.0020);
 
     const camera = new THREE.PerspectiveCamera(64, window.innerWidth / window.innerHeight, 0.1, 3500);
     const renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
@@ -384,31 +395,99 @@ AIのアプローチ:
     renderer.shadowMap.enabled = true;
     renderer.shadowMap.type = THREE.PCFSoftShadowMap;
     renderer.toneMapping = THREE.ACESFilmicToneMapping;
-    renderer.toneMappingExposure = 1.06;
+    renderer.toneMappingExposure = 1.04;
     document.body.appendChild(renderer.domElement);
 
-    // Sky Dome Gradient
-    const skyCanvas = document.createElement('canvas');
-    skyCanvas.width = 4; skyCanvas.height = 256;
-    const sctx = skyCanvas.getContext('2d');
-    const sgrad = sctx.createLinearGradient(0, 0, 0, 256);
-    sgrad.addColorStop(0.0, '#1e4e8c');
-    sgrad.addColorStop(0.38, '#5b9bd5');
-    sgrad.addColorStop(0.68, '#b9daf6');
-    sgrad.addColorStop(0.84, '#e6f1fb');
-    sgrad.addColorStop(1.0, '#d8e7f5');
-    sctx.fillStyle = sgrad;
-    sctx.fillRect(0, 0, 4, 256);
-    const skyTex = new THREE.CanvasTexture(skyCanvas);
-    const skyDome = new THREE.Mesh(
-      new THREE.SphereGeometry(2600, 24, 16),
-      new THREE.MeshBasicMaterial({ map: skyTex, side: THREE.BackSide, fog: false })
-    );
+    // Cinematic Post-Processing (UnrealBloomPass for alpenglow sun, nighter city windows, headlights & sparkling snow!)
+    let cinemaFxEnabled = true;
+    const composer = new EffectComposer(renderer);
+    composer.setPixelRatio(Math.min(window.devicePixelRatio, 1.5));
+    composer.setSize(window.innerWidth, window.innerHeight);
+    composer.addPass(new RenderPass(scene, camera));
+    const bloomPass = new UnrealBloomPass(new THREE.Vector2(window.innerWidth, window.innerHeight), 0.28, 0.55, 0.86);
+    composer.addPass(bloomPass);
+    composer.addPass(new OutputPass());
+
+    // Shared real-time Snow Accumulation + Reflective Glass + Night Window Shader Uniforms
+    let hiResMode = true;
+    const snowUniforms = {
+      uSnowAmount: { value: 0.85 },
+      uSnowUp: { value: new THREE.Vector3(0, Math.cos(SLOPE_ANGLE), -Math.sin(SLOPE_ANGLE)) },
+      uHiDetail: { value: 1.0 },
+      uNightMix: { value: 0.14 }
+    };
+
+    // Atmospheric Sky Dome Shader (Bluebird Alpine Day / Alpenglow Sunset / Starry Hokkaido Nighter!)
+    const skyUniforms = {
+      uTop: { value: new THREE.Color(0x164a94) },
+      uMid: { value: new THREE.Color(0x5ea3e6) },
+      uHor: { value: new THREE.Color(0xd8eeff) },
+      uSunDir: { value: new THREE.Vector3(0.45, 0.65, -0.60).normalize() },
+      uSunCol: { value: new THREE.Color(0xfff5dc) },
+      uNight: { value: 0.14 }
+    };
+    const skyMat = new THREE.ShaderMaterial({
+      side: THREE.BackSide, depthWrite: false, fog: false, uniforms: skyUniforms,
+      vertexShader: `varying vec3 vP; void main(){ vP = position; gl_Position = projectionMatrix * modelViewMatrix * vec4(position,1.0); }`,
+      fragmentShader: `
+        uniform vec3 uTop, uMid, uHor, uSunDir, uSunCol;
+        uniform float uNight;
+        varying vec3 vP;
+        void main(){
+          vec3 dir = normalize(vP);
+          float h = clamp(dir.y, 0.0, 1.0);
+          vec3 c = mix(uHor, uMid, smoothstep(0.0, 0.25, h));
+          c = mix(c, uTop, smoothstep(0.22, 0.78, h));
+          float sunDot = max(0.0, dot(dir, normalize(uSunDir)));
+          float halo = pow(sunDot, 12.0) * mix(0.55, 0.16, uNight);
+          float disc = smoothstep(0.9968, 0.9993, sunDot) * mix(2.2, 1.15, uNight);
+          c += uSunCol * (halo + disc);
+          if (uNight > 0.7 && h > 0.12) {
+            vec2 sp = floor(dir.xz / max(0.18, dir.y) * 95.0);
+            float sh = fract(sin(dot(sp, vec2(127.1, 311.7))) * 43758.5453);
+            c += vec3(0.86, 0.94, 1.0) * step(0.994, sh) * (uNight - 0.7) * 2.6 * smoothstep(0.12, 0.42, h);
+          }
+          gl_FragColor = vec4(c, 1.0);
+        }`
+    });
+    const skyDome = new THREE.Mesh(new THREE.SphereGeometry(2600, 32, 20), skyMat);
     scene.add(skyDome);
 
-    // Lighting (Crisp alpine winter sunlight + cool sky hemisphere)
-    scene.add(new THREE.HemisphereLight(0xdaf0ff, 0x7b96b8, 0.85));
-    const sun = new THREE.DirectionalLight(0xfff5e4, 1.45);
+    // High-altitude drifting alpine winter clouds
+    const cloudGroup = new THREE.Group();
+    const cloudMat = new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.34, depthWrite: false });
+    const cloudGeo = new THREE.SphereGeometry(1, 10, 7);
+    for (let i = 0; i < 24; i++) {
+      const cl = new THREE.Group();
+      const ang = (i / 24) * Math.PI * 2 + (i % 3) * 0.22;
+      const rad = 240 + (i % 5) * 110;
+      cl.position.set(Math.cos(ang) * rad, 240 + (i % 4) * 42, Math.sin(ang) * rad);
+      for (let p = 0; p < 3; p++) {
+        const puff = new THREE.Mesh(cloudGeo, cloudMat);
+        puff.position.set((p - 1) * 30, (p % 2) * 6, (p - 1) * 10);
+        puff.scale.set(38 + (p === 1 ? 16 : 0), 10 + (p === 1 ? 4 : 0), 22);
+        cl.add(puff);
+      }
+      cloudGroup.add(cl);
+    }
+    scene.add(cloudGroup);
+
+    // Real-time PMREM IBL Sky Environment Reflections (makes goggles, ski bases & glass city towers gleam!)
+    const pmremGen = new THREE.PMREMGenerator(renderer);
+    pmremGen.compileEquirectangularShader();
+    const envScene = new THREE.Scene();
+    envScene.add(new THREE.Mesh(new THREE.SphereGeometry(20, 24, 14), skyMat));
+    let currentEnvRT = null;
+    function rebuildSkyEnvironment() {
+      if (currentEnvRT) currentEnvRT.dispose();
+      currentEnvRT = pmremGen.fromScene(envScene, 0.04);
+      scene.environment = currentEnvRT.texture;
+    }
+
+    // Lighting (Dynamic Alpine Day / Alpenglow Sunset / Starry Nighter)
+    const hemiLight = new THREE.HemisphereLight(0xdaf0ff, 0x7b96b8, 0.88);
+    scene.add(hemiLight);
+    const sun = new THREE.DirectionalLight(0xfff5e4, 1.50);
     sun.position.set(140, 260, 120);
     sun.castShadow = true;
     sun.shadow.mapSize.set(2048, 2048);
@@ -422,6 +501,85 @@ AIのアプローチ:
     sun.shadow.bias = -0.0005;
     scene.add(sun);
     scene.add(sun.target);
+
+    const SKY_THEMES = [
+      {
+        label: 'SKY: DAY', top: 0x164a94, mid: 0x5ea3e6, hor: 0xd8eeff, fog: 0xb8d7f5, fogDens: 0.0019,
+        hemiTop: 0xe2f4ff, hemiBot: 0x7b96b8, hemiInt: 0.90,
+        sunCol: 0xfff5e4, sunInt: 1.50, sunPos: [140, 240, -140], nightMix: 0.14, exposure: 1.03,
+        bloomStr: 0.24, bloomThresh: 0.88, cloudCol: 0xffffff, cloudOp: 0.34
+      },
+      {
+        label: 'SKY: SUNSET', top: 0x192b58, mid: 0x7e4c7e, hor: 0xff8d56, fog: 0xd48d78, fogDens: 0.0021,
+        hemiTop: 0xffd5b0, hemiBot: 0x3b486b, hemiInt: 0.90,
+        sunCol: 0xffc184, sunInt: 1.75, sunPos: [200, 110, -180], nightMix: 0.54, exposure: 1.04,
+        bloomStr: 0.42, bloomThresh: 0.80, cloudCol: 0xffc9ae, cloudOp: 0.30
+      },
+      {
+        label: 'SKY: NIGHTER', top: 0x050916, mid: 0x0e1e3d, hor: 0x203a68, fog: 0x0e1b33, fogDens: 0.0024,
+        hemiTop: 0x6286bd, hemiBot: 0x182338, hemiInt: 0.78,
+        sunCol: 0xa2c8ff, sunInt: 1.05, sunPos: [-130, 210, -140], nightMix: 0.96, exposure: 1.10,
+        bloomStr: 0.68, bloomThresh: 0.68, cloudCol: 0x4b648f, cloudOp: 0.16
+      }
+    ];
+    let skyThemeIdx = 0;
+    function applySkyTheme(idx) {
+      skyThemeIdx = idx % SKY_THEMES.length;
+      const t = SKY_THEMES[skyThemeIdx];
+      skyUniforms.uTop.value.setHex(t.top);
+      skyUniforms.uMid.value.setHex(t.mid);
+      skyUniforms.uHor.value.setHex(t.hor);
+      skyUniforms.uSunDir.value.set(t.sunPos[0], t.sunPos[1], t.sunPos[2]).normalize();
+      skyUniforms.uSunCol.value.setHex(t.sunCol);
+      skyUniforms.uNight.value = t.nightMix;
+      snowUniforms.uNightMix.value = t.nightMix;
+      cloudMat.color.setHex(t.cloudCol);
+      cloudMat.opacity = t.cloudOp;
+      bloomPass.strength = t.bloomStr;
+      bloomPass.threshold = t.bloomThresh;
+      scene.background = new THREE.Color(t.fog);
+      scene.fog = new THREE.FogExp2(t.fog, t.fogDens);
+      hemiLight.color.setHex(t.hemiTop);
+      hemiLight.groundColor.setHex(t.hemiBot);
+      hemiLight.intensity = t.hemiInt;
+      sun.color.setHex(t.sunCol);
+      sun.intensity = t.sunInt;
+      sun.userData.offset = t.sunPos;
+      renderer.toneMappingExposure = t.exposure;
+      rebuildSkyEnvironment();
+      document.getElementById('sky-btn').textContent = t.label;
+    }
+    applySkyTheme(0);
+
+    // Radial Speed-Lines 2D Overlay Canvas (activates smoothly above 64 km/h!)
+    const speedCanvas = document.getElementById('speed-fx');
+    const speedCtx = speedCanvas.getContext('2d');
+    function resizeSpeedCanvas() {
+      speedCanvas.width = window.innerWidth;
+      speedCanvas.height = window.innerHeight;
+    }
+    resizeSpeedCanvas();
+    function drawSpeedLines(kmh, time) {
+      speedCtx.clearRect(0, 0, speedCanvas.width, speedCanvas.height);
+      const intensity = THREE.MathUtils.clamp((kmh - 62) / 42, 0, 1);
+      if (intensity <= 0.01) return;
+      const cx = speedCanvas.width * 0.5, cy = speedCanvas.height * 0.5;
+      const maxR = Math.hypot(cx, cy);
+      const count = 40;
+      speedCtx.lineCap = 'round';
+      for (let i = 0; i < count; i++) {
+        const ang = (i / count) * Math.PI * 2 + Math.sin(time * 9 + i * 3.1) * 0.032;
+        const pulse = 0.5 + 0.5 * Math.sin(time * 22 + i * 5.3);
+        const rIn = maxR * (0.60 + pulse * 0.14 - intensity * 0.12);
+        const rOut = maxR * 1.04;
+        speedCtx.strokeStyle = `rgba(205, 240, 255, ${(0.07 + pulse * 0.20) * intensity})`;
+        speedCtx.lineWidth = 1.1 + pulse * 1.6 * intensity;
+        speedCtx.beginPath();
+        speedCtx.moveTo(cx + Math.cos(ang) * rIn, cy + Math.sin(ang) * rIn);
+        speedCtx.lineTo(cx + Math.cos(ang) * rOut, cy + Math.sin(ang) * rOut);
+        speedCtx.stroke();
+      }
+    }
 
     // Sloped World Root (slope-local X: right, Y: normal to snow, -Z: downhill)
     const worldGroup = new THREE.Group();
@@ -892,27 +1050,97 @@ AIのアプローチ:
     torsoPivot.position.set(0, 0.98, 0.04);
     stanceYawGroup.add(torsoPivot);
 
-    const torso = new THREE.Mesh(new THREE.BoxGeometry(0.48, 0.64, 0.28), jacketMat);
-    torso.position.set(0, 0.32, 0);
+    // Sculpted Athletic Alpine Jacket + Shoulder Pads + Dynamic 12-Node Flowing Physics Scarf!
+    const torso = new THREE.Mesh(new THREE.CapsuleGeometry(0.22, 0.28, 8, 16), jacketMat);
+    torso.scale.set(1.14, 1.0, 0.74);
+    torso.position.set(0, 0.34, 0);
     torso.castShadow = true;
-    torsoPivot.add(torso);
+    const waistTrim = new THREE.Mesh(new THREE.CylinderGeometry(0.20, 0.18, 0.14, 14), pantsMat);
+    waistTrim.scale.set(1.1, 1.0, 0.78);
+    waistTrim.position.set(0, 0.08, 0);
+    torsoPivot.add(torso, waistTrim);
 
-    // High-contrast racing back stripe + scarf tail
-    const stripeBack = new THREE.Mesh(new THREE.BoxGeometry(0.5, 0.12, 0.29), new THREE.MeshStandardMaterial({ color: 0x43d9c8, roughness: 0.5 }));
+    [-1, 1].forEach(s => {
+      const sh = new THREE.Mesh(new THREE.SphereGeometry(0.092, 12, 10), jacketMat);
+      sh.position.set(s * 0.27, 0.56, 0);
+      torsoPivot.add(sh);
+    });
+
+    // High-contrast glowing racing stripe (blooms softly in Nighter mode!)
+    const stripeBack = new THREE.Mesh(
+      new THREE.CylinderGeometry(0.225, 0.225, 0.11, 16),
+      new THREE.MeshStandardMaterial({ color: 0x43d9c8, emissive: 0x165c58, roughness: 0.38 })
+    );
+    stripeBack.scale.set(1.14, 1.0, 0.76);
     stripeBack.position.set(0, 0.42, 0);
     torsoPivot.add(stripeBack);
 
-    const scarfPivot = new THREE.Group();
-    scarfPivot.position.set(0, 0.64, 0.14);
-    const scarf = new THREE.Mesh(new THREE.BoxGeometry(0.14, 0.05, 0.55), new THREE.MeshStandardMaterial({ color: 0xff5a5f, roughness: 0.7 }));
-    scarf.position.set(0, 0, 0.26);
-    scarfPivot.add(scarf);
+    // Anchor for real-time 12-node dynamic flowing alpine scarf ribbon in world space!
+    const scarfPivot = new THREE.Object3D();
+    scarfPivot.position.set(0, 0.62, 0.15);
     torsoPivot.add(scarfPivot);
 
-    // Helmet & Goggles
+    const SCARF_SEGS = 12;
+    const scarfNodes = Array.from({ length: SCARF_SEGS }, () => new THREE.Vector3());
+    const scarfPosArr = new Float32Array((SCARF_SEGS - 1) * 6 * 3);
+    const scarfGeo = new THREE.BufferGeometry();
+    scarfGeo.setAttribute('position', new THREE.BufferAttribute(scarfPosArr, 3));
+    const scarfMesh = new THREE.Mesh(
+      scarfGeo,
+      new THREE.MeshStandardMaterial({ color: 0xff3b58, emissive: 0x480812, roughness: 0.55, side: THREE.DoubleSide })
+    );
+    scarfMesh.frustumCulled = false;
+    scene.add(scarfMesh);
+    let scarfInited = false;
+    function resetScarf() { scarfInited = false; }
+    function updateDynamicScarf(dt, time) {
+      const headW = new THREE.Vector3();
+      scarfPivot.getWorldPosition(headW);
+      if (!scarfInited) {
+        for (let i = 0; i < SCARF_SEGS; i++) scarfNodes[i].copy(headW).add(new THREE.Vector3(0, 0, i * 0.12));
+        scarfInited = true;
+      }
+      scarfNodes[0].copy(headW);
+      const segLen = 0.13;
+      const worldVel = new THREE.Vector3(player.vel.x, player.vy, player.vel.y).applyEuler(worldGroup.rotation);
+      const wx = -worldVel.x * 0.032 + Math.sin(time * 9.5) * 0.035;
+      const wy = -worldVel.y * 0.025 + 0.02 + Math.cos(time * 7.2) * 0.02;
+      const wz = -worldVel.z * 0.032 + 0.04;
+      for (let i = 1; i < SCARF_SEGS; i++) {
+        const prev = scarfNodes[i - 1], cur = scarfNodes[i];
+        cur.x += wx * dt * 12; cur.y += (wy - 0.10) * dt * 8; cur.z += wz * dt * 12;
+        const dx = cur.x - prev.x, dy = cur.y - prev.y, dz = cur.z - prev.z;
+        const d = Math.hypot(dx, dy, dz) || 1e-4;
+        cur.x = prev.x + (dx / d) * segLen;
+        cur.y = prev.y + (dy / d) * segLen;
+        cur.z = prev.z + (dz / d) * segLen;
+      }
+      const sideX = Math.cos(player.heading), sideZ = Math.sin(player.heading);
+      for (let i = 0; i < SCARF_SEGS - 1; i++) {
+        const a = scarfNodes[i], b = scarfNodes[i + 1];
+        const wA = 0.115 * (1 - (i / SCARF_SEGS) * 0.55);
+        const wB = 0.115 * (1 - ((i + 1) / SCARF_SEGS) * 0.55);
+        const o = i * 18;
+        const alx = a.x - sideX * wA, alz = a.z - sideZ * wA;
+        const arx = a.x + sideX * wA, arz = a.z + sideZ * wA;
+        const blx = b.x - sideX * wB, blz = b.z - sideZ * wB;
+        const brx = b.x + sideX * wB, brz = b.z + sideZ * wB;
+        scarfPosArr[o] = alx; scarfPosArr[o+1] = a.y; scarfPosArr[o+2] = alz;
+        scarfPosArr[o+3] = arx; scarfPosArr[o+4] = a.y; scarfPosArr[o+5] = arz;
+        scarfPosArr[o+6] = brx; scarfPosArr[o+7] = b.y; scarfPosArr[o+8] = brz;
+        scarfPosArr[o+9] = alx; scarfPosArr[o+10] = a.y; scarfPosArr[o+11] = alz;
+        scarfPosArr[o+12] = brx; scarfPosArr[o+13] = b.y; scarfPosArr[o+14] = brz;
+        scarfPosArr[o+15] = blx; scarfPosArr[o+16] = b.y; scarfPosArr[o+17] = blz;
+      }
+      scarfGeo.attributes.position.needsUpdate = true;
+      scarfGeo.computeVertexNormals();
+      scarfMesh.visible = playerRoot.visible;
+    }
+
+    // Helmet & Reflective Mirrored Alpine Goggles
     const headGroup = new THREE.Group();
     headGroup.position.set(0, 0.78, -0.02);
-    const helmet = new THREE.Mesh(new THREE.SphereGeometry(0.19, 16, 14), helmetMat);
+    const helmet = new THREE.Mesh(new THREE.SphereGeometry(0.19, 20, 16), helmetMat);
     helmet.castShadow = true;
     const goggles = new THREE.Mesh(new THREE.BoxGeometry(0.28, 0.11, 0.12), visorMat);
     goggles.position.set(0, 0.01, -0.15);
@@ -1246,6 +1474,7 @@ AIのアプローチ:
       if (!keys[e.code]) {
         if (e.code === 'Space' || e.code === 'KeyJ') jumpQueued = true;
         if (e.code === 'KeyB') setGearMode(gearMode === 'ski' ? 'board' : 'ski');
+        if (e.code === 'KeyT') { applySkyTheme(skyThemeIdx + 1); showCallout(SKY_THEMES[skyThemeIdx].label); }
         if (e.code === 'KeyC') cycleCamera();
         if (e.code === 'KeyR') resetRun();
       }
@@ -1323,6 +1552,19 @@ AIのアプローチ:
       setHiResMode(!hiResMode);
       showCallout(hiResMode ? 'HD TEXTURES ON' : 'STANDARD QUALITY');
     };
+    document.getElementById('sky-btn').onclick = () => {
+      initAudio();
+      applySkyTheme(skyThemeIdx + 1);
+      showCallout(SKY_THEMES[skyThemeIdx].label);
+    };
+    document.getElementById('fx-btn').onclick = () => {
+      initAudio();
+      cinemaFxEnabled = !cinemaFxEnabled;
+      const b = document.getElementById('fx-btn');
+      b.textContent = cinemaFxEnabled ? 'FX: CINEMA' : 'FX: LITE';
+      b.classList.toggle('active', cinemaFxEnabled);
+      showCallout(cinemaFxEnabled ? 'CINEMA BLOOM ON' : 'LITE MODE');
+    };
 
     document.getElementById('reset-btn').onclick = () => { initAudio(); resetRun(); };
     document.getElementById('f-restart').onclick = () => { initAudio(); resetRun(); };
@@ -1333,14 +1575,6 @@ AIのアプローチ:
     let worldMode = 'slope'; // 'slope' | 'glb'
     let glbTiltDeg = 8;
     let activeDownhillAccel = DOWNHILL_ACCEL;
-
-    // Shared real-time Snow Accumulation + HD Micro-Detail Shader Uniforms (works on ANY GLB material!)
-    let hiResMode = true;
-    const snowUniforms = {
-      uSnowAmount: { value: 0.85 },
-      uSnowUp: { value: new THREE.Vector3(0, Math.cos(SLOPE_ANGLE), -Math.sin(SLOPE_ANGLE)) },
-      uHiDetail: { value: 1.0 }
-    };
 
     function applyAnisoToMaterial(mat, aniso) {
       if (!mat) return;
@@ -1379,14 +1613,16 @@ AIのアプローチ:
       if (mat._snowPatched) return;
       if (!mat.isMeshStandardMaterial && !mat.isMeshPhysicalMaterial && !mat.isMeshLambertMaterial && !mat.isMeshPhongMaterial) return;
       mat._snowPatched = true;
+      if (mat.isMeshStandardMaterial) mat.envMapIntensity = 1.25;
       const hasTexMap = !!mat.map;
-      mat.customProgramCacheKey = () => hasTexMap ? 'city-ski-snow-hd-tex-v2' : 'city-ski-snow-hd-proc-v2';
+      mat.customProgramCacheKey = () => hasTexMap ? 'city-ski-snow-hd-tex-v3' : 'city-ski-snow-hd-proc-v3';
       const prevCompile = mat.onBeforeCompile;
       mat.onBeforeCompile = (shader, rendererRef) => {
         if (prevCompile) prevCompile(shader, rendererRef);
         shader.uniforms.uSnowAmount = snowUniforms.uSnowAmount;
         shader.uniforms.uSnowUp = snowUniforms.uSnowUp;
         shader.uniforms.uHiDetail = snowUniforms.uHiDetail;
+        shader.uniforms.uNightMix = snowUniforms.uNightMix;
         shader.vertexShader = shader.vertexShader
           .replace('#include <common>', `#include <common>
             varying vec3 vSnowNormal;
@@ -1400,21 +1636,25 @@ AIのアプローチ:
             // Subtle high-frequency facade & stone micro-grain on textured LOD2 photos
             float texGrain = (fract(sin(dot(floor(vSnowWorldPos.xz * 4.5 + vSnowWorldPos.y * 4.5), vec2(12.9898,78.233))) * 43758.5453) - 0.5) * 0.045 * uHiDetail;
             diffuseColor.rgb *= (1.0 + texGrain);` : `
-            // Synthesize crisp architectural glass windows & floor ledges on untextured LOD1 blocks!
+            // Synthesize reflective architectural glass windows & glowing nighter lights on untextured city blocks!
             float wallMask = (1.0 - smoothstep(0.25, 0.55, abs(sUp))) * uHiDetail;
+            float cityIsGlass = 0.0;
             if (wallMask > 0.01) {
               float horiz = abs(vSnowNormal.x) > abs(vSnowNormal.z) ? vSnowWorldPos.z : vSnowWorldPos.x;
               float wy = vSnowWorldPos.y;
               float fx = fract(horiz * 0.34);
               float fy = fract(wy * 0.28);
-              float isWin = step(0.16, fx) * step(fx, 0.84) * step(0.24, fy) * step(fy, 0.82);
+              float isWin = step(0.15, fx) * step(fx, 0.85) * step(0.22, fy) * step(fy, 0.84);
               float isLedge = 1.0 - smoothstep(0.0, 0.08, fy);
               vec2 cellId = vec2(floor(horiz * 0.34), floor(wy * 0.28));
               float winHash = fract(sin(dot(cellId, vec2(127.1, 311.7))) * 43758.5453);
-              vec3 winDark = mix(vec3(0.14, 0.22, 0.34), vec3(0.24, 0.36, 0.52), fy);
-              vec3 winLit  = mix(vec3(0.98, 0.88, 0.66), vec3(0.80, 0.91, 1.0), step(0.84, winHash));
-              vec3 winCol  = mix(winDark, winLit, step(0.64, winHash));
-              vec3 facadeCol = mix(diffuseColor.rgb * (0.94 - isLedge * 0.14), winCol, isWin * 0.88);
+              float litProb = mix(0.22, 0.66, uNightMix);
+              float isLit = step(1.0 - litProb, winHash);
+              cityIsGlass = isWin * wallMask * (1.0 - isLit * 0.65);
+              vec3 winDark = mix(vec3(0.14, 0.24, 0.38), vec3(0.32, 0.48, 0.66), fy);
+              vec3 winLit  = mix(vec3(1.0, 0.86, 0.56), vec3(0.72, 0.94, 1.0), step(0.82, fract(winHash * 17.3)));
+              vec3 winCol  = mix(winDark, winLit, isLit);
+              vec3 facadeCol = mix(diffuseColor.rgb * (0.94 - isLedge * 0.16), winCol, isWin * 0.90);
               diffuseColor.rgb = mix(diffuseColor.rgb, facadeCol, wallMask);
             }`;
         shader.fragmentShader = shader.fragmentShader
@@ -1422,6 +1662,7 @@ AIのアプローチ:
             uniform float uSnowAmount;
             uniform vec3 uSnowUp;
             uniform float uHiDetail;
+            uniform float uNightMix;
             varying vec3 vSnowNormal;
             varying vec3 vSnowWorldPos;
             varying vec3 vSnowLocalPos;`)
@@ -1440,7 +1681,25 @@ AIのアプローチ:
           .replace('#include <roughnessmap_fragment>', `#include <roughnessmap_fragment>
             float sUpR = dot(normalize(vSnowNormal), normalize(uSnowUp));
             float sMaskR = smoothstep(0.38, 0.76, sUpR) * uSnowAmount;
-            roughnessFactor = mix(roughnessFactor, 0.78, sMaskR);`);
+            ${hasTexMap ? '' : `roughnessFactor = mix(roughnessFactor, 0.12, cityIsGlass);`}
+            roughnessFactor = mix(roughnessFactor, 0.78, sMaskR);`)
+          .replace('#include <metalnessmap_fragment>', `#include <metalnessmap_fragment>
+            ${hasTexMap ? '' : `metalnessFactor = mix(metalnessFactor, 0.85, cityIsGlass);`}`)
+          .replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>
+            ${hasTexMap ? '' : `
+            float eUp = dot(normalize(vSnowNormal), normalize(uSnowUp));
+            float eWall = (1.0 - smoothstep(0.25, 0.55, abs(eUp))) * uHiDetail;
+            if (eWall > 0.01 && uNightMix > 0.22) {
+              float eh = abs(vSnowNormal.x) > abs(vSnowNormal.z) ? vSnowWorldPos.z : vSnowWorldPos.x;
+              float efx = fract(eh * 0.34);
+              float efy = fract(vSnowWorldPos.y * 0.28);
+              float eWin = step(0.15, efx) * step(efx, 0.85) * step(0.22, efy) * step(efy, 0.84);
+              vec2 eCell = vec2(floor(eh * 0.34), floor(vSnowWorldPos.y * 0.28));
+              float eHash = fract(sin(dot(eCell, vec2(127.1, 311.7))) * 43758.5453);
+              float eLit = step(1.0 - mix(0.22, 0.66, uNightMix), eHash);
+              vec3 eCol = mix(vec3(1.15, 0.82, 0.44), vec3(0.58, 0.96, 1.25), step(0.82, fract(eHash * 17.3)));
+              totalEmissiveRadiance += eCol * eWin * eLit * eWall * uNightMix * 1.1;
+            }`}`);
       };
       mat.needsUpdate = true;
     }
@@ -1931,6 +2190,7 @@ AIのアプローチ:
       camHeading = sp.heading;
       camInited = false;
       clearTracks();
+      resetScarf();
       document.getElementById('finish-modal').classList.remove('open');
     }
 
@@ -3064,6 +3324,7 @@ AIのアプローチ:
       player.finished = false;
       gates.forEach(g => { g.cleared = false; g.flag.material.opacity = 0.72; });
       clearTracks();
+      resetScarf();
       document.getElementById('finish-modal').classList.remove('open');
       camHeading = 0;
     }
@@ -3685,17 +3946,23 @@ AIのアプローチ:
       camera.fov += (targetFov - camera.fov) * (1 - Math.exp(-6 * dt));
       camera.updateProjectionMatrix();
 
-      // Keep shadow frustum & sky centered on player
+      // Keep shadow frustum, sky dome, clouds & dynamic scarf synced to player
+      playerRoot.updateMatrixWorld(true);
+      updateDynamicScarf(dt, player.runTime);
       const wp = player.pos.clone().applyMatrix4(worldGroup.matrixWorld);
       skyDome.position.copy(wp);
-      sun.position.set(wp.x + 120, wp.y + 220, wp.z + 100);
+      cloudGroup.position.set(wp.x, wp.y * 0.15, wp.z);
+      cloudGroup.rotation.y += dt * 0.003;
+      const sunOff = sun.userData.offset || [140, 240, -140];
+      sun.position.set(wp.x + sunOff[0], wp.y + sunOff[1], wp.z + sunOff[2]);
       sun.target.position.copy(wp);
       sun.target.updateMatrixWorld();
 
-      // --- J. Audio & HUD ---
+      // --- J. Audio, Speed-Lines & HUD ---
       updateAudio(finalSpeed, carveLoad, player.brakeBlend, player.airborne);
 
       const kmh = finalSpeed * 3.6;
+      drawSpeedLines(kmh, player.runTime);
       if (kmh > player.maxSpeedKmh) player.maxSpeedKmh = kmh;
       speedValEl.textContent = Math.round(kmh);
       distValEl.textContent = worldMode === 'glb'
@@ -3745,8 +4012,8 @@ AIのアプローチ:
     trBikeWheelGeo.rotateY(Math.PI / 2);
     const trTireMat = new THREE.MeshStandardMaterial({ color: 0x1b212c, roughness: 0.85 });
     const trGlassMat = new THREE.MeshStandardMaterial({ color: 0x1d314a, roughness: 0.18, metalness: 0.65 });
-    const trHeadlightMat = new THREE.MeshBasicMaterial({ color: 0xfff4c2 });
-    const trTaillightMat = new THREE.MeshBasicMaterial({ color: 0xff3b3b });
+    const trHeadlightMat = new THREE.MeshBasicMaterial({ color: new THREE.Color(2.0, 1.9, 1.35) });
+    const trTaillightMat = new THREE.MeshBasicMaterial({ color: new THREE.Color(2.2, 0.22, 0.22) });
     const trSnowRoofMat = new THREE.MeshStandardMaterial({ color: 0xf1f7ff, roughness: 0.85 });
     const trSkinMat = new THREE.MeshStandardMaterial({ color: 0xffd5b8, roughness: 0.7 });
     const trDarkMat = new THREE.MeshStandardMaterial({ color: 0x1f2937, roughness: 0.7 });
@@ -4226,13 +4493,17 @@ AIのアプローチ:
       if (chairliftUpdater) chairliftUpdater(dt);
       updateTraffic(dt);
       updatePhysics(dt);
-      renderer.render(scene, camera);
+      if (cinemaFxEnabled) composer.render();
+      else renderer.render(scene, camera);
     }
 
     window.addEventListener('resize', () => {
       camera.aspect = window.innerWidth / window.innerHeight;
       camera.updateProjectionMatrix();
       renderer.setSize(window.innerWidth, window.innerHeight);
+      composer.setSize(window.innerWidth, window.innerHeight);
+      bloomPass.setSize(window.innerWidth, window.innerHeight);
+      resizeSpeedCanvas();
     });
 
     setHiResMode(true);
