@@ -13,7 +13,14 @@ This file documents both locally bundled models in `city-ski-sim/models/` and on
 - **Web GLB conversion:** `codepawl/plateau-city-glb` (https://huggingface.co/datasets/codepawl/plateau-city-glb)
 - **License:** Creative Commons Attribution 4.0 International (CC BY 4.0) — https://www.mlit.go.jp/plateau/site-policy/
 
-## 2. Kenney 3D Asset Kits (CC0 1.0 Public Domain)
+## 2. World Major Cities 3D (On-Demand OpenStreetMap + AWS Terrain DEM)
+- **3D Building Footprints & Heights:** OpenStreetMap contributors via OSM Buildings tile service (`https://data.osmbuildings.org/`)
+  - **Cities:** San Francisco (Nob Hill), New York (Midtown Manhattan), Paris (Montmartre & Eiffel Tower), London (City of London), Hong Kong (Central/Mid-Levels), Lisbon (Alfama), Seattle (Downtown), Edinburgh (Old Town), Sydney (Harbour/CBD)
+  - **License:** Open Database License (ODbL 1.0) — https://www.openstreetmap.org/copyright
+- **Bare-Earth Elevation DEM:** AWS Open Data Terrain Tiles (`elevation-tiles-prod`, Mapzen Terrarium format — USGS 3DEP, SRTM, EU-DEM, GMTED)
+  - **Attribution:** https://github.com/tilezen/joerd/blob/master/docs/attribution.md
+
+## 3. Kenney 3D Asset Kits (CC0 1.0 Public Domain)
 - **Author:** Kenney (https://kenney.nl/)
 - **City Builder models (bundled locally):** `building-*.glb`, `pavement-*.glb`, `road-*.glb`, `grass-*.glb`, `Textures/colormap.png` via https://github.com/KenneyNL/Starter-Kit-City-Builder
 - **Holiday Kit models (loaded on-demand for Alpine Ski Resort):** snow pines, log cabin lodges, alpine boulders, snowmen, sleds, lanterns via https://github.com/shorepine/kenney (`3d/holiday/`)

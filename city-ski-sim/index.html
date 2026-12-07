@@ -121,6 +121,11 @@ AIのアプローチ:
     .gp-city-btn.hilly { border-color: rgba(255, 196, 92, 0.34); background: rgba(255, 196, 92, 0.06); }
     .gp-city-btn.hilly small { color: #ffd88a; }
     .gp-city-btn.hilly.on { background: rgba(67, 217, 200, 0.24); border-color: #43d9c8; }
+    .gp-city-btn.world { border-color: rgba(122, 182, 255, 0.36); background: rgba(99, 164, 255, 0.07); }
+    .gp-city-btn.world small { color: #a8d4ff; }
+    .gp-city-btn.world.hilly { border-color: rgba(255, 196, 92, 0.38); }
+    .gp-city-btn.world.hilly small { color: #ffd88a; }
+    .gp-city-btn.world.on { background: rgba(67, 217, 200, 0.24); border-color: #43d9c8; }
     .gp-btn {
       width: 100%; text-align: left; padding: 9px 11px; border-radius: 10px; cursor: pointer;
       background: rgba(255, 255, 255, 0.07); border: 1px solid rgba(255, 255, 255, 0.16);
@@ -259,6 +264,10 @@ AIのアプローチ:
       </div>
     </div>
     <div class="gp-sec">
+      <span class="gp-lbl">海外の主要都市 3D（OSM実街区＋実標高DEM・実寸約1km）</span>
+      <div class="gp-city-grid" id="world-city-grid"></div>
+    </div>
+    <div class="gp-sec">
       <span class="gp-lbl">日本の急坂シティ PLATEAU 3D（実地形・高低差22〜153m・CC BY 4.0）</span>
       <div class="gp-city-grid" id="plateau-hilly-grid"></div>
     </div>
@@ -299,7 +308,7 @@ AIのアプローチ:
       </div>
     </div>
     <div id="glb-status"></div>
-    <div class="gp-credit">収録・オンデマンド: MLIT Project PLATEAU 各自治体 (CC BY 4.0 / codepawl変換) ・ Kenney City &amp; Holiday Kits (CC0 1.0)</div>
+    <div class="gp-credit">収録・オンデマンド: OpenStreetMap / OSM Buildings (ODbL) ・ AWS Terrain Tiles (Mapzen DEM) ・ MLIT Project PLATEAU 各自治体 (CC BY 4.0) ・ Kenney Kits (CC0 1.0)</div>
   </div>
 
   <div id="drop-overlay">.glb / .gltf ファイルをドロップして都市を読み込む</div>
@@ -1941,6 +1950,279 @@ AIのアプローチ:
       'grass-trees-tall.glb',
       'road-straight-lightposts.glb'
     ];
+
+    const WORLD_CITIES = [
+      // Major international cities: real OpenStreetMap 3D buildings + AWS Terrarium bare-earth DEM terrain!
+      { id: 'world-sf',        name: 'サンフランシスコ・ノブヒル', sub: '実地形急坂52m ・ 米国',   lon: -122.4140, lat:  37.7932, tilt: 0, hilly: true,  palette: [0xe6d7c3, 0xd9c2a7, 0xc7d2df, 0xdcb8a6, 0xb8c4cf] },
+      { id: 'world-nyc',       name: 'ニューヨーク・ミッドタウン', sub: '超高層366m ・ 米国',      lon:  -73.9855, lat:  40.7580, tilt: 8, hilly: false, palette: [0x9fb0c4, 0x8695a8, 0xb9b0a6, 0x6f7f91, 0xc8cfd8] },
+      { id: 'world-montmartre',name: 'パリ・モンマルトルの丘',     sub: '実地形急坂71m ・ 仏国',   lon:    2.3431, lat:  48.8867, tilt: 0, hilly: true,  palette: [0xe5dbc8, 0xdcd0ba, 0xcfc4b0, 0x9aa9b8, 0xe8e0cf] },
+      { id: 'world-paris',     name: 'パリ・エッフェル塔周辺',     sub: '塔330m＆大通り ・ 仏国',  lon:    2.2945, lat:  48.8584, tilt: 7, hilly: false, palette: [0xe6dcc9, 0xd8ccb6, 0xc7bba6, 0x8c7b6b, 0x9aa8b8] },
+      { id: 'world-london',    name: 'ロンドン・シティ',           sub: '歴史街区＋高層 ・ 英国',  lon:   -0.0880, lat:  51.5135, tilt: 8, hilly: false, palette: [0xd6ccb8, 0xb88b76, 0x95a8bc, 0xc8c0b4, 0x7e8f9e] },
+      { id: 'world-hk',        name: '香港・中環/ミッドレベルズ',  sub: '超急坂＆高層416m ・ 香港', lon:  114.1550, lat:  22.2795, tilt: 0, hilly: true,  palette: [0xa6bdd4, 0xc4d0dc, 0x8aa2ba, 0xd8dce2, 0x7d94a8] },
+      { id: 'world-lisbon',    name: 'リスボン・アルファマ急坂',   sub: '実地形急坂82m ・ 欧州',   lon:   -9.1335, lat:  38.7125, tilt: 0, hilly: true,  palette: [0xe8d5b7, 0xe3b896, 0xd99b7c, 0xf0e4cf, 0xc9d6c5] },
+      { id: 'world-seattle',   name: 'シアトル・ダウンタウン坂',   sub: '実地形急坂66m ・ 米国',   lon: -122.3360, lat:  47.6080, tilt: 0, hilly: true,  palette: [0x9eb2c4, 0xb88f7d, 0xc5ccd4, 0x7d92a6, 0xd2c9bc] },
+      { id: 'world-edinburgh', name: 'エディンバラ・旧市街の丘',   sub: '石造りの急坂43m ・ 英国', lon:   -3.1900, lat:  55.9495, tilt: 0, hilly: true,  palette: [0xc4b59d, 0xb3a28a, 0x9c8e7a, 0x7c8691, 0xd2c6b2] },
+      { id: 'world-sydney',    name: 'シドニー・ハーバー/CBD',     sub: '高層309m＋坂 ・ 豪州',    lon:  151.2093, lat: -33.8615, tilt: 2, hilly: true,  palette: [0xcbd8e6, 0xdfd3be, 0xa2b9cf, 0xd2c5ae, 0x8ea6bd] }
+    ];
+
+    const worldCityGrid = document.getElementById('world-city-grid');
+    WORLD_CITIES.forEach(city => {
+      const btn = document.createElement('button');
+      btn.className = 'gp-city-btn world' + (city.hilly ? ' hilly' : '');
+      btn.id = 'preset-' + city.id;
+      btn.innerHTML = `${city.name}<small>${city.sub}</small>`;
+      btn.onclick = () => loadWorldCityPreset(city);
+      worldCityGrid.appendChild(btn);
+    });
+
+    function lonLatToTile(lon, lat, z) {
+      const n = Math.pow(2, z);
+      const x = Math.floor(((lon + 180) / 360) * n);
+      const rad = lat * Math.PI / 180;
+      const y = Math.floor((1 - Math.log(Math.tan(rad) + 1 / Math.cos(rad)) / Math.PI) / 2 * n);
+      return { x, y };
+    }
+
+    function tileBounds(x, y, z) {
+      const n = Math.pow(2, z);
+      const lonW = (x / n) * 360 - 180, lonE = ((x + 1) / n) * 360 - 180;
+      const latN = Math.atan(Math.sinh(Math.PI * (1 - (2 * y) / n))) * (180 / Math.PI);
+      const latS = Math.atan(Math.sinh(Math.PI * (1 - (2 * (y + 1)) / n))) * (180 / Math.PI);
+      return { lonW, lonE, latN, latS };
+    }
+
+    // Fetch bare-earth Terrarium RGB elevation tile from AWS Open Data (CORS *) and smooth to skiable hills!
+    async function fetchTerrariumGrid(x15, y15, gridN = 33) {
+      const x13 = x15 >> 2, y13 = y15 >> 2;
+      const subX = (x15 & 3) * 64, subY = (y15 & 3) * 64;
+      const url = `https://s3.amazonaws.com/elevation-tiles-prod/terrarium/13/${x13}/${y13}.png`;
+      try {
+        const img = await new Promise((resolve, reject) => {
+          const im = new Image();
+          im.crossOrigin = 'anonymous';
+          im.onload = () => resolve(im);
+          im.onerror = reject;
+          im.src = url;
+        });
+        const cv = document.createElement('canvas');
+        cv.width = 256; cv.height = 256;
+        const ctx = cv.getContext('2d', { willReadFrequently: true });
+        ctx.drawImage(img, 0, 0);
+        const data = ctx.getImageData(0, 0, 256, 256).data;
+        let grid = new Float32Array(gridN * gridN);
+        for (let gy = 0; gy < gridN; gy++) {
+          const py = Math.min(255, Math.max(0, Math.round(subY + (gy / (gridN - 1)) * 63)));
+          for (let gx = 0; gx < gridN; gx++) {
+            const px = Math.min(255, Math.max(0, Math.round(subX + (gx / (gridN - 1)) * 63)));
+            const idx = (py * 256 + px) * 4;
+            const elev = (data[idx] * 256 + data[idx + 1] + data[idx + 2] / 256) - 32768;
+            grid[gy * gridN + gx] = Math.max(-5, elev);
+          }
+        }
+        // Two gentle 3x3 smoothing passes turn 30m DEM steps into silky-smooth skiable real city hills!
+        for (let pass = 0; pass < 2; pass++) {
+          const next = new Float32Array(gridN * gridN);
+          for (let gy = 0; gy < gridN; gy++) {
+            for (let gx = 0; gx < gridN; gx++) {
+              let sum = 0, wsum = 0;
+              for (let dy = -1; dy <= 1; dy++) {
+                const ny = Math.min(gridN - 1, Math.max(0, gy + dy));
+                for (let dx = -1; dx <= 1; dx++) {
+                  const nx = Math.min(gridN - 1, Math.max(0, gx + dx));
+                  const w = (dx === 0 && dy === 0) ? 4 : ((dx === 0 || dy === 0) ? 2 : 1);
+                  sum += grid[ny * gridN + nx] * w;
+                  wsum += w;
+                }
+              }
+              next[gy * gridN + gx] = sum / wsum;
+            }
+          }
+          grid = next;
+        }
+        let minE = Infinity, maxE = -Infinity;
+        for (let i = 0; i < grid.length; i++) {
+          if (grid[i] < minE) minE = grid[i];
+          if (grid[i] > maxE) maxE = grid[i];
+        }
+        for (let i = 0; i < grid.length; i++) grid[i] -= minE;
+        return { grid, gridN, drop: Math.max(0, maxE - minE) };
+      } catch (err) {
+        console.warn('Terrarium DEM fallback to flat terrain:', err);
+        return { grid: new Float32Array(gridN * gridN), gridN, drop: 0 };
+      }
+    }
+
+    async function loadWorldCityPreset(city) {
+      const t15 = lonLatToTile(city.lon, city.lat, 15);
+      const b = tileBounds(t15.x, t15.y, 15);
+      const osmbUrl = `https://data.osmbuildings.org/0.2/59fcc2e8/tile/15/${t15.x}/${t15.y}.json`;
+      glbStatus.textContent = `${city.name}（OSM実街区3D＋実標高DEM）を読み込み中...`;
+
+      try {
+        const [res, dem] = await Promise.all([
+          fetch(osmbUrl),
+          fetchTerrariumGrid(t15.x, t15.y, 33)
+        ]);
+        if (!res.ok) throw new Error('OSMBuildings HTTP ' + res.status);
+        const geojson = await res.json();
+
+        const lonC = (b.lonW + b.lonE) * 0.5;
+        const latC = (b.latN + b.latS) * 0.5;
+        const cosLat = Math.cos(latC * Math.PI / 180);
+        const spanX = (b.lonE - b.lonW) * 111320 * cosLat;
+        const spanZ = (b.latN - b.latS) * 110540;
+
+        const { grid, gridN } = dem;
+        function sampleDemY(x, z) {
+          const u = THREE.MathUtils.clamp((x + spanX * 0.5) / spanX, 0, 1);
+          const v = THREE.MathUtils.clamp((z + spanZ * 0.5) / spanZ, 0, 1);
+          const fx = u * (gridN - 1), fy = v * (gridN - 1);
+          const ix = Math.min(gridN - 2, Math.floor(fx)), iy = Math.min(gridN - 2, Math.floor(fy));
+          const tx = fx - ix, ty = fy - iy;
+          const h00 = grid[iy * gridN + ix], h10 = grid[iy * gridN + ix + 1];
+          const h01 = grid[(iy + 1) * gridN + ix], h11 = grid[(iy + 1) * gridN + ix + 1];
+          return (h00 * (1 - tx) + h10 * tx) * (1 - ty) + (h01 * (1 - tx) + h11 * tx) * ty;
+        }
+
+        const cityRoot = new THREE.Group();
+        cityRoot.name = 'world_city_root';
+
+        // 1. Real-elevation snowy city ground & road network surface
+        const tGeo = new THREE.PlaneGeometry(spanX + 20, spanZ + 20, 48, 48);
+        tGeo.rotateX(-Math.PI / 2);
+        const tPos = tGeo.attributes.position;
+        for (let i = 0; i < tPos.count; i++) {
+          tPos.setY(i, sampleDemY(tPos.getX(i), tPos.getZ(i)));
+        }
+        tGeo.computeVertexNormals();
+        const tMat = new THREE.MeshStandardMaterial({
+          color: 0xc8d4e4, map: snowTex, bumpMap: snowBump, bumpScale: 0.08, roughness: 0.78, metalness: 0.03
+        });
+        const terrainMesh = new THREE.Mesh(tGeo, tMat);
+        terrainMesh.name = 'osm_world_road_terrain';
+        cityRoot.add(terrainMesh);
+
+        // 2. Extrude ALL real OSM building footprints into one ultra-fast merged BufferGeometry!
+        const posArr = [], normArr = [], colArr = [];
+        const tmpCol = new THREE.Color();
+        const palette = city.palette || [0xd4dce6, 0xc4ccd6, 0xb2becb];
+        const features = geojson.features || [];
+
+        const pushTri = (ax, ay, az, bx, by, bz, cx, cy, cz, nx, ny, nz, r, g, bl) => {
+          posArr.push(ax, ay, az, bx, by, bz, cx, cy, cz);
+          normArr.push(nx, ny, nz, nx, ny, nz, nx, ny, nz);
+          colArr.push(r, g, bl, r, g, bl, r, g, bl);
+        };
+
+        const addPolygon = (ringLonLat, props) => {
+          if (!ringLonLat || ringLonLat.length < 3) return;
+          const pts = [];
+          for (let i = 0; i < ringLonLat.length; i++) {
+            const c = ringLonLat[i];
+            const px = (c[0] - lonC) * 111320 * cosLat;
+            const pz = -(c[1] - latC) * 110540;
+            if (pts.length === 0 || Math.hypot(px - pts[pts.length - 1][0], pz - pts[pts.length - 1][1]) > 0.25) {
+              pts.push([px, pz]);
+            }
+          }
+          if (pts.length > 2 && Math.hypot(pts[0][0] - pts[pts.length - 1][0], pts[0][1] - pts[pts.length - 1][1]) < 0.35) {
+            pts.pop();
+          }
+          if (pts.length < 3) return;
+
+          // Compute signed 2D area in (X, Z) -> normalize to CCW from +Y (area2 < 0) so walls always face OUTWARD!
+          let area2 = 0;
+          for (let i = 0; i < pts.length; i++) {
+            const a = pts[i], b2 = pts[(i + 1) % pts.length];
+            area2 += a[0] * b2[1] - b2[0] * a[1];
+          }
+          if (Math.abs(area2) < 4.0) return; // skip tiny <2m² sheds
+          if (area2 > 0) pts.reverse();
+
+          let minY = Infinity, maxY = -Infinity, sumX = 0, sumZ = 0;
+          for (let i = 0; i < pts.length; i++) {
+            const gy = sampleDemY(pts[i][0], pts[i][1]);
+            if (gy < minY) minY = gy;
+            if (gy > maxY) maxY = gy;
+            sumX += pts[i][0]; sumZ += pts[i][1];
+          }
+          const rawH = Number(props?.height) || (Number(props?.levels) ? Number(props.levels) * 3.4 : 0);
+          const h = THREE.MathUtils.clamp(rawH || (9 + (Math.abs(Math.sin(sumX * 0.13 + sumZ * 0.17)) * 14)), 4.5, 420);
+          const minH = Number(props?.minHeight) || 0;
+          const baseY = minH > 0.5 ? (minY + minH) : (minY - 3.2); // sink foundation skirt into hillside
+          const topY = maxY + h;
+
+          // Regional architectural color (honoring OSM building color if provided)
+          if (props?.color && /^#[0-9a-f]{3,6}$/i.test(props.color)) {
+            tmpCol.set(props.color);
+          } else {
+            const hash = Math.abs(Math.floor(sumX * 7.3 + sumZ * 13.7));
+            tmpCol.setHex(palette[hash % palette.length]);
+            tmpCol.offsetHSL(0, 0, ((hash % 9) - 4) * 0.015);
+          }
+          const wr = tmpCol.r, wg = tmpCol.g, wb = tmpCol.b;
+
+          // Extrude outward-facing walls
+          for (let i = 0; i < pts.length; i++) {
+            const p0 = pts[i], p1 = pts[(i + 1) % pts.length];
+            const dx = p1[0] - p0[0], dz = p1[1] - p0[1];
+            const len = Math.hypot(dx, dz);
+            if (len < 0.05) continue;
+            const nx = -dz / len, nz = dx / len;
+            pushTri(p0[0], baseY, p0[1], p1[0], baseY, p1[1], p1[0], topY, p1[1], nx, 0, nz, wr, wg, wb);
+            pushTri(p0[0], baseY, p0[1], p1[0], topY, p1[1], p0[0], topY, p0[1], nx, 0, nz, wr, wg, wb);
+          }
+
+          // Triangulate flat walkable roof cap with guaranteed +Y upward normal!
+          const contour = pts.map(p => new THREE.Vector2(p[0], -p[1]));
+          const roofTris = THREE.ShapeUtils.triangulateShape(contour, []);
+          const rr = Math.min(1, wr * 0.92 + 0.08), rg = Math.min(1, wg * 0.92 + 0.08), rb = Math.min(1, wb * 0.92 + 0.08);
+          for (let i = 0; i < roofTris.length; i++) {
+            let [ia, ib, ic] = roofTris[i];
+            const pa = pts[ia], pb = pts[ib], pc = pts[ic];
+            const crossY = (pb[1] - pa[1]) * (pc[0] - pa[0]) - (pb[0] - pa[0]) * (pc[1] - pa[1]);
+            if (crossY < 0) { const t = ib; ib = ic; ic = t; }
+            const q0 = pts[ia], q1 = pts[ib], q2 = pts[ic];
+            pushTri(q0[0], topY, q0[1], q1[0], topY, q1[1], q2[0], topY, q2[1], 0, 1, 0, rr, rg, rb);
+          }
+        };
+
+        for (let i = 0; i < features.length; i++) {
+          const f = features[i];
+          if (!f || !f.geometry) continue;
+          if (f.geometry.type === 'Polygon') {
+            addPolygon(f.geometry.coordinates[0], f.properties);
+          } else if (f.geometry.type === 'MultiPolygon') {
+            for (let p = 0; p < f.geometry.coordinates.length; p++) {
+              addPolygon(f.geometry.coordinates[p][0], f.properties);
+            }
+          }
+        }
+
+        const bGeo = new THREE.BufferGeometry();
+        bGeo.setAttribute('position', new THREE.Float32BufferAttribute(posArr, 3));
+        bGeo.setAttribute('normal', new THREE.Float32BufferAttribute(normArr, 3));
+        bGeo.setAttribute('color', new THREE.Float32BufferAttribute(colArr, 3));
+        const bMat = new THREE.MeshStandardMaterial({
+          vertexColors: true, roughness: 0.72, metalness: 0.08
+        });
+        const bMesh = new THREE.Mesh(bGeo, bMat);
+        bMesh.name = 'osm_world_buildings';
+        cityRoot.add(bMesh);
+
+        // If DEM turned out flatter than expected on a hilly preset, ensure gentle minimum tilt so skiing always feels brisk!
+        const effectiveTilt = (city.hilly && dem.drop < 12) ? 6 : city.tilt;
+        enterLoadedGlbWorld({ scene: cityRoot, animations: [] }, city.name, {
+          useNativeScale: true,
+          tiltDeg: effectiveTilt,
+          startRoof: false,
+          preferHilltop: !!city.hilly && dem.drop >= 12
+        });
+        setPresetUI('preset-' + city.id);
+      } catch (err) {
+        handleGlbLoadError(err, city.name);
+      }
+    }
 
     // Build PLATEAU hilly & landmark city buttons dynamically
     const plateauHillyGrid = document.getElementById('plateau-hilly-grid');
