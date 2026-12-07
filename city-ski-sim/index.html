@@ -230,6 +230,7 @@ AIのアプローチ:
         <div><span class="k">Space</span> / <span class="k">J</span> ジャンプ（建物・屋上への飛び乗り可）　<span class="k">C</span> 視点　<span class="k">R</span> 復帰</div>
       </div>
       <div class="toolbar">
+        <button class="tbtn active" id="traffic-btn">TRAFFIC: ON</button>
         <button class="tbtn active" id="hd-btn">HD: ON</button>
         <button class="tbtn active" id="sound-btn">SOUND ON</button>
         <button class="tbtn" id="cam-btn">CAM: CHASE</button>
@@ -1360,6 +1361,7 @@ AIのアプローチ:
     const glbMixers = [];
     let chairliftUpdater = null;
     const glbWorldBox = new THREE.Box3();
+    let glbRoadPoints = []; // cached navigable street points inside loaded GLB for living traffic!
     let glbSpawn = { x: 0, y: 2, z: 0, heading: 0 };
     let glbSpawnRoof = { x: 0, y: 12, z: 0, heading: 0 };
     let preferRoofSpawn = false;
@@ -1418,6 +1420,7 @@ AIのアプローチ:
       applyWorldTilt(SLOPE_DEG);
       setPresetUI('preset-default');
       resetRun();
+      rebuildTraffic('slope');
     }
 
     function enterGlbMode(hasScaleControl) {
@@ -1740,6 +1743,7 @@ AIのアプローチ:
 
       // Prefer wide open road near the city center (especially for PLATEAU Sapporo/Shibuya!)
       const streetPool = roadPts.length ? roadPts : lowPts;
+      glbRoadPoints = streetPool.slice();
       streetPool.sort((a, b) => (b.clear * 2.2 + b.minClear * 1.5 - b.distCenter * 0.05) - (a.clear * 2.2 + a.minClear * 1.5 - a.distCenter * 0.05));
       glbSpawn = streetPool[0] || { x: center.x, y: glbFloorMesh.position.y + 0.5, z: center.z, heading: 0 };
 
@@ -1823,6 +1827,7 @@ AIのアプローチ:
 
       glbStatus.textContent = `${label} へスポーンしました！（積雪・斜面角度・通り/屋上スポーンをリアルタイム調整できます）`;
       showCallout(label.toUpperCase());
+      rebuildTraffic('city-glb');
     }
 
     function handleGlbLoadError(err, label) {
@@ -2117,6 +2122,11 @@ AIのアプローチ:
       setPresetUI('preset-resort');
       glbStatus.textContent = 'アルパイン・スキーリゾート（標高差225m・稼働リフト＆CC0雪ロッジ）へスポーンしました！';
       showCallout('ALPINE SKI RESORT');
+      rebuildTraffic('resort', [
+        { x: trailCenter(630) - 18, y: resortHeight(trailCenter(630) - 18, 630), z: 630 },
+        { x: trailCenter(40) + 26,  y: resortHeight(trailCenter(40) + 26, 40),   z: 40 },
+        { x: trailCenter(-600) - 20, y: resortHeight(trailCenter(-600) - 20, -600), z: -600 }
+      ]);
     }
 
     async function loadKenneyCityPreset() {
@@ -2195,11 +2205,29 @@ AIのアプローチ:
         buildGlbColliderIndex();
         glbSpawn = { x: 0, y: 0.6, z: (ROWS - 1 - Math.floor(ROWS / 2)) * TILE, heading: 0 };
         glbSpawnRoof = { x: -TILE, y: 18, z: (ROWS - 3 - Math.floor(ROWS / 2)) * TILE, heading: 0.25 };
+        // Populate Kenney street points for cars, bicycles & pedestrians
+        glbRoadPoints = [];
+        for (let r = 0; r < ROWS; r++) {
+          for (let c = 0; c < COLS; c++) {
+            const isSC = (c === 1 || c === 4 || c === 7);
+            const isSR = (r === 1 || r === 5 || r === 9 || r === 12);
+            if (isSC || isSR) {
+              glbRoadPoints.push({
+                x: (c - Math.floor(COLS / 2)) * TILE,
+                y: 0.35,
+                z: (r - Math.floor(ROWS / 2)) * TILE,
+                heading: isSC ? 0 : Math.PI / 2,
+                clear: 24
+              });
+            }
+          }
+        }
         spawnInGlb(false);
 
         setPresetUI('preset-kenney');
         glbStatus.textContent = '雪化粧した Kenney CC0 3Dシティ街区へスポーンしました！低いガレージや噴水にはジャンプで飛び乗れます。';
         showCallout('KENNEY SNOW CITY');
+        rebuildTraffic('city-glb');
       } catch (err) {
         handleGlbLoadError(err, 'Kenney CC0 シティ');
       }
@@ -2904,12 +2932,404 @@ AIのアプローチ:
       stanceBadgeEl.textContent = stance;
     }
 
+    /* =========================================================================
+       LIVING CITY TRAFFIC & PEDESTRIANS (Cars, Taxis, Buses, Bicycles, Walkers)
+       ========================================================================= */
+    let trafficEnabled = true;
+    let trafficMode = 'slope';
+    const trafficGroup = new THREE.Group();
+    worldGroup.add(trafficGroup);
+    const trafficAgents = [];
+
+    // Shared traffic materials & geometries for high FPS
+    const trWheelGeo = new THREE.CylinderGeometry(0.32, 0.32, 0.22, 10);
+    trWheelGeo.rotateZ(Math.PI / 2);
+    const trBikeWheelGeo = new THREE.TorusGeometry(0.32, 0.045, 6, 14);
+    trBikeWheelGeo.rotateY(Math.PI / 2);
+    const trTireMat = new THREE.MeshStandardMaterial({ color: 0x1b212c, roughness: 0.85 });
+    const trGlassMat = new THREE.MeshStandardMaterial({ color: 0x1d314a, roughness: 0.18, metalness: 0.65 });
+    const trHeadlightMat = new THREE.MeshBasicMaterial({ color: 0xfff4c2 });
+    const trTaillightMat = new THREE.MeshBasicMaterial({ color: 0xff3b3b });
+    const trSnowRoofMat = new THREE.MeshStandardMaterial({ color: 0xf1f7ff, roughness: 0.85 });
+    const trSkinMat = new THREE.MeshStandardMaterial({ color: 0xffd5b8, roughness: 0.7 });
+    const trDarkMat = new THREE.MeshStandardMaterial({ color: 0x1f2937, roughness: 0.7 });
+    const carColors = [0xf4f7fb, 0xd4dde8, 0x2c6ad4, 0xd63c48, 0x2d8a78, 0x3b4252, 0xf2b705];
+    const coatColors = [0xe63946, 0x2a9d8f, 0xe9c46a, 0x264653, 0xf4a261, 0x5e60ce, 0xf1f5f9];
+
+    function buildCarMesh(kind) {
+      const g = new THREE.Group();
+      const isBus = kind === 'bus';
+      const isTaxi = kind === 'taxi';
+      const isSuv = kind === 'suv';
+      const len = isBus ? 7.6 : (isSuv ? 4.4 : 4.0);
+      const wid = isBus ? 2.25 : 1.78;
+      const bodyH = isBus ? 1.85 : (isSuv ? 0.78 : 0.65);
+      const bodyColor = isTaxi ? 0xffc824 : (isBus ? 0x2994b2 : carColors[Math.floor(Math.random() * carColors.length)]);
+      const bodyMat = new THREE.MeshStandardMaterial({ color: bodyColor, roughness: 0.35, metalness: 0.3 });
+
+      const body = new THREE.Mesh(new THREE.BoxGeometry(wid, bodyH, len), bodyMat);
+      body.position.y = 0.35 + bodyH * 0.5;
+      body.castShadow = true;
+      g.add(body);
+
+      if (isBus) {
+        const stripe = new THREE.Mesh(new THREE.BoxGeometry(wid + 0.03, 0.32, len + 0.02), new THREE.MeshStandardMaterial({ color: 0xf8fafc, roughness: 0.4 }));
+        stripe.position.y = 1.05;
+        const winBand = new THREE.Mesh(new THREE.BoxGeometry(wid + 0.04, 0.72, len - 0.5), trGlassMat);
+        winBand.position.y = 1.65;
+        const roofSnow = new THREE.Mesh(new THREE.BoxGeometry(wid - 0.14, 0.14, len - 0.25), trSnowRoofMat);
+        roofSnow.position.y = 0.35 + bodyH + 0.06;
+        g.add(stripe, winBand, roofSnow);
+      } else {
+        const cabLen = isSuv ? len * 0.66 : len * 0.52;
+        const cabH = isSuv ? 0.68 : 0.56;
+        const cab = new THREE.Mesh(new THREE.BoxGeometry(wid * 0.84, cabH, cabLen), bodyMat);
+        cab.position.set(0, 0.35 + bodyH + cabH * 0.48, 0.15);
+        cab.castShadow = true;
+        const win = new THREE.Mesh(new THREE.BoxGeometry(wid * 0.86, cabH * 0.68, cabLen * 0.86), trGlassMat);
+        win.position.copy(cab.position);
+        const roofSnow = new THREE.Mesh(new THREE.BoxGeometry(wid * 0.76, 0.1, cabLen * 0.84), trSnowRoofMat);
+        roofSnow.position.set(0, 0.35 + bodyH + cabH + 0.03, 0.15);
+        g.add(cab, win, roofSnow);
+        if (isTaxi) {
+          const sign = new THREE.Mesh(new THREE.BoxGeometry(0.45, 0.18, 0.24), trHeadlightMat);
+          sign.position.set(0, 0.35 + bodyH + cabH + 0.16, 0.15);
+          g.add(sign);
+        }
+      }
+
+      // Headlights (front = -Z) & Taillights (rear = +Z)
+      [-wid * 0.32, wid * 0.32].forEach(lx => {
+        const hl = new THREE.Mesh(new THREE.BoxGeometry(0.32, 0.16, 0.06), trHeadlightMat);
+        hl.position.set(lx, 0.68, -len * 0.5 - 0.02);
+        const tl = new THREE.Mesh(new THREE.BoxGeometry(0.34, 0.16, 0.06), trTaillightMat);
+        tl.position.set(lx, 0.72, len * 0.5 + 0.02);
+        g.add(hl, tl);
+      });
+
+      // 4 rotating wheels
+      const wheels = [];
+      const wz = len * 0.32, wx = wid * 0.48;
+      [[-wx, -wz], [wx, -wz], [-wx, wz], [wx, wz]].forEach(([x, z]) => {
+        const w = new THREE.Mesh(trWheelGeo, trTireMat);
+        w.position.set(x, 0.32, z);
+        g.add(w);
+        wheels.push(w);
+      });
+
+      const roofY = isBus ? (0.35 + bodyH + 0.12) : (0.35 + bodyH + (isSuv ? 0.68 : 0.56) + 0.08);
+      return { g, wheels, halfW: wid * 0.55, halfL: len * 0.52, roofY };
+    }
+
+    function buildBikeMesh() {
+      const g = new THREE.Group();
+      const frameColor = carColors[Math.floor(Math.random() * carColors.length)];
+      const frameMat = new THREE.MeshStandardMaterial({ color: frameColor, metalness: 0.45, roughness: 0.4 });
+      const coatMat = new THREE.MeshStandardMaterial({ color: coatColors[Math.floor(Math.random() * coatColors.length)], roughness: 0.65 });
+
+      const wF = new THREE.Mesh(trBikeWheelGeo, trTireMat); wF.position.set(0, 0.34, -0.58);
+      const wR = new THREE.Mesh(trBikeWheelGeo, trTireMat); wR.position.set(0, 0.34,  0.54);
+      const bar = new THREE.Mesh(new THREE.BoxGeometry(0.06, 0.07, 1.05), frameMat); bar.position.set(0, 0.68, -0.02);
+      const stem = new THREE.Mesh(new THREE.CylinderGeometry(0.03, 0.03, 0.65, 6), frameMat); stem.position.set(0, 0.72, -0.48); stem.rotation.x = 0.25;
+      const handle = new THREE.Mesh(new THREE.BoxGeometry(0.56, 0.04, 0.04), trDarkMat); handle.position.set(0, 1.02, -0.44);
+      const lamp = new THREE.Mesh(new THREE.BoxGeometry(0.08, 0.08, 0.08), trHeadlightMat); lamp.position.set(0, 0.96, -0.54);
+      const tail = new THREE.Mesh(new THREE.BoxGeometry(0.08, 0.08, 0.06), trTaillightMat); tail.position.set(0, 0.72, 0.58);
+      g.add(wF, wR, bar, stem, handle, lamp, tail);
+
+      // Winter cyclist rider
+      const torso = new THREE.Mesh(new THREE.BoxGeometry(0.36, 0.52, 0.24), coatMat);
+      torso.position.set(0, 1.18, 0.08); torso.rotation.x = -0.35; torso.castShadow = true;
+      const head = new THREE.Mesh(new THREE.SphereGeometry(0.14, 10, 8), trSkinMat);
+      head.position.set(0, 1.54, -0.04);
+      const hat = new THREE.Mesh(new THREE.SphereGeometry(0.15, 10, 8, 0, Math.PI * 2, 0, Math.PI * 0.6), trDarkMat);
+      hat.position.set(0, 1.57, -0.04);
+      const legL = new THREE.Mesh(new THREE.CylinderGeometry(0.055, 0.048, 0.54, 6), trDarkMat);
+      legL.position.set(-0.14, 0.66, 0.08);
+      const legR = new THREE.Mesh(new THREE.CylinderGeometry(0.055, 0.048, 0.54, 6), trDarkMat);
+      legR.position.set( 0.14, 0.66, 0.08);
+      g.add(torso, head, hat, legL, legR);
+      return { g, wheels: [wF, wR], legL, legR, halfW: 0.48, halfL: 0.95, roofY: 1.6 };
+    }
+
+    function buildPedMesh() {
+      const g = new THREE.Group();
+      const coatColor = coatColors[Math.floor(Math.random() * coatColors.length)];
+      const coatMat = new THREE.MeshStandardMaterial({ color: coatColor, roughness: 0.72 });
+      const body = new THREE.Mesh(new THREE.BoxGeometry(0.38, 0.66, 0.24), coatMat);
+      body.position.y = 1.04; body.castShadow = true;
+      const head = new THREE.Mesh(new THREE.SphereGeometry(0.14, 10, 8), trSkinMat);
+      head.position.y = 1.52;
+      const beanie = new THREE.Mesh(new THREE.SphereGeometry(0.15, 10, 8, 0, Math.PI * 2, 0, Math.PI * 0.55), trDarkMat);
+      beanie.position.y = 1.56;
+      const legL = new THREE.Mesh(new THREE.CylinderGeometry(0.055, 0.048, 0.68, 6), trDarkMat);
+      legL.position.set(-0.1, 0.36, 0);
+      const legR = new THREE.Mesh(new THREE.CylinderGeometry(0.055, 0.048, 0.68, 6), trDarkMat);
+      legR.position.set( 0.1, 0.36, 0);
+      const armL = new THREE.Mesh(new THREE.CylinderGeometry(0.045, 0.04, 0.52, 6), coatMat);
+      armL.position.set(-0.24, 1.02, 0);
+      const armR = new THREE.Mesh(new THREE.CylinderGeometry(0.045, 0.04, 0.52, 6), coatMat);
+      armR.position.set( 0.24, 1.02, 0);
+      g.add(body, head, beanie, legL, legR, armL, armR);
+
+      // ~30% carry winter umbrellas!
+      if (Math.random() < 0.32) {
+        const umbMat = new THREE.MeshStandardMaterial({
+          color: Math.random() < 0.55 ? 0xeaf4ff : coatColor,
+          transparent: true, opacity: 0.78, roughness: 0.35, side: THREE.DoubleSide
+        });
+        const shaft = new THREE.Mesh(new THREE.CylinderGeometry(0.012, 0.012, 0.78, 5), trDarkMat);
+        shaft.position.set(0.24, 1.58, -0.05);
+        const canopy = new THREE.Mesh(new THREE.ConeGeometry(0.55, 0.22, 8, 1, true), umbMat);
+        canopy.position.set(0.24, 1.94, -0.05);
+        g.add(shaft, canopy);
+      }
+      return { g, legL, legR, armL, armR, halfW: 0.42, halfL: 0.42, roofY: 1.7 };
+    }
+
+    function pickNearbyRoadPoint(nearX, nearZ, minR = 24, maxR = 165) {
+      if (!glbRoadPoints.length) return null;
+      let fallback = glbRoadPoints[Math.floor(Math.random() * glbRoadPoints.length)];
+      for (let tries = 0; tries < 22; tries++) {
+        const p = glbRoadPoints[Math.floor(Math.random() * glbRoadPoints.length)];
+        const d = Math.hypot(p.x - nearX, p.z - nearZ);
+        if (d >= minR && d <= maxR) return p;
+      }
+      return fallback;
+    }
+
+    function rebuildTraffic(kind, resortLodges = null) {
+      trafficMode = kind;
+      trafficGroup.clear();
+      trafficAgents.length = 0;
+
+      if (kind === 'slope') {
+        // Cars & buses in outer avenue lanes, bikes near curb, walkers on sidewalks
+        for (let i = 0; i < 16; i++) {
+          const carType = i % 6 === 0 ? 'bus' : (i % 4 === 1 ? 'taxi' : (i % 3 === 0 ? 'suv' : 'sedan'));
+          const m = buildCarMesh(carType);
+          const side = i % 2 === 0 ? -1 : 1;
+          const laneX = side * (29 + (i % 2) * 5.5);
+          const z = player.pos.z - 220 + i * 32;
+          const heading = side < 0 ? 0 : Math.PI; // left lane downhill, right lane uphill
+          m.g.position.set(laneX, 0, z);
+          m.g.rotation.y = -heading;
+          trafficGroup.add(m.g);
+          trafficAgents.push({ type: 'car', ...m, x: laneX, y: 0, z, heading, speed: 9.5 + Math.random() * 4.5, phase: Math.random() * 6, turnCd: 0, nearMissCd: 0, baseX: laneX });
+        }
+        for (let i = 0; i < 10; i++) {
+          const m = buildBikeMesh();
+          const side = i % 2 === 0 ? -1 : 1;
+          const laneX = side * 38.5;
+          const z = player.pos.z - 180 + i * 42;
+          const heading = side < 0 ? 0 : Math.PI;
+          m.g.position.set(laneX, 0, z);
+          trafficGroup.add(m.g);
+          trafficAgents.push({ type: 'bike', ...m, x: laneX, y: 0, z, heading, speed: 4.8 + Math.random() * 2.0, phase: Math.random() * 6, turnCd: 0, nearMissCd: 0, baseX: laneX });
+        }
+        for (let i = 0; i < 18; i++) {
+          const m = buildPedMesh();
+          const side = i % 2 === 0 ? -1 : 1;
+          const laneX = side * (42.5 + (Math.random() - 0.5) * 2.0);
+          const z = player.pos.z - 160 + i * 24;
+          const heading = Math.random() < 0.5 ? 0 : Math.PI;
+          m.g.position.set(laneX, 0, z);
+          trafficGroup.add(m.g);
+          trafficAgents.push({ type: 'ped', ...m, x: laneX, y: 0, z, heading, speed: 1.4 + Math.random() * 0.6, phase: Math.random() * 6, turnCd: 0, nearMissCd: 0, baseX: laneX });
+        }
+      } else if (kind === 'city-glb') {
+        const spawnOne = (type, spec) => {
+          const rp = pickNearbyRoadPoint(player.pos.x, player.pos.z, 18, 175) || { x: player.pos.x + (Math.random() - 0.5) * 80, y: player.pos.y, z: player.pos.z - 40, heading: 0 };
+          const h = (rp.heading || 0) + (Math.random() < 0.5 ? 0 : Math.PI);
+          const ox = rp.x + (Math.random() - 0.5) * 4.5;
+          const oz = rp.z + (Math.random() - 0.5) * 4.5;
+          const gh = sampleGroundPoint(ox, oz, rp.y + 4);
+          const oy = gh ? gh.y : rp.y;
+          spec.g.position.set(ox, oy, oz);
+          spec.g.rotation.y = -h;
+          trafficGroup.add(spec.g);
+          const sp = type === 'car' ? (8.0 + Math.random() * 4.5) : (type === 'bike' ? (4.6 + Math.random() * 2.0) : (1.35 + Math.random() * 0.65));
+          trafficAgents.push({ type, ...spec, x: ox, y: oy, z: oz, heading: h, speed: sp, phase: Math.random() * 6, turnCd: 0, nearMissCd: 0, pitch: 0 });
+        };
+        for (let i = 0; i < 20; i++) {
+          const k = i % 7 === 0 ? 'bus' : (i % 4 === 1 ? 'taxi' : (i % 3 === 0 ? 'suv' : 'sedan'));
+          spawnOne('car', buildCarMesh(k));
+        }
+        for (let i = 0; i < 12; i++) spawnOne('bike', buildBikeMesh());
+        for (let i = 0; i < 24; i++) spawnOne('ped', buildPedMesh());
+      } else if (kind === 'resort' && resortLodges) {
+        // Strolling winter visitors near the Summit, Mid-Mountain & Base Ski Lodges!
+        for (let i = 0; i < 16; i++) {
+          const hub = resortLodges[i % resortLodges.length];
+          const m = buildPedMesh();
+          const ang = Math.random() * Math.PI * 2;
+          const rad = 4 + Math.random() * 14;
+          const x = hub.x + Math.cos(ang) * rad;
+          const z = hub.z + Math.sin(ang) * rad;
+          const gh = sampleGroundPoint(x, z, hub.y + 8);
+          const y = gh ? gh.y : hub.y;
+          m.g.position.set(x, y, z);
+          trafficGroup.add(m.g);
+          trafficAgents.push({ type: 'ped', ...m, x, y, z, heading: Math.random() * Math.PI * 2, speed: 1.2 + Math.random() * 0.5, phase: Math.random() * 6, turnCd: 0, nearMissCd: 0, hubX: hub.x, hubZ: hub.z, pitch: 0 });
+        }
+      }
+      trafficGroup.visible = trafficEnabled;
+    }
+
+    function updateTraffic(dt) {
+      trafficGroup.visible = trafficEnabled;
+      if (!trafficEnabled || !trafficAgents.length) return;
+      const px = player.pos.x, py = player.pos.y, pz = player.pos.z;
+      const pSpeed = player.vel.length();
+
+      for (let i = 0; i < trafficAgents.length; i++) {
+        const a = trafficAgents[i];
+        a.turnCd = Math.max(0, a.turnCd - dt);
+        a.nearMissCd = Math.max(0, a.nearMissCd - dt);
+
+        let curSpeed = a.speed;
+        const sinA = Math.sin(a.heading), cosA = Math.cos(a.heading);
+        const fX = sinA, fZ = -cosA;
+
+        // Check distance to player for courtesy brake / collision / car-roof hop / near miss!
+        const dpx = px - a.x, dpz = pz - a.z;
+        const distP = Math.hypot(dpx, dpz);
+        if (a.type === 'car' && distP < 12 && (dpx * fX + dpz * fZ) > 0 && Math.abs(dpx * cosA + dpz * sinA) < 2.2) {
+          curSpeed *= 0.25; // politely slow down if skier cuts right in front!
+        }
+
+        const nx = a.x + fX * curSpeed * dt;
+        const nz = a.z + fZ * curSpeed * dt;
+
+        if (trafficMode === 'slope') {
+          a.x = nx; a.z = nz; a.y = 0;
+          // Recycle smoothly ahead/behind skier on the 4,800m boulevard
+          if (a.z > pz + 160) a.z = pz - 260 - Math.random() * 60;
+          if (a.z < pz - 320) a.z = pz + 110 + Math.random() * 50;
+        } else if (trafficMode === 'resort') {
+          // Stroll gently around home ski lodge
+          if (Math.hypot(nx - a.hubX, nz - a.hubZ) > 18 || Math.random() < dt * 0.22) {
+            a.heading = Math.atan2(a.hubX - a.x, -(a.hubZ - a.z)) + (Math.random() - 0.5) * 1.4;
+          } else {
+            a.x = nx; a.z = nz;
+            const gh = sampleGroundPoint(a.x, a.z, a.y + 3);
+            if (gh) a.y += (gh.y - a.y) * Math.min(1, dt * 12);
+          }
+        } else {
+          // Autonomous road-following inside PLATEAU / Kenney / custom GLB!
+          const lookDist = a.type === 'car' ? 8.5 : (a.type === 'bike' ? 5.5 : 3.2);
+          const wallDist = castCameraRayGlb(a.x, a.y + 0.9, a.z, fX, 0, fZ, lookDist);
+          const aheadG = sampleGroundPoint(a.x + fX * lookDist * 0.7, a.z + fZ * lookDist * 0.7, a.y + 3.0);
+          const blocked = wallDist < lookDist * 0.85 || !aheadG || (a.type === 'car' && glbRoadPoints.length > 8 && !aheadG.isRoad && Math.abs(aheadG.y - a.y) > 0.6);
+
+          if (blocked && a.turnCd <= 0) {
+            // Probe left (+90°) and right (-90°) to turn cleanly down intersecting street!
+            const hL = a.heading - Math.PI / 2, hR = a.heading + Math.PI / 2;
+            const cL = castCameraRayGlb(a.x, a.y + 0.9, a.z, Math.sin(hL), 0, -Math.cos(hL), 18);
+            const cR = castCameraRayGlb(a.x, a.y + 0.9, a.z, Math.sin(hR), 0, -Math.cos(hR), 18);
+            if (Math.max(cL, cR) > 6.5) {
+              a.heading = (cL > cR + 1.0) ? hL : (cR > cL + 1.0 ? hR : (Math.random() < 0.5 ? hL : hR));
+            } else {
+              a.heading += Math.PI; // U-turn at dead-end
+            }
+            a.turnCd = 0.75;
+          } else if (!blocked) {
+            a.x = nx; a.z = nz;
+            const curG = sampleGroundPoint(a.x, a.z, a.y + 2.5);
+            if (curG) {
+              const targetPitch = THREE.MathUtils.clamp(-(curG.nx * fX + curG.nz * fZ) / Math.max(0.5, curG.ny), -0.35, 0.35);
+              a.pitch = THREE.MathUtils.lerp(a.pitch || 0, targetPitch, Math.min(1, dt * 8));
+              a.y += (curG.y - a.y) * Math.min(1, dt * 14);
+            }
+          }
+
+          // Recycle distant agents onto streets near the skier so streets around you stay bustling!
+          if (Math.hypot(a.x - px, a.z - pz) > 195) {
+            const rp = pickNearbyRoadPoint(px, pz, 55, 145);
+            if (rp) {
+              a.x = rp.x + (Math.random() - 0.5) * 3;
+              a.z = rp.z + (Math.random() - 0.5) * 3;
+              a.y = rp.y;
+              a.heading = (rp.heading || 0) + (Math.random() < 0.5 ? 0 : Math.PI);
+            }
+          }
+        }
+
+        // Update 3D transform & limbs/wheels animation
+        a.g.position.set(a.x, a.y, a.z);
+        a.g.rotation.y = -a.heading;
+        a.g.rotation.x = a.pitch || 0;
+        a.phase += curSpeed * dt * (a.type === 'ped' ? 3.8 : 2.6);
+
+        if (a.wheels) {
+          for (let w = 0; w < a.wheels.length; w++) a.wheels[w].rotation.x -= curSpeed * dt * 2.8;
+        }
+        if (a.type === 'bike') {
+          a.legL.rotation.x = Math.sin(a.phase) * 0.55;
+          a.legR.rotation.x = -Math.sin(a.phase) * 0.55;
+        } else if (a.type === 'ped') {
+          const sw = Math.sin(a.phase) * 0.55;
+          a.legL.rotation.x = sw;  a.legR.rotation.x = -sw;
+          a.armL.rotation.x = -sw * 0.8; a.armR.rotation.x = sw * 0.8;
+        }
+
+        // Player interaction: Car Roof Hop, Near-Miss Bonus, or Gentle Side Deflection!
+        if (distP < a.halfL + 1.8) {
+          // Local coordinates of player relative to agent
+          const relLat = dpx * cosA + dpz * sinA;
+          const relFwd = dpx * fX + dpz * fZ;
+          const hitW = a.halfW + 0.45, hitL = a.halfL + 0.55;
+
+          if (Math.abs(relLat) < hitW && Math.abs(relFwd) < hitL) {
+            if (a.type === 'car' && py >= a.y + a.roofY - 0.55 && py <= a.y + a.roofY + 0.9 && player.vy <= 1.5) {
+              // Landed/hopped right onto a moving car/bus roof!
+              player.pos.y = a.y + a.roofY + 0.05;
+              player.vy = 6.2;
+              player.airborne = true;
+              player.airTime = 0.25;
+              player.score += 250;
+              playTone(440, 0.14, 0.09, 'triangle', 660);
+              emitSpray(px, player.pos.y, pz, 0, 2.0, 0, 14);
+              showCallout('CAR ROOF HOP! +250');
+            } else if (Math.abs(py - a.y) < a.roofY) {
+              // Gentle side bump + Japanese car horn!
+              const pushLen = Math.max(0.01, distP);
+              player.pos.x += (dpx / pushLen) * 0.85;
+              player.pos.z += (dpz / pushLen) * 0.85;
+              player.vel.multiplyScalar(0.65);
+              player.camShake = 0.25;
+              emitSpray(px, py, pz, 0, 1.5, 0, 10);
+              if (a.type === 'car' && a.nearMissCd <= 0) {
+                playTone(392, 0.12, 0.07, 'sawtooth', 392);
+                setTimeout(() => playTone(494, 0.14, 0.06, 'sawtooth', 494), 90);
+                a.nearMissCd = 2.0;
+              }
+            }
+          } else if (a.type === 'car' && a.nearMissCd <= 0 && pSpeed > 8.5 && Math.abs(py - a.y) < 2.2 && distP < a.halfL + 1.6) {
+            a.nearMissCd = 2.5;
+            player.score += 100;
+            playTone(720, 0.12, 0.06, 'sine', 960);
+            showCallout('NEAR MISS! +100');
+          }
+        }
+      }
+    }
+
+    const trafficBtn = document.getElementById('traffic-btn');
+    trafficBtn.onclick = () => {
+      initAudio();
+      trafficEnabled = !trafficEnabled;
+      trafficBtn.textContent = trafficEnabled ? 'TRAFFIC: ON' : 'TRAFFIC: OFF';
+      trafficBtn.classList.toggle('active', trafficEnabled);
+      trafficGroup.visible = trafficEnabled;
+    };
+
     function animate() {
       requestAnimationFrame(animate);
       const dt = Math.min(clock.getDelta(), 0.05);
       for (let i = 0; i < glbMixers.length; i++) glbMixers[i].update(dt);
       if (chairliftUpdater) chairliftUpdater(dt);
       updatePhysics(dt);
+      updateTraffic(dt);
       renderer.render(scene, camera);
     }
 
@@ -2921,6 +3341,7 @@ AIのアプローチ:
 
     setHiResMode(true);
     worldGroup.updateMatrixWorld(true);
+    rebuildTraffic('slope');
     animate();
   </script>
 </body>
