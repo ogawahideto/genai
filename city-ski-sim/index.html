@@ -236,31 +236,39 @@ AIのアプローチ:
       <button class="gp-close" id="glb-close" aria-label="閉じる">×</button>
     </div>
     <div class="gp-sec">
-      <span class="gp-lbl">同梱オープンGLBプリセット</span>
+      <span class="gp-lbl">ワールド選択（GLBの中を360°自由に滑走）</span>
       <div class="gp-presets">
-        <button class="gp-btn on" id="preset-default">アルパイン大通り（標準）<small>自動生成の雪の都市コース</small></button>
-        <button class="gp-btn" id="preset-kenney">Kenney ローポリ都市（CC0 GLB × 8種）<small>Kenney公式CC0モデルの街区・噴水・木々で通りを構成</small></button>
-        <button class="gp-btn" id="preset-tokyo">Littlest Tokyo（CC-BY 4.0・アニメ付GLB）<small>Glen Fox作・路面電車が走る東京街区をコース脇へ配置</small></button>
+        <button class="gp-btn on" id="preset-default">アルパイン大通り（標準ゲレンデ）<small>全長4,800mのスラローム＆キッカーコース</small></button>
+        <button class="gp-btn" id="preset-kenney">Kenney CC0 3Dシティ街区（モデル内滑走）<small>交差する通り・広場・屋上を360°自由にカービング</small></button>
+        <button class="gp-btn" id="preset-tokyo">Littlest Tokyo（CC-BY・モデル内滑走）<small>路面電車が走る東京街区の中をそのまま滑走</small></button>
       </div>
     </div>
     <div class="gp-sec">
-      <span class="gp-lbl">任意のオープン .glb を読み込む（PLATEAU等対応）</span>
-      <button class="gp-btn" id="load-btn">ローカル .glb / .gltf を選ぶ（ドラッグ＆ドロップ可）<small>Draco圧縮対応・自動サイズ調整＆雪面接地</small></button>
+      <span class="gp-lbl">任意のオープン .glb の中を滑る（PLATEAU等対応）</span>
+      <button class="gp-btn" id="load-btn">ローカル .glb / .gltf を選ぶ（ドラッグ＆ドロップ可）<small>Draco圧縮対応・メッシュ当たり判定で街の中を直接滑走</small></button>
       <div class="gp-url-row">
         <input type="url" id="glb-url" placeholder="https://.../city.glb (CORS許可URL)">
         <button id="glb-url-btn">URL読込</button>
       </div>
     </div>
     <div class="gp-sec" id="glb-adjust-sec" style="display:none">
-      <span class="gp-lbl">読み込み済みGLBの調整</span>
+      <span class="gp-lbl">GLBワールド調整（リアルタイム反映）</span>
       <div class="gp-row">
+        <span>斜面角度 <b id="glb-tilt-val">8°</b></span>
+        <input type="range" id="glb-tilt" min="0" max="22" step="1" value="8">
+      </div>
+      <div class="gp-row" id="glb-scale-row">
         <span>倍率 <b id="glb-scale-val">1.0x</b></span>
-        <input type="range" id="glb-scale" min="0.3" max="4.0" step="0.1" value="1.0">
+        <input type="range" id="glb-scale" min="0.2" max="5.0" step="0.1" value="1.0">
+      </div>
+      <div class="gp-row">
+        <button class="gp-mini" id="glb-spawn-street">通りスポーン</button>
+        <button class="gp-mini" id="glb-spawn-roof">屋上スポーン</button>
+        <button class="gp-mini" id="glb-real-scale">実寸 1:1</button>
       </div>
       <div class="gp-row">
         <button class="gp-mini" id="glb-rot-btn">90° 回転</button>
-        <button class="gp-mini" id="glb-toggle-def">標準ビル: 表示</button>
-        <button class="gp-mini" id="glb-clear-btn">クリア</button>
+        <button class="gp-mini" id="glb-clear-btn">標準ゲレンデへ戻す</button>
       </div>
     </div>
     <div id="glb-status"></div>
@@ -437,13 +445,17 @@ AIのアプローチ:
       return tex;
     }
 
+    const slopeEnvGroup = new THREE.Group();
+    worldGroup.add(slopeEnvGroup);
+
+    const snowTex = makeSnowTexture();
     const snowMesh = new THREE.Mesh(
       new THREE.PlaneGeometry(WORLD_HALF_W * 2 + 400, 6000),
-      new THREE.MeshStandardMaterial({ map: makeSnowTexture(), roughness: 0.78, metalness: 0.02 })
+      new THREE.MeshStandardMaterial({ map: snowTex, roughness: 0.78, metalness: 0.02 })
     );
     snowMesh.rotation.x = -Math.PI / 2;
     snowMesh.receiveShadow = true;
-    worldGroup.add(snowMesh);
+    slopeEnvGroup.add(snowMesh);
 
     // Subtle Boulevard Edge Curbs & Snow Banks
     const bankMat = new THREE.MeshStandardMaterial({ color: 0xe6f0fb, roughness: 0.88 });
@@ -451,19 +463,29 @@ AIのアプローチ:
       const bank = new THREE.Mesh(new THREE.BoxGeometry(8, 1.3, 5600), bankMat);
       bank.position.set(side * (AVENUE_HALF_W + 4), 0.55, 0);
       bank.receiveShadow = true;
-      worldGroup.add(bank);
+      slopeEnvGroup.add(bank);
     });
+
+    // Subtle snow catch-floor beneath GLB worlds (prevents falling into void outside model bounds)
+    const glbFloorMesh = new THREE.Mesh(
+      new THREE.PlaneGeometry(4000, 4000),
+      new THREE.MeshStandardMaterial({ color: 0xdfeaf7, roughness: 0.88, metalness: 0.02 })
+    );
+    glbFloorMesh.rotation.x = -Math.PI / 2;
+    glbFloorMesh.position.y = -0.12;
+    glbFloorMesh.receiveShadow = true;
+    glbFloorMesh.visible = false;
+    worldGroup.add(glbFloorMesh);
 
     /* =========================================================================
        4. ALPINE CITY ENVIRONMENT (Vertical Buildings, Lamps, Trees, Ramps, Gates)
        ========================================================================= */
     const defaultObstacles = [];
-    const customObstacles = [];
     const ramps = [];
     const gates = [];
     const defaultCityGroup = new THREE.Group();
     const customCityGroup = new THREE.Group();
-    worldGroup.add(defaultCityGroup);
+    slopeEnvGroup.add(defaultCityGroup);
     worldGroup.add(customCityGroup);
 
     const bldgPalette = [
@@ -588,12 +610,12 @@ AIのアプローチ:
       mesh.position.set(x, 0, z);
       mesh.receiveShadow = true;
       mesh.castShadow = true;
-      worldGroup.add(mesh);
+      slopeEnvGroup.add(mesh);
 
       // High-visibility lip marker stripe
       const lip = new THREE.Mesh(new THREE.BoxGeometry(width + 0.2, 0.16, 0.5), rampEdgeMat);
       lip.position.set(x, height + 0.04, z - length / 2 + 0.25);
-      worldGroup.add(lip);
+      slopeEnvGroup.add(lip);
 
       ramps.push({ x, z, hw: width / 2, hl: length / 2, height, zStart: z + length / 2, zEnd: z - length / 2 });
     }
@@ -630,7 +652,7 @@ AIのアプローチ:
       const flag = new THREE.Mesh(new THREE.PlaneGeometry(width, 0.7), bMat.clone());
       flag.position.set(0, 2.7, 0);
       g.add(flag);
-      worldGroup.add(g);
+      slopeEnvGroup.add(g);
       gates.push({ x: gx, z: gz, hw: width / 2 + 1.2, cleared: false, group: g, flag });
     }
 
@@ -646,7 +668,7 @@ AIのアプローチ:
     const beam = new THREE.Mesh(new THREE.BoxGeometry(46, 2.6, 1.8), new THREE.MeshStandardMaterial({ color: 0x38d9c0, emissive: 0x0b3a3a }));
     beam.position.set(0, 11.4, 0);
     archGroup.add(beam);
-    worldGroup.add(archGroup);
+    slopeEnvGroup.add(archGroup);
 
     /* =========================================================================
        5. ARTICULATED ALPINE SKIER MODEL (Proper Counter-Angulation & Knee Flex)
@@ -1016,6 +1038,7 @@ AIのアプローチ:
       combo: 0,
       gatesCleared: 0,
       maxSpeedKmh: 0,
+      totalDist: 0,
       runTime: 0,
       finished: false
     };
@@ -1098,93 +1121,341 @@ AIのアプローチ:
     document.getElementById('f-restart').onclick = () => { initAudio(); resetRun(); };
 
     /* =========================================================================
-       OPEN GLB CITY LOADER (Draco + Presets + Local File + Drag&Drop + URL)
+       OPEN GLB INTERIOR WORLD ENGINE (Mesh Raycast Ground + 3D Wall Sliding + 360° Free-Ski)
        ========================================================================= */
+    let worldMode = 'slope'; // 'slope' | 'glb'
+    let glbTiltDeg = 8;
+    let activeDownhillAccel = DOWNHILL_ACCEL;
+
     const dracoLoader = new DRACOLoader();
     dracoLoader.setDecoderPath('https://unpkg.com/three@0.160.0/examples/jsm/libs/draco/gltf/');
     const gltfLoader = new GLTFLoader();
     gltfLoader.setDRACOLoader(dracoLoader);
 
     const glbMixers = [];
-    let activeSingleGlb = null; // { pivot, baseScale, targetX, targetZ }
+    const glbColliders = []; // { mesh, box } in worldGroup-local space for fast broadphase
+    const glbWorldBox = new THREE.Box3();
+    let glbSpawn = { x: 0, y: 2, z: 0, heading: 0 };
+    let glbSpawnRoof = { x: 0, y: 12, z: 0, heading: 0 };
+    let preferRoofSpawn = false;
+    let activeSingleGlb = null; // { pivot, baseScale }
     let glbYawStep = 0;
+
+    const raycaster = new THREE.Raycaster();
+    const _vOrigin = new THREE.Vector3();
+    const _vDir = new THREE.Vector3();
+    const _vHitLocal = new THREE.Vector3();
+    const _vNormWorld = new THREE.Vector3();
+    const _vNormLocal = new THREE.Vector3();
+    const _normalMat = new THREE.Matrix3();
+    let _invWorldMat = new THREE.Matrix4();
 
     const glbPanel = document.getElementById('glb-panel');
     const glbMenuBtn = document.getElementById('glb-menu-btn');
     const glbStatus = document.getElementById('glb-status');
     const glbAdjustSec = document.getElementById('glb-adjust-sec');
+    const glbTiltInput = document.getElementById('glb-tilt');
+    const glbTiltVal = document.getElementById('glb-tilt-val');
+    const glbScaleRow = document.getElementById('glb-scale-row');
     const glbScaleInput = document.getElementById('glb-scale');
     const glbScaleVal = document.getElementById('glb-scale-val');
-    const glbToggleDef = document.getElementById('glb-toggle-def');
 
     function setPresetUI(activeId) {
       ['preset-default', 'preset-kenney', 'preset-tokyo'].forEach(id => {
         document.getElementById(id).classList.toggle('on', id === activeId);
       });
     }
-    function setDefaultCityVisible(vis) {
-      defaultCityGroup.visible = vis;
-      glbToggleDef.textContent = '標準ビル: ' + (vis ? '表示' : '非表示');
+
+    function applyWorldTilt(deg) {
+      glbTiltDeg = deg;
+      glbTiltInput.value = String(deg);
+      glbTiltVal.textContent = deg + '°';
+      const angle = (worldMode === 'glb' ? deg : SLOPE_DEG) * Math.PI / 180;
+      worldGroup.rotation.x = -angle;
+      worldGroup.updateMatrixWorld(true);
+      _invWorldMat.copy(worldGroup.matrixWorld).invert();
+      activeDownhillAccel = GRAVITY * Math.sin(angle) * 2.1;
     }
-    function clearCustomCity() {
+
+    function enterSlopeMode() {
+      worldMode = 'slope';
       glbMixers.length = 0;
-      customObstacles.length = 0;
+      glbColliders.length = 0;
       customCityGroup.clear();
       activeSingleGlb = null;
+      slopeEnvGroup.visible = true;
+      glbFloorMesh.visible = false;
       glbAdjustSec.style.display = 'none';
+      applyWorldTilt(SLOPE_DEG);
+      setPresetUI('preset-default');
+      resetRun();
     }
-    function rebuildSingleGlbCollision() {
-      customObstacles.length = 0;
-      if (!activeSingleGlb) return;
-      const { pivot } = activeSingleGlb;
-      pivot.updateMatrixWorld(true);
-      const invWorld = worldGroup.matrixWorld.clone().invert();
-      const box = new THREE.Box3().setFromObject(pivot);
-      box.applyMatrix4(invWorld);
-      const size = box.getSize(new THREE.Vector3());
-      const center = box.getCenter(new THREE.Vector3());
-      // Only add outer footprint obstacle if it's a compact landmark (not a giant walkable ground terrain)
-      if (size.x < 120 && size.z < 120 && size.y > 2) {
-        customObstacles.push({ x: center.x, z: center.z, hx: size.x * 0.44, hz: size.z * 0.44 });
+
+    function enterGlbMode(hasScaleControl) {
+      worldMode = 'glb';
+      slopeEnvGroup.visible = false;
+      glbFloorMesh.visible = true;
+      glbAdjustSec.style.display = 'block';
+      glbScaleRow.style.display = hasScaleControl ? 'flex' : 'none';
+      document.getElementById('glb-real-scale').style.display = hasScaleControl ? 'inline-block' : 'none';
+      document.getElementById('glb-rot-btn').style.display = hasScaleControl ? 'inline-block' : 'none';
+      applyWorldTilt(glbTiltDeg);
+    }
+
+    function clearCustomCity() {
+      glbMixers.length = 0;
+      glbColliders.length = 0;
+      customCityGroup.clear();
+      activeSingleGlb = null;
+    }
+
+    function buildGlbColliderIndex() {
+      glbColliders.length = 0;
+      glbWorldBox.makeEmpty();
+      worldGroup.updateMatrixWorld(true);
+      _invWorldMat.copy(worldGroup.matrixWorld).invert();
+      customCityGroup.traverse(c => {
+        if (c.isMesh && c.geometry) {
+          c.castShadow = true;
+          c.receiveShadow = true;
+          const b = new THREE.Box3().setFromObject(c).applyMatrix4(_invWorldMat);
+          if (!b.isEmpty()) {
+            glbColliders.push({ mesh: c, box: b });
+            glbWorldBox.union(b);
+          }
+        }
+      });
+      glbFloorMesh.position.y = glbWorldBox.isEmpty() ? -0.15 : (glbWorldBox.min.y - 0.08);
+    }
+
+    function getNearbyMeshes(px, py, pz, rXZ = 4.5, rDown = 40, rUp = 5) {
+      const list = [];
+      const minX = px - rXZ, maxX = px + rXZ;
+      const minY = py - rDown, maxY = py + rUp;
+      const minZ = pz - rXZ, maxZ = pz + rXZ;
+      for (let i = 0; i < glbColliders.length; i++) {
+        const b = glbColliders[i].box;
+        if (b.max.x >= minX && b.min.x <= maxX &&
+            b.max.z >= minZ && b.min.z <= maxZ &&
+            b.max.y >= minY && b.min.y <= maxY) {
+          list.push(glbColliders[i].mesh);
+        }
+      }
+      return list;
+    }
+
+    function raycastGlbLocal(ox, oy, oz, dx, dy, dz, maxDist, meshes) {
+      if (!meshes.length) return [];
+      _vOrigin.set(ox, oy, oz).applyMatrix4(worldGroup.matrixWorld);
+      _vDir.set(dx, dy, dz).transformDirection(worldGroup.matrixWorld).normalize();
+      raycaster.set(_vOrigin, _vDir);
+      raycaster.near = 0.02;
+      raycaster.far = maxDist;
+      return raycaster.intersectObjects(meshes, false);
+    }
+
+    function hitNormalLocal(hit) {
+      if (!hit.face) return _vNormLocal.set(0, 1, 0);
+      _normalMat.getNormalMatrix(hit.object.matrixWorld);
+      _vNormWorld.copy(hit.face.normal).applyMatrix3(_normalMat).normalize();
+      return _vNormLocal.copy(_vNormWorld).transformDirection(_invWorldMat).normalize();
+    }
+
+    function getGlbGroundInfo(px, py, pz, fwdX, fwdZ) {
+      const nearby = getNearbyMeshes(px, py, pz, 3.0, 45, 3.0);
+      const startY = py + 1.35;
+      const hits = raycastGlbLocal(px, startY, pz, 0, -1, 0, 50, nearby);
+      let bestH = glbFloorMesh.position.y;
+      let bestNormX = 0, bestNormY = 1, bestNormZ = 0;
+      let foundMesh = false;
+
+      for (let i = 0; i < hits.length; i++) {
+        const h = hits[i];
+        _vHitLocal.copy(h.point).applyMatrix4(_invWorldMat);
+        // Only step onto surfaces at or slightly above feet (<= +0.78m step-up)
+        if (_vHitLocal.y > py + 0.78) continue;
+        const n = hitNormalLocal(h);
+        if (n.y > 0.5) {
+          bestH = _vHitLocal.y;
+          bestNormX = n.x; bestNormY = n.y; bestNormZ = n.z;
+          foundMesh = true;
+          break;
+        }
+      }
+      // Pitch along skier heading: -dot(normal_xz, fwd) / normal_y
+      const slopeAlong = foundMesh ? THREE.MathUtils.clamp(-(bestNormX * fwdX + bestNormZ * fwdZ) / Math.max(0.5, bestNormY), -0.65, 0.65) : 0;
+      return { h: bestH, slopeZ: slopeAlong, nx: bestNormX, ny: bestNormY, nz: bestNormZ, foundMesh };
+    }
+
+    function resolveGlbWalls(px, py, pz) {
+      const nearby = getNearbyMeshes(px, py, pz, 3.5, 2.0, 2.5);
+      if (!nearby.length) return;
+      const sinH = Math.sin(player.heading), cosH = Math.cos(player.heading);
+      const dirs = [
+        [sinH, -cosH],
+        [Math.sin(player.heading + 0.7), -Math.cos(player.heading + 0.7)],
+        [Math.sin(player.heading - 0.7), -Math.cos(player.heading - 0.7)],
+        [cosH, sinH],
+        [-cosH, -sinH]
+      ];
+      const probeY = py + 0.92;
+      const radius = 0.72;
+      for (let d = 0; d < dirs.length; d++) {
+        const hits = raycastGlbLocal(player.pos.x, probeY, player.pos.z, dirs[d][0], 0, dirs[d][1], radius, nearby);
+        if (!hits.length) continue;
+        const hit = hits[0];
+        const n = hitNormalLocal(hit);
+        if (Math.abs(n.y) > 0.55) continue; // ignore floors/ramps
+        const hLen = Math.hypot(n.x, n.z);
+        if (hLen < 0.01) continue;
+        const nx = n.x / hLen, nz = n.z / hLen;
+        const pen = radius - hit.distance;
+        if (pen > 0) {
+          player.pos.x += nx * pen;
+          player.pos.z += nz * pen;
+          // Slide smoothly along wall by cancelling only into-wall velocity
+          const vn = player.vel.x * nx + player.vel.y * nz;
+          if (vn < 0) {
+            player.vel.x -= nx * vn * 1.08;
+            player.vel.y -= nz * vn * 1.08;
+            player.vel.multiplyScalar(0.92);
+          }
+        }
       }
     }
-    function applySingleGlbTransform() {
+
+    function scanGlbSpawns() {
+      if (glbWorldBox.isEmpty()) {
+        glbSpawn = { x: 0, y: 1, z: 0, heading: 0 };
+        glbSpawnRoof = { x: 0, y: 10, z: 0, heading: 0 };
+        return;
+      }
+      const size = glbWorldBox.getSize(new THREE.Vector3());
+      const center = glbWorldBox.getCenter(new THREE.Vector3());
+      const allMeshes = glbColliders.map(c => c.mesh);
+      const candidates = [];
+      const N = 11;
+      for (let ix = 1; ix < N; ix++) {
+        for (let iz = 1; iz < N; iz++) {
+          const sx = glbWorldBox.min.x + (size.x * ix) / N;
+          const sz = glbWorldBox.min.z + (size.z * iz) / N;
+          const nearby = getNearbyMeshes(sx, center.y, sz, 4.0, size.y + 30, size.y + 30);
+          const hits = raycastGlbLocal(sx, glbWorldBox.max.y + 25, sz, 0, -1, 0, size.y + 60, nearby);
+          // Collect highest walkable roof AND lowest walkable street surface at this (x,z)
+          let topHit = null, lowHit = null;
+          for (let k = 0; k < hits.length; k++) {
+            const n = hitNormalLocal(hits[k]);
+            if (n.y > 0.72) {
+              const ly = _vHitLocal.copy(hits[k].point).applyMatrix4(_invWorldMat).y;
+              if (!topHit) topHit = ly;
+              lowHit = ly;
+            }
+          }
+          if (lowHit !== null) candidates.push({ x: sx, y: lowHit, z: sz, isTop: false });
+          if (topHit !== null && topHit > glbWorldBox.min.y + size.y * 0.25) {
+            candidates.push({ x: sx, y: topHit, z: sz, isTop: true });
+          }
+        }
+      }
+
+      // Pick best direction (longest open corridor from candidate)
+      function bestHeadingAt(pt) {
+        const nearby = getNearbyMeshes(pt.x, pt.y + 1, pt.z, 25, 4, 4);
+        let bestH = 0, bestClear = -1;
+        for (let a = 0; a < 8; a++) {
+          const h = (a * Math.PI) / 4;
+          const hits = raycastGlbLocal(pt.x, pt.y + 1.0, pt.z, Math.sin(h), 0, -Math.cos(h), 24, nearby);
+          const clr = hits.length ? hits[0].distance : 24;
+          if (clr > bestClear) { bestClear = clr; bestH = h; }
+        }
+        return { heading: bestH, clear: bestClear };
+      }
+
+      const lowList = candidates.filter(c => !c.isTop).sort((a, b) => a.y - b.y);
+      const lowBand = lowList.slice(0, Math.max(1, Math.ceil(lowList.length * 0.45)));
+      let bestStreet = null, bestStreetScore = -1;
+      for (const pt of lowBand) {
+        const { heading, clear } = bestHeadingAt(pt);
+        const distCtr = Math.hypot(pt.x - center.x, pt.z - center.z);
+        const sc = clear * 2 - distCtr * 0.08;
+        if (sc > bestStreetScore) { bestStreetScore = sc; bestStreet = { x: pt.x, y: pt.y + 0.1, z: pt.z, heading }; }
+      }
+      glbSpawn = bestStreet || { x: center.x, y: glbFloorMesh.position.y + 0.3, z: glbWorldBox.max.z - size.z * 0.2, heading: 0 };
+
+      const roofList = candidates.filter(c => c.isTop).sort((a, b) => b.y - a.y);
+      let bestRoof = null, bestRoofScore = -1;
+      for (const pt of roofList.slice(0, 14)) {
+        const { heading, clear } = bestHeadingAt(pt);
+        const sc = pt.y * 0.8 + clear;
+        if (sc > bestRoofScore) { bestRoofScore = sc; bestRoof = { x: pt.x, y: pt.y + 0.2, z: pt.z, heading }; }
+      }
+      glbSpawnRoof = bestRoof || { x: center.x, y: glbWorldBox.max.y + 1, z: center.z, heading: 0 };
+      void allMeshes;
+    }
+
+    function spawnInGlb(useRoof) {
+      preferRoofSpawn = !!useRoof;
+      const sp = preferRoofSpawn ? glbSpawnRoof : glbSpawn;
+      player.pos.set(sp.x, sp.y, sp.z);
+      player.heading = sp.heading;
+      player.vel.set(Math.sin(sp.heading) * 3.5, -Math.cos(sp.heading) * 3.5);
+      player.vy = 0;
+      player.edgeAngle = 0;
+      player.turnRate = 0;
+      player.brakeBlend = 0;
+      player.hockeyAngle = 0;
+      player.wedgeAngle = 0;
+      player.tuckBlend = 0;
+      player.airborne = false;
+      player.airTime = 0;
+      player.airSpinAccum = 0;
+      player.landingSquash = 0;
+      player.bankVisual = 0;
+      player.camShake = 0;
+      player.finished = false;
+      player.totalDist = 0;
+      camHeading = sp.heading;
+      camInited = false;
+      clearTracks();
+      document.getElementById('finish-modal').classList.remove('open');
+    }
+
+    function applySingleGlbTransform(respawn = false) {
       if (!activeSingleGlb) return;
       const mult = Number(glbScaleInput.value);
       glbScaleVal.textContent = mult.toFixed(1) + 'x';
       const s = activeSingleGlb.baseScale * mult;
       activeSingleGlb.pivot.scale.setScalar(s);
-      activeSingleGlb.pivot.rotation.set(SLOPE_ANGLE, glbYawStep * (Math.PI / 2), 0);
-      rebuildSingleGlbCollision();
+      activeSingleGlb.pivot.rotation.set(0, glbYawStep * (Math.PI / 2), 0);
+      buildGlbColliderIndex();
+      scanGlbSpawns();
+      if (respawn) spawnInGlb(preferRoofSpawn);
     }
 
-    function placeLoadedGlbModel(gltf, label, opts = {}) {
+    function enterLoadedGlbWorld(gltf, label, opts = {}) {
       clearCustomCity();
       const root = gltf.scene;
-      root.traverse(c => { if (c.isMesh) { c.castShadow = true; c.receiveShadow = true; } });
-
-      // Measure raw bounding box to auto-normalize scale and ground min.y = 0
       root.updateMatrixWorld(true);
       const rawBox = new THREE.Box3().setFromObject(root);
       const rawSize = rawBox.getSize(new THREE.Vector3());
       const rawCenter = rawBox.getCenter(new THREE.Vector3());
       const maxDim = Math.max(rawSize.x, rawSize.y, rawSize.z, 0.001);
-      const desiredSpan = opts.targetSpan || 62;
+      const desiredSpan = opts.targetSpan || 170;
       const baseScale = desiredSpan / maxDim;
 
-      // Center X/Z and place bottom exactly on y = 0 inside a grounded pivot
       root.position.set(-rawCenter.x, -rawBox.min.y, -rawCenter.z);
       const pivot = new THREE.Group();
       pivot.add(root);
-      const px = opts.offsetX !== undefined ? opts.offsetX : 26;
-      const pz = opts.offsetZ !== undefined ? opts.offsetZ : (player.pos.z - 120);
-      pivot.position.set(px, 0, pz);
+      pivot.position.set(0, 0, 0);
       customCityGroup.add(pivot);
 
       activeSingleGlb = { pivot, baseScale };
       glbYawStep = opts.yawStep || 0;
       glbScaleInput.value = '1.0';
-      applySingleGlbTransform();
+      glbTiltDeg = opts.tiltDeg !== undefined ? opts.tiltDeg : 8;
+      enterGlbMode(true);
+      applySingleGlbTransform(false);
+      spawnInGlb(!!opts.startRoof);
 
       if (gltf.animations && gltf.animations.length > 0) {
         const mixer = new THREE.AnimationMixer(root);
@@ -1192,8 +1463,7 @@ AIのアプローチ:
         glbMixers.push(mixer);
       }
 
-      glbAdjustSec.style.display = 'block';
-      glbStatus.textContent = `${label} を配置しました（${gltf.animations?.length ? 'アニメ再生中・' : ''}倍率/回転を調整できます）`;
+      glbStatus.textContent = `${label} の中へスポーンしました！（360°自由に滑走可能・通り/屋上スポーン切替可）`;
       showCallout(label.toUpperCase());
     }
 
@@ -1225,18 +1495,15 @@ AIのアプローチ:
 
     async function loadKenneyCityPreset() {
       glbStatus.textContent = IS_FILE_PROTO
-        ? 'Kenney CC0 都市モデル（8種）を公式オープンURLから読み込み中...'
-        : 'Kenney CC0 都市モデル（8種）を読み込み中...';
+        ? 'Kenney CC0 都市街区（8種GLB）を公式オープンURLから構築中...'
+        : 'Kenney CC0 都市街区（8種GLB）を構築中...';
       try {
         const allPaths = [...KENNEY_BUILDINGS, ...KENNEY_PROPS].map(f => KENNEY_BASE + f);
         const loaded = await Promise.all(allPaths.map(p => gltfLoader.loadAsync(p)));
         clearCustomCity();
-        setDefaultCityVisible(false);
 
-        // Normalize each Kenney asset so min.y = 0 and unit footprint is uniform
         const normAssets = loaded.map(gltf => {
           const g = gltf.scene;
-          g.traverse(c => { if (c.isMesh) { c.castShadow = true; c.receiveShadow = true; } });
           const b = new THREE.Box3().setFromObject(g);
           const ctr = b.getCenter(new THREE.Vector3());
           const sz = b.getSize(new THREE.Vector3());
@@ -1249,59 +1516,65 @@ AIのアプローチ:
         const bldgAssets = normAssets.slice(0, KENNEY_BUILDINGS.length);
         const fountainAsset = normAssets[KENNEY_BUILDINGS.length];
         const treesAsset = normAssets[KENNEY_BUILDINGS.length + 1];
-        const lampRoadAsset = normAssets[KENNEY_BUILDINGS.length + 2];
+        const roadAsset = normAssets[KENNEY_BUILDINGS.length + 2];
 
+        // Build an interconnected navigable 3D city grid with wide streets, alleys, and plazas!
+        const TILE = 22; // 22m per grid tile -> wide 22m streets & 22m city blocks
+        const COLS = 9, ROWS = 13;
         let kSeed = 7771;
         const kRand = () => { kSeed = (kSeed * 16807) % 2147483647; return (kSeed - 1) / 2147483646; };
 
-        for (let z = COURSE_START_Z + 80; z >= COURSE_FINISH_Z - 120; z -= 36) {
-          [-1, 1].forEach(side => {
-            // Front Kenney CC0 building row facing the snowy boulevard
-            const pick = bldgAssets[Math.floor(kRand() * bldgAssets.length)];
-            const scale1 = 9.5 + kRand() * 5.5;
-            const inst = pick.wrap.clone();
-            const x1 = side * (AVENUE_HALF_W + 14 + kRand() * 6);
-            inst.position.set(x1, -1.5, z + (kRand() - 0.5) * 6);
-            inst.rotation.set(SLOPE_ANGLE, side > 0 ? -Math.PI / 2 : Math.PI / 2, 0);
-            inst.scale.set(scale1, scale1 * (0.95 + kRand() * 0.55), scale1);
-            customCityGroup.add(inst);
-            customObstacles.push({ x: x1, z, hx: pick.sz.x * scale1 * 0.45, hz: pick.sz.z * scale1 * 0.45 });
+        for (let r = 0; r < ROWS; r++) {
+          for (let c = 0; c < COLS; c++) {
+            const x = (c - Math.floor(COLS / 2)) * TILE;
+            const z = (r - Math.floor(ROWS / 2)) * TILE;
+            const isStreetCol = (c === 1 || c === 4 || c === 7);
+            const isStreetRow = (r === 1 || r === 5 || r === 9 || r === 12);
 
-            // Second skyline row of taller scaled Kenney blocks
-            const pick2 = bldgAssets[Math.floor(kRand() * bldgAssets.length)];
-            const scale2 = 13 + kRand() * 7;
-            const inst2 = pick2.wrap.clone();
-            const x2 = side * (AVENUE_HALF_W + 46 + kRand() * 14);
-            inst2.position.set(x2, -2.0, z + (kRand() - 0.5) * 10);
-            inst2.rotation.set(SLOPE_ANGLE, Math.floor(kRand() * 4) * (Math.PI / 2), 0);
-            inst2.scale.set(scale2, scale2 * (1.2 + kRand() * 0.7), scale2);
-            customCityGroup.add(inst2);
-
-            // Alternating trees / fountain / lightposts along the avenue edge
-            if (Math.abs(z) % 72 < 36) {
-              const prop = kRand() < 0.7 ? treesAsset : fountainAsset;
-              const pScale = prop === treesAsset ? 6.5 : 5.5;
-              const pInst = prop.wrap.clone();
-              const px = side * (AVENUE_HALF_W - 4.2);
-              pInst.position.set(px, -0.4, z + 10);
-              pInst.rotation.set(SLOPE_ANGLE, kRand() * Math.PI * 2, 0);
-              pInst.scale.setScalar(pScale);
-              customCityGroup.add(pInst);
-              customObstacles.push({ x: px, z: z + 10, hx: 2.2, hz: 2.2 });
+            if (isStreetCol || isStreetRow) {
+              // Navigable road tile
+              const rd = roadAsset.wrap.clone();
+              rd.position.set(x, 0, z);
+              rd.scale.set(TILE / roadAsset.sz.x, 4.0, TILE / roadAsset.sz.z);
+              rd.rotation.y = isStreetCol ? Math.PI / 2 : 0;
+              customCityGroup.add(rd);
+            } else if ((c === 3 && r === 6) || (c === 5 && r === 3)) {
+              // Open fountain plaza you can carve around
+              const pl = fountainAsset.wrap.clone();
+              pl.position.set(x, 0, z);
+              pl.scale.set(TILE / fountainAsset.sz.x, 7.5, TILE / fountainAsset.sz.z);
+              customCityGroup.add(pl);
+            } else if (kRand() < 0.16) {
+              // Park tile with trees
+              const tr = treesAsset.wrap.clone();
+              tr.position.set(x, 0, z);
+              tr.scale.set(TILE / treesAsset.sz.x, 8.0, TILE / treesAsset.sz.z);
+              tr.rotation.y = Math.floor(kRand() * 4) * (Math.PI / 2);
+              customCityGroup.add(tr);
             } else {
-              const lInst = lampRoadAsset.wrap.clone();
-              lInst.position.set(side * (AVENUE_HALF_W + 1.5), -0.3, z);
-              lInst.rotation.set(SLOPE_ANGLE, Math.PI / 2, 0);
-              lInst.scale.setScalar(5.5);
-              customCityGroup.add(lInst);
+              // Real 3D Kenney CC0 building block (buildings you weave around & jump between!)
+              const pick = bldgAssets[Math.floor(kRand() * bldgAssets.length)];
+              const inst = pick.wrap.clone();
+              inst.position.set(x, 0, z);
+              const hMult = 9.0 + kRand() * 7.5;
+              inst.scale.set((TILE * 0.88) / pick.sz.x, hMult, (TILE * 0.88) / pick.sz.z);
+              inst.rotation.y = Math.floor(kRand() * 4) * (Math.PI / 2);
+              customCityGroup.add(inst);
             }
-          });
+          }
         }
 
+        glbTiltDeg = 9;
+        enterGlbMode(false);
+        buildGlbColliderIndex();
+        // Start right at the top of the central avenue (col 4 -> x=0, row 12 -> south/uphill end) looking downhill (-Z)!
+        glbSpawn = { x: 0, y: 0.6, z: (ROWS - 1 - Math.floor(ROWS / 2)) * TILE, heading: 0 };
+        glbSpawnRoof = { x: -TILE, y: 22, z: (ROWS - 3 - Math.floor(ROWS / 2)) * TILE, heading: 0.25 };
+        spawnInGlb(false);
+
         setPresetUI('preset-kenney');
-        glbAdjustSec.style.display = 'none';
-        glbStatus.textContent = 'Kenney CC0 シティ大通り（8種GLB）を適用しました！';
-        showCallout('KENNEY CC0 CITY');
+        glbStatus.textContent = 'Kenney CC0 3Dシティ街区の中へスポーンしました！交差点や路地を360°自由に滑走できます。';
+        showCallout('KENNEY 3D CITY');
       } catch (err) {
         handleGlbLoadError(err, 'Kenney CC0 シティ');
       }
@@ -1318,8 +1591,7 @@ AIのアプローチ:
             glbStatus.textContent = `Littlest Tokyo を読み込み中... ${pct}%`;
           }
         });
-        setDefaultCityVisible(true);
-        placeLoadedGlbModel(gltf, 'Littlest Tokyo', { targetSpan: 72, offsetX: 22, offsetZ: player.pos.z - 135, yawStep: 3 });
+        enterLoadedGlbWorld(gltf, 'Littlest Tokyo', { targetSpan: 175, yawStep: 0, tiltDeg: 6, startRoof: false });
         setPresetUI('preset-tokyo');
       } catch (err) {
         handleGlbLoadError(err, 'Littlest Tokyo');
@@ -1333,7 +1605,7 @@ AIのアプローチ:
       gltfLoader.load(url, gltf => {
         URL.revokeObjectURL(url);
         setPresetUI('');
-        placeLoadedGlbModel(gltf, file.name, { targetSpan: 68, offsetX: 22, offsetZ: player.pos.z - 125 });
+        enterLoadedGlbWorld(gltf, file.name, { targetSpan: 190, tiltDeg: 8, startRoof: false });
       }, undefined, err => {
         URL.revokeObjectURL(url);
         handleGlbLoadError(err, file.name);
@@ -1345,7 +1617,7 @@ AIのアプローチ:
       glbStatus.textContent = 'URLから .glb を読み込み中...';
       gltfLoader.load(url, gltf => {
         setPresetUI('');
-        placeLoadedGlbModel(gltf, 'URL GLB City', { targetSpan: 72, offsetX: 22, offsetZ: player.pos.z - 130 });
+        enterLoadedGlbWorld(gltf, 'URL GLB City', { targetSpan: 190, tiltDeg: 8, startRoof: false });
       }, undefined, err => handleGlbLoadError(err, 'URL GLB'));
     }
 
@@ -1359,9 +1631,7 @@ AIのアプローチ:
       glbMenuBtn.classList.remove('active');
     };
     document.getElementById('preset-default').onclick = () => {
-      clearCustomCity();
-      setDefaultCityVisible(true);
-      setPresetUI('preset-default');
+      enterSlopeMode();
       glbStatus.textContent = '標準のアルパイン大通りに戻しました。';
       showCallout('ALPINE AVENUE');
     };
@@ -1370,14 +1640,21 @@ AIのアプローチ:
     document.getElementById('load-btn').onclick = () => document.getElementById('file-input').click();
     document.getElementById('file-input').onchange = e => { loadGlbFromFile(e.target.files[0]); e.target.value = ''; };
     document.getElementById('glb-url-btn').onclick = () => loadGlbFromUrl(document.getElementById('glb-url').value.trim());
-    glbScaleInput.oninput = applySingleGlbTransform;
-    document.getElementById('glb-rot-btn').onclick = () => { glbYawStep = (glbYawStep + 1) % 4; applySingleGlbTransform(); };
-    glbToggleDef.onclick = () => setDefaultCityVisible(!defaultCityGroup.visible);
+    glbTiltInput.oninput = () => applyWorldTilt(Number(glbTiltInput.value));
+    glbScaleInput.oninput = () => applySingleGlbTransform(true);
+    document.getElementById('glb-real-scale').onclick = () => {
+      if (!activeSingleGlb) return;
+      activeSingleGlb.baseScale = 1.0;
+      glbScaleInput.value = '1.0';
+      applySingleGlbTransform(true);
+      glbStatus.textContent = '実寸（1:1 メートル）へ切り替えました（PLATEAU等の実寸モデル向け）。';
+    };
+    document.getElementById('glb-rot-btn').onclick = () => { glbYawStep = (glbYawStep + 1) % 4; applySingleGlbTransform(true); };
+    document.getElementById('glb-spawn-street').onclick = () => { spawnInGlb(false); showCallout('STREET SPAWN'); };
+    document.getElementById('glb-spawn-roof').onclick = () => { spawnInGlb(true); showCallout('ROOFTOP DROP'); };
     document.getElementById('glb-clear-btn').onclick = () => {
-      clearCustomCity();
-      setDefaultCityVisible(true);
-      setPresetUI('preset-default');
-      glbStatus.textContent = 'カスタムGLBをクリアしました。';
+      enterSlopeMode();
+      glbStatus.textContent = '標準のアルパイン大通りに戻しました。';
     };
 
     // Drag & Drop .glb directly onto viewport
@@ -1406,6 +1683,10 @@ AIのアプローチ:
     }
 
     function resetRun() {
+      if (worldMode === 'glb') {
+        spawnInGlb(preferRoofSpawn);
+        return;
+      }
       player.pos.set(0, 0, COURSE_START_Z);
       player.vel.set(0, -4.5);
       player.vy = 0;
@@ -1430,10 +1711,6 @@ AIのアプローチ:
       player.finished = false;
       gates.forEach(g => { g.cleared = false; g.flag.material.opacity = 0.72; });
       clearTracks();
-      if (activeSingleGlb) {
-        activeSingleGlb.pivot.position.z = COURSE_START_Z - 135;
-        rebuildSingleGlbCollision();
-      }
       document.getElementById('finish-modal').classList.remove('open');
       camHeading = 0;
     }
@@ -1480,15 +1757,20 @@ AIのアプローチ:
       player.edgeAngle += (edgeTarget - player.edgeAngle) * (1 - Math.exp(-edgeRate * dt));
 
       if (!player.airborne) {
-        // Realistic carving rate: nimble at low speed, crisp & weighty at high speed (~65-80 deg/s)
+        // Realistic carving rate: nimble in 3D GLB streets, crisp & weighty on alpine slope
         const speedFactor = THREE.MathUtils.clamp(0.55 + speed * 0.045, 0.55, 1.18);
         const highSpeedWide = 1 / (1 + Math.max(0, speed - 18) * 0.03);
-        const maxYawRate = 1.22 * speedFactor * highSpeedWide;
+        const maxYawRate = (worldMode === 'glb' ? 1.55 : 1.22) * speedFactor * highSpeedWide;
         const targetYawRate = player.edgeAngle * maxYawRate;
         player.turnRate += (targetYawRate - player.turnRate) * (1 - Math.exp(-9.5 * dt));
         player.heading += player.turnRate * dt;
-        // Soft natural limit so you don't spin upside-down infinitely unless you intentionally carve uphill
-        player.heading = THREE.MathUtils.clamp(player.heading, -Math.PI * 0.62, Math.PI * 0.62);
+        if (worldMode === 'slope') {
+          player.heading = THREE.MathUtils.clamp(player.heading, -Math.PI * 0.62, Math.PI * 0.62);
+        } else {
+          // Full 360° free steering inside GLB worlds!
+          while (player.heading > Math.PI) player.heading -= Math.PI * 2;
+          while (player.heading < -Math.PI) player.heading += Math.PI * 2;
+        }
       } else {
         // Smooth controlled air spin
         const targetAirSpin = turnInput * 3.8;
@@ -1521,13 +1803,14 @@ AIのアプローチ:
       // --- C. Slope Forces (Gravity, Skating Push, Anisotropic Carving & Braking) ---
       let carveLoad = 0;
       if (!player.airborne) {
-        // Gravity straight down the fall line (-Z)
-        player.vel.y -= DOWNHILL_ACCEL * dt;
+        // Gravity straight down the active slope fall-line (-Z)
+        player.vel.y -= activeDownhillAccel * dt;
 
-        // Skating / pole-push boost at low/mid speed, gentle tuck drive at high speed
+        // Skating / pole-push boost (stronger cruising drive in flat/low-tilt GLB worlds)
         if (pushInput && !brakeInput) {
-          if (speed < 13) {
-            const skateAccel = 9.5 * (1 - speed / 16);
+          const skateCap = worldMode === 'glb' ? 18 : 13;
+          if (speed < skateCap) {
+            const skateAccel = (worldMode === 'glb' ? 12.0 : 9.5) * (1 - speed / (skateCap + 3));
             player.vel.x += fwdX * skateAccel * dt;
             player.vel.y += fwdZ * skateAccel * dt;
             player.skatePhase += dt * 7.5;
@@ -1589,27 +1872,42 @@ AIのアプローチ:
 
       // --- D. Integration, Ramp Launch & Jumping ---
       const prevZ = player.pos.z;
-      player.pos.x += player.vel.x * dt;
-      player.pos.z += player.vel.y * dt;
+      const stepDx = player.vel.x * dt, stepDz = player.vel.y * dt;
+      player.pos.x += stepDx;
+      player.pos.z += stepDz;
+      player.totalDist += Math.hypot(stepDx, stepDz);
 
-      const ground = getGroundInfo(player.pos.x, player.pos.z);
+      const ground = worldMode === 'glb'
+        ? getGlbGroundInfo(player.pos.x, player.pos.y, player.pos.z, fwdX, fwdZ)
+        : getGroundInfo(player.pos.x, player.pos.z);
+
+      // In GLB mode, real 3D sloped meshes (roofs, hills, ramps) exert genuine slope gravity!
+      if (worldMode === 'glb' && !player.airborne && ground.foundMesh) {
+        player.vel.x += ground.nx * GRAVITY * 1.25 * dt;
+        player.vel.y += ground.nz * GRAVITY * 1.25 * dt;
+      }
 
       if (!player.airborne) {
-        // Launch naturally off ramp lips when descending onto lower terrain at speed
-        const dropRate = (prevGroundH - ground.h) / Math.max(dt, 0.001);
         const downhillSp = -player.vel.y;
-        if (prevGroundH > 0.8 && ground.h < prevGroundH - 0.35 && downhillSp > 8) {
+        const speedForward = player.vel.x * fwdX + player.vel.y * fwdZ;
+        if (worldMode === 'slope' && prevGroundH > 0.8 && ground.h < prevGroundH - 0.35 && downhillSp > 8) {
           // Left the lip of a kicker ramp!
           player.airborne = true;
           player.airTime = 0;
           player.airSpinAccum = 0;
           player.vy = Math.min(14.5, downhillSp * 0.36 + 3.8);
           playTone(220, 0.22, 0.07, 'sine', 420);
+        } else if (worldMode === 'glb' && player.pos.y - ground.h > 0.75) {
+          // Dropped off a rooftop, balcony, curb, or ledge inside the GLB model!
+          player.airborne = true;
+          player.airTime = 0;
+          player.airSpinAccum = 0;
+          player.vy = Math.max(-1.0, ground.slopeZ * Math.max(0, speedForward) * 0.45);
         } else if (jumpQueued) {
           player.airborne = true;
           player.airTime = 0;
           player.airSpinAccum = 0;
-          player.vy = 8.4 + Math.min(speed * 0.14, 3.2) + ground.slopeZ * Math.max(0, downhillSp) * 0.35;
+          player.vy = 8.4 + Math.min(speed * 0.14, 3.2) + Math.max(0, ground.slopeZ) * Math.max(0, speedForward) * 0.35;
           playTone(190, 0.18, 0.06, 'sine', 360);
         } else {
           player.pos.y = ground.h;
@@ -1653,66 +1951,76 @@ AIのアプローチ:
       }
       player.landingSquash *= Math.exp(-7.5 * dt);
 
-      // --- E. Boulevard Boundaries & Building Collisions ---
-      if (Math.abs(player.pos.x) > AVENUE_HALF_W - 1.4) {
-        const sgn = Math.sign(player.pos.x);
-        player.pos.x = sgn * (AVENUE_HALF_W - 1.4);
-        if (player.vel.x * sgn > 0) player.vel.x *= -0.35;
-        player.heading *= 0.7;
-      }
-
-      const activeObstacles = defaultCityGroup.visible
-        ? defaultObstacles.concat(customObstacles)
-        : customObstacles;
-      for (let i = 0; i < activeObstacles.length; i++) {
-        const o = activeObstacles[i];
-        const dx = player.pos.x - o.x;
-        const dz = player.pos.z - o.z;
-        if (Math.abs(dx) < o.hx && Math.abs(dz) < o.hz) {
-          const penX = o.hx - Math.abs(dx);
-          const penZ = o.hz - Math.abs(dz);
-          if (penX < penZ) {
-            player.pos.x += (dx >= 0 ? penX : -penX);
-            player.vel.x *= -0.35;
-          } else {
-            player.pos.z += (dz >= 0 ? penZ : -penZ);
-            player.vel.y *= -0.25;
+      // --- E. Collisions & Boundaries ---
+      if (worldMode === 'glb') {
+        resolveGlbWalls(player.pos.x, player.pos.y, player.pos.z);
+        // Keep skier within a generous margin of the GLB world
+        if (!glbWorldBox.isEmpty()) {
+          const pad = 45;
+          if (player.pos.x < glbWorldBox.min.x - pad || player.pos.x > glbWorldBox.max.x + pad ||
+              player.pos.z < glbWorldBox.min.z - pad || player.pos.z > glbWorldBox.max.z + pad) {
+            spawnInGlb(preferRoofSpawn);
+            showCallout('RETURNED TO CITY');
           }
-          player.vel.multiplyScalar(0.55);
-          player.camShake = 0.45;
-          player.combo = 0;
-          playTone(75, 0.2, 0.14, 'sawtooth', 35);
-          emitSpray(player.pos.x, player.pos.y, player.pos.z, 0, 2.2, 0, 24);
         }
-      }
+      } else {
+        if (Math.abs(player.pos.x) > AVENUE_HALF_W - 1.4) {
+          const sgn = Math.sign(player.pos.x);
+          player.pos.x = sgn * (AVENUE_HALF_W - 1.4);
+          if (player.vel.x * sgn > 0) player.vel.x *= -0.35;
+          player.heading *= 0.7;
+        }
 
-      // --- F. Slalom Gate Detection & Course Finish ---
-      for (let i = 0; i < gates.length; i++) {
-        const g = gates[i];
-        if (!g.cleared && prevZ >= g.z && player.pos.z <= g.z) {
-          if (Math.abs(player.pos.x - g.x) <= g.hw) {
-            g.cleared = true;
-            g.flag.material.opacity = 0.18;
-            player.gatesCleared++;
-            player.combo++;
-            const pts = 150 + player.combo * 40;
-            player.score += pts;
-            playTone(580 + Math.min(player.combo * 45, 360), 0.16, 0.08, 'sine', 880 + Math.min(player.combo * 45, 360));
-            showCallout(player.combo >= 3 ? `CARVE COMBO ×${player.combo}! +${pts}` : `GATE CLEAR +${pts}`);
-          } else {
+        for (let i = 0; i < defaultObstacles.length; i++) {
+          const o = defaultObstacles[i];
+          const dx = player.pos.x - o.x;
+          const dz = player.pos.z - o.z;
+          if (Math.abs(dx) < o.hx && Math.abs(dz) < o.hz) {
+            const penX = o.hx - Math.abs(dx);
+            const penZ = o.hz - Math.abs(dz);
+            if (penX < penZ) {
+              player.pos.x += (dx >= 0 ? penX : -penX);
+              player.vel.x *= -0.35;
+            } else {
+              player.pos.z += (dz >= 0 ? penZ : -penZ);
+              player.vel.y *= -0.25;
+            }
+            player.vel.multiplyScalar(0.55);
+            player.camShake = 0.45;
             player.combo = 0;
+            playTone(75, 0.2, 0.14, 'sawtooth', 35);
+            emitSpray(player.pos.x, player.pos.y, player.pos.z, 0, 2.2, 0, 24);
           }
         }
-      }
 
-      if (player.pos.z <= COURSE_FINISH_Z && !player.finished) {
-        player.finished = true;
-        playTone(523, 0.35, 0.1, 'triangle', 784);
-        document.getElementById('f-score').textContent = Math.floor(player.score).toLocaleString();
-        document.getElementById('f-max').textContent = Math.round(player.maxSpeedKmh) + ' km/h';
-        document.getElementById('f-gates').textContent = `${player.gatesCleared} / ${gates.length}`;
-        document.getElementById('f-time').textContent = player.runTime.toFixed(1) + ' s';
-        document.getElementById('finish-modal').classList.add('open');
+        // --- F. Slalom Gate Detection & Course Finish (Slope Mode) ---
+        for (let i = 0; i < gates.length; i++) {
+          const g = gates[i];
+          if (!g.cleared && prevZ >= g.z && player.pos.z <= g.z) {
+            if (Math.abs(player.pos.x - g.x) <= g.hw) {
+              g.cleared = true;
+              g.flag.material.opacity = 0.18;
+              player.gatesCleared++;
+              player.combo++;
+              const pts = 150 + player.combo * 40;
+              player.score += pts;
+              playTone(580 + Math.min(player.combo * 45, 360), 0.16, 0.08, 'sine', 880 + Math.min(player.combo * 45, 360));
+              showCallout(player.combo >= 3 ? `CARVE COMBO ×${player.combo}! +${pts}` : `GATE CLEAR +${pts}`);
+            } else {
+              player.combo = 0;
+            }
+          }
+        }
+
+        if (player.pos.z <= COURSE_FINISH_Z && !player.finished) {
+          player.finished = true;
+          playTone(523, 0.35, 0.1, 'triangle', 784);
+          document.getElementById('f-score').textContent = Math.floor(player.score).toLocaleString();
+          document.getElementById('f-max').textContent = Math.round(player.maxSpeedKmh) + ' km/h';
+          document.getElementById('f-gates').textContent = `${player.gatesCleared} / ${gates.length}`;
+          document.getElementById('f-time').textContent = player.runTime.toFixed(1) + ' s';
+          document.getElementById('finish-modal').classList.add('open');
+        }
       }
 
       // --- G. Twin Carved Snow Tracks & Dynamic Spray ---
@@ -1801,11 +2109,13 @@ AIのアプローチ:
       leftArm.shoulder.rotation.z  = -0.18 - Math.abs(player.bankVisual) * 0.25 + player.tuckBlend * 0.28;
       rightArm.shoulder.rotation.z =  0.18 + Math.abs(player.bankVisual) * 0.25 - player.tuckBlend * 0.28;
 
-      // --- I. Camera Tracking (Smooth, Grounded, Never Disorienting) ---
-      const velAngle = finalSpeed > 2.0 ? Math.atan2(player.vel.x, -player.vel.y) : player.heading;
-      // Blend velocity direction with downhill fall-line so sideways braking never spins the camera wildly
-      const desiredCamAngle = velAngle * 0.55;
-      camHeading += (desiredCamAngle - camHeading) * (1 - Math.exp(-4.5 * dt));
+      // --- I. Camera Tracking (360° Free-Follow + Wall-Avoidance in GLB Mode!) ---
+      const velAngle = finalSpeed > 2.2 ? Math.atan2(player.vel.x, -player.vel.y) : player.heading;
+      const desiredCamAngle = worldMode === 'glb' ? velAngle : (velAngle * 0.55);
+      let camDiff = desiredCamAngle - camHeading;
+      while (camDiff > Math.PI) camDiff -= Math.PI * 2;
+      while (camDiff < -Math.PI) camDiff += Math.PI * 2;
+      camHeading += camDiff * (1 - Math.exp(-(worldMode === 'glb' ? 5.5 : 4.5) * dt));
 
       const modeName = CAM_MODES[camModeIdx];
       let localCamPos, localLookAt;
@@ -1821,12 +2131,26 @@ AIのアプローチ:
           player.pos.z - cosH * 18
         );
       } else {
-        const dist = modeName === 'CLOSE' ? 6.6 : 9.4;
-        const height = modeName === 'CLOSE' ? 2.8 : 3.9;
+        let dist = modeName === 'CLOSE' ? 6.2 : (worldMode === 'glb' ? 7.8 : 9.4);
+        const height = modeName === 'CLOSE' ? 2.6 : (worldMode === 'glb' ? 3.2 : 3.9);
+        const backX = -Math.sin(camHeading), backZ = Math.cos(camHeading);
+        // Prevent camera clipping behind building walls inside GLB streets!
+        if (worldMode === 'glb') {
+          const camNearby = getNearbyMeshes(player.pos.x, player.pos.y + 2, player.pos.z, dist + 2, 4, 8);
+          const rayLen = Math.hypot(dist, height - 1.5);
+          const camHits = raycastGlbLocal(
+            player.pos.x, player.pos.y + 1.6, player.pos.z,
+            (backX * dist) / rayLen, (height - 1.6) / rayLen, (backZ * dist) / rayLen,
+            rayLen, camNearby
+          );
+          if (camHits.length) {
+            dist = Math.max(2.2, (camHits[0].distance - 0.6) * (dist / rayLen));
+          }
+        }
         localCamPos = new THREE.Vector3(
-          player.pos.x - Math.sin(camHeading) * dist,
-          player.pos.y + height + (player.airborne ? 0.6 : 0),
-          player.pos.z + Math.cos(camHeading) * dist
+          player.pos.x + backX * dist,
+          player.pos.y + height + (player.airborne ? 0.5 : 0),
+          player.pos.z + backZ * dist
         );
         localLookAt = new THREE.Vector3(
           player.pos.x + Math.sin(camHeading) * 6.5,
@@ -1875,11 +2199,17 @@ AIのアプローチ:
       const kmh = finalSpeed * 3.6;
       if (kmh > player.maxSpeedKmh) player.maxSpeedKmh = kmh;
       speedValEl.textContent = Math.round(kmh);
-      distValEl.textContent = Math.max(0, Math.round(COURSE_START_Z - player.pos.z)).toLocaleString();
+      distValEl.textContent = worldMode === 'glb'
+        ? Math.round(player.totalDist).toLocaleString()
+        : Math.max(0, Math.round(COURSE_START_Z - player.pos.z)).toLocaleString();
       maxValEl.textContent = Math.round(player.maxSpeedKmh);
       scoreValEl.textContent = Math.floor(player.score).toLocaleString();
-      comboValEl.textContent = player.combo >= 2 ? `COMBO ×${player.combo}` : '';
-      gatesValEl.textContent = `GATES ${player.gatesCleared} / ${gates.length}`;
+      comboValEl.textContent = worldMode === 'glb'
+        ? `FREE ROAM · TILT ${glbTiltDeg}°`
+        : (player.combo >= 2 ? `COMBO ×${player.combo}` : '');
+      gatesValEl.textContent = worldMode === 'glb'
+        ? `ALT ${Math.round(player.pos.y)}m · GLB MODE`
+        : `GATES ${player.gatesCleared} / ${gates.length}`;
 
       // Live Edge Gauge & Stance Badge
       const edgePct = Math.abs(player.edgeAngle) * 50;
