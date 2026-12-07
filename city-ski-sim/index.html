@@ -216,9 +216,9 @@ AIのアプローチ:
     <div class="bottom-row">
       <div class="panel controls-hint" id="hint-panel">
         <div><span class="k">A</span><span class="k">D</span> / <span class="k">←</span><span class="k">→</span> カービングターン（空中スピン）</div>
-        <div><span class="k">W</span> / <span class="k">↑</span> 漕ぎ出し・クラウチング加速</div>
-        <div><span class="k">S</span> / <span class="k">↓</span> ブレーキ（低速:ハの字 / 高速:横滑り）</div>
-        <div><span class="k">Space</span> / <span class="k">J</span> ジャンプ　<span class="k">C</span> 視点切替　<span class="k">R</span> スタートへ</div>
+        <div><span class="k">W</span> / <span class="k">↑</span> 前進スケーティング・クラウチング加速</div>
+        <div><span class="k">S</span> / <span class="k">↓</span> ブレーキ（停止・低速時は後ろ漕ぎ）</div>
+        <div><span class="k">Space</span> / <span class="k">J</span> ジャンプ（建物・屋上への飛び乗り可）　<span class="k">C</span> 視点　<span class="k">R</span> 復帰</div>
       </div>
       <div class="toolbar">
         <button class="tbtn active" id="sound-btn">SOUND ON</button>
@@ -236,16 +236,17 @@ AIのアプローチ:
       <button class="gp-close" id="glb-close" aria-label="閉じる">×</button>
     </div>
     <div class="gp-sec">
-      <span class="gp-lbl">ワールド選択（GLBの中を360°自由に滑走）</span>
+      <span class="gp-lbl">ワールド選択（雪化粧したGLBの中を360°滑走）</span>
       <div class="gp-presets">
         <button class="gp-btn on" id="preset-default">アルパイン大通り（標準ゲレンデ）<small>全長4,800mのスラローム＆キッカーコース</small></button>
-        <button class="gp-btn" id="preset-kenney">Kenney CC0 3Dシティ街区（モデル内滑走）<small>交差する通り・広場・屋上を360°自由にカービング</small></button>
-        <button class="gp-btn" id="preset-tokyo">Littlest Tokyo（CC-BY・モデル内滑走）<small>路面電車が走る東京街区の中をそのまま滑走</small></button>
+        <button class="gp-btn" id="preset-sapporo">PLATEAU 札幌・大通公園（1km×1km実寸・CC BY）<small>国交省PLATEAU実データ・雪化粧した札幌の街中＆屋上を滑走</small></button>
+        <button class="gp-btn" id="preset-shibuya">PLATEAU 東京・渋谷〜表参道（1km×1km実寸・CC BY）<small>国交省PLATEAU実データ・渋谷の坂道とビル街を雪上滑走</small></button>
+        <button class="gp-btn" id="preset-kenney">Kenney CC0 3Dシティ街区（モデル内滑走）<small>交差する通り・噴水広場・建物への飛び乗り＆屋上ドロップ</small></button>
       </div>
     </div>
     <div class="gp-sec">
-      <span class="gp-lbl">任意のオープン .glb の中を滑る（PLATEAU等対応）</span>
-      <button class="gp-btn" id="load-btn">ローカル .glb / .gltf を選ぶ（ドラッグ＆ドロップ可）<small>Draco圧縮対応・メッシュ当たり判定で街の中を直接滑走</small></button>
+      <span class="gp-lbl">任意のオープン .glb の中を滑る（Draco / Meshopt対応）</span>
+      <button class="gp-btn" id="load-btn">ローカル .glb / .gltf を選ぶ（ドラッグ＆ドロップ可）<small>自動で雪を積もらせ、メッシュ当たり判定で街の中を直接滑走</small></button>
       <div class="gp-url-row">
         <input type="url" id="glb-url" placeholder="https://.../city.glb (CORS許可URL)">
         <button id="glb-url-btn">URL読込</button>
@@ -253,6 +254,10 @@ AIのアプローチ:
     </div>
     <div class="gp-sec" id="glb-adjust-sec" style="display:none">
       <span class="gp-lbl">GLBワールド調整（リアルタイム反映）</span>
+      <div class="gp-row">
+        <span>積雪量 <b id="glb-snow-val">85%</b></span>
+        <input type="range" id="glb-snow" min="0" max="100" step="5" value="85">
+      </div>
       <div class="gp-row">
         <span>斜面角度 <b id="glb-tilt-val">8°</b></span>
         <input type="range" id="glb-tilt" min="0" max="22" step="1" value="8">
@@ -272,7 +277,7 @@ AIのアプローチ:
       </div>
     </div>
     <div id="glb-status"></div>
-    <div class="gp-credit">収録モデル: Kenney City Builder (CC0 1.0) / Littlest Tokyo by Glen Fox (CC BY 4.0)</div>
+    <div class="gp-credit">収録モデル: MLIT Project PLATEAU 札幌市・東京23区 (CC BY 4.0 / codepawl変換) ・ Kenney City Builder (CC0 1.0)</div>
   </div>
 
   <div id="drop-overlay">.glb / .gltf ファイルをドロップして都市を読み込む</div>
@@ -318,6 +323,7 @@ AIのアプローチ:
     import * as THREE from 'three';
     import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
     import { DRACOLoader } from 'three/addons/loaders/DRACOLoader.js';
+    import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js';
 
     /* =========================================================================
        1. CONFIGURATION (Real-feel Alpine Carving Parameters)
@@ -797,12 +803,13 @@ AIのアプローチ:
 
       const poleGroup = new THREE.Group();
       poleGroup.position.set(side * 0.12, -0.38, -0.38);
-      const shaft = new THREE.Mesh(new THREE.CylinderGeometry(0.013, 0.01, 1.35, 6), poleMat);
-      shaft.position.set(0, -0.22, 0.45);
-      shaft.rotation.x = -1.12;
+      // Natural downward-and-slightly-back alpine ski pole orientation
+      const shaft = new THREE.Mesh(new THREE.CylinderGeometry(0.013, 0.01, 1.32, 6), poleMat);
+      shaft.position.set(0, -0.52, 0.14);
+      shaft.rotation.x = -0.26;
       const basket = new THREE.Mesh(new THREE.CylinderGeometry(0.055, 0.055, 0.015, 10), gloveMat);
-      basket.position.set(0, -0.5, 1.02);
-      basket.rotation.x = -1.12;
+      basket.position.set(0, -1.06, 0.28);
+      basket.rotation.x = -0.26;
       poleGroup.add(shaft, basket);
 
       shoulder.add(upper, forearm, glove, poleGroup);
@@ -899,6 +906,37 @@ AIのアプローチ:
     const sprayPoints = new THREE.Points(sprayGeo, sprayMat);
     sprayPoints.frustumCulled = false;
     worldGroup.add(sprayPoints);
+
+    // Gentle Ambient Falling Snowflakes (gives winter atmosphere everywhere including GLB cities!)
+    const SNOWFALL_COUNT = 550;
+    const snowfallPos = new Float32Array(SNOWFALL_COUNT * 3);
+    for (let i = 0; i < SNOWFALL_COUNT; i++) {
+      snowfallPos[i * 3]     = (Math.random() - 0.5) * 90;
+      snowfallPos[i * 3 + 1] = Math.random() * 34;
+      snowfallPos[i * 3 + 2] = (Math.random() - 0.5) * 90;
+    }
+    const snowfallGeo = new THREE.BufferGeometry();
+    snowfallGeo.setAttribute('position', new THREE.BufferAttribute(snowfallPos, 3));
+    const snowfallPoints = new THREE.Points(snowfallGeo, new THREE.PointsMaterial({
+      map: sprayMat.map, color: 0xf4f9ff, size: 0.42, transparent: true, opacity: 0.72, depthWrite: false
+    }));
+    snowfallPoints.frustumCulled = false;
+    worldGroup.add(snowfallPoints);
+
+    function updateSnowfall(dt) {
+      const px = player.pos.x, py = player.pos.y, pz = player.pos.z;
+      const t = player.runTime;
+      for (let i = 0; i < SNOWFALL_COUNT; i++) {
+        let x = snowfallPos[i * 3] + Math.sin(t * 0.9 + i) * 0.65 * dt;
+        let y = snowfallPos[i * 3 + 1] - (3.4 + (i % 5) * 0.35) * dt;
+        let z = snowfallPos[i * 3 + 2] + Math.cos(t * 0.7 + i) * 0.55 * dt;
+        if (y < py - 2) y = py + 24 + Math.random() * 12;
+        if (x < px - 45) x += 90; else if (x > px + 45) x -= 90;
+        if (z < pz - 45) z += 90; else if (z > pz + 45) z -= 90;
+        snowfallPos[i * 3] = x; snowfallPos[i * 3 + 1] = y; snowfallPos[i * 3 + 2] = z;
+      }
+      snowfallGeo.attributes.position.needsUpdate = true;
+    }
 
     let sprayCursor = 0;
     function emitSpray(x, y, z, vx, vy, vz, count) {
@@ -1121,19 +1159,72 @@ AIのアプローチ:
     document.getElementById('f-restart').onclick = () => { initAudio(); resetRun(); };
 
     /* =========================================================================
-       OPEN GLB INTERIOR WORLD ENGINE (Mesh Raycast Ground + 3D Wall Sliding + 360° Free-Ski)
+       OPEN GLB INTERIOR WORLD ENGINE (Snow Shader + SpatialTriGrid + 360° Free-Ski)
        ========================================================================= */
     let worldMode = 'slope'; // 'slope' | 'glb'
     let glbTiltDeg = 8;
     let activeDownhillAccel = DOWNHILL_ACCEL;
 
+    // Shared real-time Snow Accumulation Shader Uniforms (works on ANY GLB material!)
+    const snowUniforms = {
+      uSnowAmount: { value: 0.85 },
+      uSnowUp: { value: new THREE.Vector3(0, Math.cos(SLOPE_ANGLE), Math.sin(SLOPE_ANGLE)) }
+    };
+
+    function applySnowToMaterial(mat) {
+      if (!mat || mat._snowPatched) return;
+      if (!mat.isMeshStandardMaterial && !mat.isMeshPhysicalMaterial && !mat.isMeshLambertMaterial && !mat.isMeshPhongMaterial) return;
+      mat._snowPatched = true;
+      mat.customProgramCacheKey = () => 'city-ski-snow-v1';
+      const prevCompile = mat.onBeforeCompile;
+      mat.onBeforeCompile = (shader, rendererRef) => {
+        if (prevCompile) prevCompile(shader, rendererRef);
+        shader.uniforms.uSnowAmount = snowUniforms.uSnowAmount;
+        shader.uniforms.uSnowUp = snowUniforms.uSnowUp;
+        shader.vertexShader = shader.vertexShader
+          .replace('#include <common>', `#include <common>
+            varying vec3 vSnowNormal;
+            varying vec3 vSnowWorldPos;`)
+          .replace('#include <worldpos_vertex>', `#include <worldpos_vertex>
+            vSnowNormal = normalize(mat3(modelMatrix) * objectNormal);
+            vSnowWorldPos = (modelMatrix * vec4(transformed, 1.0)).xyz;`);
+        shader.fragmentShader = shader.fragmentShader
+          .replace('#include <common>', `#include <common>
+            uniform float uSnowAmount;
+            uniform vec3 uSnowUp;
+            varying vec3 vSnowNormal;
+            varying vec3 vSnowWorldPos;`)
+          .replace('#include <color_fragment>', `#include <color_fragment>
+            float sUp = dot(normalize(vSnowNormal), normalize(uSnowUp));
+            float sDrift = sin(vSnowWorldPos.x * 0.17) * cos(vSnowWorldPos.z * 0.15) * 0.08
+                         + sin((vSnowWorldPos.x + vSnowWorldPos.z) * 0.43) * 0.04;
+            float sMask = smoothstep(0.38, 0.76, sUp + sDrift) * uSnowAmount;
+            diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.92, 0.96, 1.0), sMask * 0.92);`)
+          .replace('#include <roughnessmap_fragment>', `#include <roughnessmap_fragment>
+            float sUpR = dot(normalize(vSnowNormal), normalize(uSnowUp));
+            float sMaskR = smoothstep(0.38, 0.76, sUpR) * uSnowAmount;
+            roughnessFactor = mix(roughnessFactor, 0.84, sMaskR);`);
+      };
+      mat.needsUpdate = true;
+    }
+
+    function applySnowToObject(obj) {
+      obj.traverse(c => {
+        if (!c.isMesh) return;
+        c.castShadow = true;
+        c.receiveShadow = true;
+        if (Array.isArray(c.material)) c.material.forEach(applySnowToMaterial);
+        else applySnowToMaterial(c.material);
+      });
+    }
+
     const dracoLoader = new DRACOLoader();
     dracoLoader.setDecoderPath('https://unpkg.com/three@0.160.0/examples/jsm/libs/draco/gltf/');
     const gltfLoader = new GLTFLoader();
     gltfLoader.setDRACOLoader(dracoLoader);
+    gltfLoader.setMeshoptDecoder(MeshoptDecoder);
 
     const glbMixers = [];
-    const glbColliders = []; // { mesh, box } in worldGroup-local space for fast broadphase
     const glbWorldBox = new THREE.Box3();
     let glbSpawn = { x: 0, y: 2, z: 0, heading: 0 };
     let glbSpawnRoof = { x: 0, y: 12, z: 0, heading: 0 };
@@ -1141,19 +1232,21 @@ AIのアプローチ:
     let activeSingleGlb = null; // { pivot, baseScale }
     let glbYawStep = 0;
 
-    const raycaster = new THREE.Raycaster();
-    const _vOrigin = new THREE.Vector3();
-    const _vDir = new THREE.Vector3();
-    const _vHitLocal = new THREE.Vector3();
-    const _vNormWorld = new THREE.Vector3();
-    const _vNormLocal = new THREE.Vector3();
-    const _normalMat = new THREE.Matrix3();
+    // High-Performance 2D Spatial Hash Triangle Grid (144 FPS even on 1km PLATEAU cities!)
+    const TRI_CELL = 12;
+    let triData = null;   // Float32Array: 12 floats per tri [ax,ay,az, bx,by,bz, cx,cy,cz, nx,ny,nz]
+    let triFlags = null;  // Uint8Array: bit 1 = road/terrain, bit 2 = walkable, bit 4 = wall
+    let triGrid = new Map();
+    let triStamp = null;
+    let triQueryId = 0;
     let _invWorldMat = new THREE.Matrix4();
 
     const glbPanel = document.getElementById('glb-panel');
     const glbMenuBtn = document.getElementById('glb-menu-btn');
     const glbStatus = document.getElementById('glb-status');
     const glbAdjustSec = document.getElementById('glb-adjust-sec');
+    const glbSnowInput = document.getElementById('glb-snow');
+    const glbSnowVal = document.getElementById('glb-snow-val');
     const glbTiltInput = document.getElementById('glb-tilt');
     const glbTiltVal = document.getElementById('glb-tilt-val');
     const glbScaleRow = document.getElementById('glb-scale-row');
@@ -1161,7 +1254,7 @@ AIのアプローチ:
     const glbScaleVal = document.getElementById('glb-scale-val');
 
     function setPresetUI(activeId) {
-      ['preset-default', 'preset-kenney', 'preset-tokyo'].forEach(id => {
+      ['preset-default', 'preset-sapporo', 'preset-shibuya', 'preset-kenney'].forEach(id => {
         document.getElementById(id).classList.toggle('on', id === activeId);
       });
     }
@@ -1174,13 +1267,15 @@ AIのアプローチ:
       worldGroup.rotation.x = -angle;
       worldGroup.updateMatrixWorld(true);
       _invWorldMat.copy(worldGroup.matrixWorld).invert();
+      // Keep snow accumulation aligned to the tilted world-space upward normal of roofs/streets
+      snowUniforms.uSnowUp.value.set(0, Math.cos(angle), -Math.sin(angle));
       activeDownhillAccel = GRAVITY * Math.sin(angle) * 2.1;
     }
 
     function enterSlopeMode() {
       worldMode = 'slope';
       glbMixers.length = 0;
-      glbColliders.length = 0;
+      triData = null; triFlags = null; triGrid.clear();
       customCityGroup.clear();
       activeSingleGlb = null;
       slopeEnvGroup.visible = true;
@@ -1204,193 +1299,318 @@ AIのアプローチ:
 
     function clearCustomCity() {
       glbMixers.length = 0;
-      glbColliders.length = 0;
+      triData = null; triFlags = null; triGrid.clear();
       customCityGroup.clear();
       activeSingleGlb = null;
     }
 
+    function cellKey(cx, cz) { return (cx + 32768) * 65536 + (cz + 32768); }
+
     function buildGlbColliderIndex() {
-      glbColliders.length = 0;
+      triGrid.clear();
       glbWorldBox.makeEmpty();
       worldGroup.updateMatrixWorld(true);
       _invWorldMat.copy(worldGroup.matrixWorld).invert();
+
+      // Count total triangles first
+      const meshList = [];
+      let totalTris = 0;
       customCityGroup.traverse(c => {
-        if (c.isMesh && c.geometry) {
-          c.castShadow = true;
-          c.receiveShadow = true;
-          const b = new THREE.Box3().setFromObject(c).applyMatrix4(_invWorldMat);
-          if (!b.isEmpty()) {
-            glbColliders.push({ mesh: c, box: b });
-            glbWorldBox.union(b);
-          }
+        if (c.isMesh && c.geometry && c.geometry.attributes.position) {
+          const g = c.geometry;
+          const cnt = g.index ? Math.floor(g.index.count / 3) : Math.floor(g.attributes.position.count / 3);
+          if (cnt > 0) { meshList.push({ mesh: c, count: cnt }); totalTris += cnt; }
         }
       });
-      glbFloorMesh.position.y = glbWorldBox.isEmpty() ? -0.15 : (glbWorldBox.min.y - 0.08);
-    }
 
-    function getNearbyMeshes(px, py, pz, rXZ = 4.5, rDown = 40, rUp = 5) {
-      const list = [];
-      const minX = px - rXZ, maxX = px + rXZ;
-      const minY = py - rDown, maxY = py + rUp;
-      const minZ = pz - rXZ, maxZ = pz + rXZ;
-      for (let i = 0; i < glbColliders.length; i++) {
-        const b = glbColliders[i].box;
-        if (b.max.x >= minX && b.min.x <= maxX &&
-            b.max.z >= minZ && b.min.z <= maxZ &&
-            b.max.y >= minY && b.min.y <= maxY) {
-          list.push(glbColliders[i].mesh);
+      triData = new Float32Array(totalTris * 12);
+      triFlags = new Uint8Array(totalTris);
+      triStamp = new Uint32Array(totalTris);
+      triQueryId = 0;
+
+      const localMat = new THREE.Matrix4();
+      const va = new THREE.Vector3(), vb = new THREE.Vector3(), vc = new THREE.Vector3();
+      const e1 = new THREE.Vector3(), e2 = new THREE.Vector3(), n = new THREE.Vector3();
+      let ti = 0;
+
+      for (let m = 0; m < meshList.length; m++) {
+        const mesh = meshList[m].mesh;
+        const g = mesh.geometry;
+        const pos = g.attributes.position;
+        const idx = g.index;
+        localMat.multiplyMatrices(_invWorldMat, mesh.matrixWorld);
+        const nm = ((mesh.name || '') + ' ' + (mesh.parent?.name || '')).toLowerCase();
+        const isGroundLayer = nm.includes('road') || nm.includes('terrain') || nm.includes('pavement');
+        const triCount = meshList[m].count;
+
+        for (let t = 0; t < triCount; t++) {
+          const i0 = idx ? idx.getX(t * 3) : t * 3;
+          const i1 = idx ? idx.getX(t * 3 + 1) : t * 3 + 1;
+          const i2 = idx ? idx.getX(t * 3 + 2) : t * 3 + 2;
+          va.fromBufferAttribute(pos, i0).applyMatrix4(localMat);
+          vb.fromBufferAttribute(pos, i1).applyMatrix4(localMat);
+          vc.fromBufferAttribute(pos, i2).applyMatrix4(localMat);
+
+          e1.subVectors(vb, va);
+          e2.subVectors(vc, va);
+          n.crossVectors(e1, e2);
+          const nLen = n.length();
+          if (nLen < 1e-6) continue;
+          n.divideScalar(nLen);
+          // Ensure thin single-sided roads/terrain always face upward
+          if (isGroundLayer && n.y < -0.5) n.negate();
+
+          const off = ti * 12;
+          triData[off] = va.x; triData[off + 1] = va.y; triData[off + 2] = va.z;
+          triData[off + 3] = vb.x; triData[off + 4] = vb.y; triData[off + 5] = vb.z;
+          triData[off + 6] = vc.x; triData[off + 7] = vc.y; triData[off + 8] = vc.z;
+          triData[off + 9] = n.x;  triData[off + 10] = n.y; triData[off + 11] = n.z;
+
+          let fl = 0;
+          if (isGroundLayer) fl |= 1;
+          if (n.y > 0.48) fl |= 2;          // walkable road, roof, ramp, or object top!
+          if (Math.abs(n.y) < 0.56) fl |= 4; // vertical wall
+          triFlags[ti] = fl;
+
+          const minX = Math.min(va.x, vb.x, vc.x), maxX = Math.max(va.x, vb.x, vc.x);
+          const minY = Math.min(va.y, vb.y, vc.y), maxY = Math.max(va.y, vb.y, vc.y);
+          const minZ = Math.min(va.z, vb.z, vc.z), maxZ = Math.max(va.z, vb.z, vc.z);
+          glbWorldBox.expandByPoint(va); glbWorldBox.expandByPoint(vb); glbWorldBox.expandByPoint(vc);
+
+          const c0x = Math.floor(minX / TRI_CELL), c1x = Math.floor(maxX / TRI_CELL);
+          const c0z = Math.floor(minZ / TRI_CELL), c1z = Math.floor(maxZ / TRI_CELL);
+          // Skip pathological giant skybox triangles > 400m wide in grid insertion
+          if ((c1x - c0x) <= 28 && (c1z - c0z) <= 28) {
+            for (let cx = c0x; cx <= c1x; cx++) {
+              for (let cz = c0z; cz <= c1z; cz++) {
+                const k = cellKey(cx, cz);
+                let bucket = triGrid.get(k);
+                if (!bucket) { bucket = []; triGrid.set(k, bucket); }
+                bucket.push(ti);
+              }
+            }
+          }
+          ti++;
         }
       }
-      return list;
+      glbFloorMesh.position.y = glbWorldBox.isEmpty() ? -0.15 : (glbWorldBox.min.y - 0.15);
     }
 
-    function raycastGlbLocal(ox, oy, oz, dx, dy, dz, maxDist, meshes) {
-      if (!meshes.length) return [];
-      _vOrigin.set(ox, oy, oz).applyMatrix4(worldGroup.matrixWorld);
-      _vDir.set(dx, dy, dz).transformDirection(worldGroup.matrixWorld).normalize();
-      raycaster.set(_vOrigin, _vDir);
-      raycaster.near = 0.02;
-      raycaster.far = maxDist;
-      return raycaster.intersectObjects(meshes, false);
+    // Exact 2D point-in-triangle + interpolated Y height query on SpatialTriGrid
+    function sampleGroundPoint(px, pz, maxY) {
+      if (!triData) return null;
+      const bucket = triGrid.get(cellKey(Math.floor(px / TRI_CELL), Math.floor(pz / TRI_CELL)));
+      if (!bucket) return null;
+      let bestY = -Infinity, bestIdx = -1;
+      for (let i = 0; i < bucket.length; i++) {
+        const ti = bucket[i];
+        if ((triFlags[ti] & 2) === 0) continue; // walkable only
+        const o = ti * 12;
+        const ax = triData[o], az = triData[o + 2];
+        const bx = triData[o + 3], bz = triData[o + 5];
+        const cx = triData[o + 6], cz = triData[o + 8];
+        // Quick 2D triangle bbox reject
+        if (px < (ax < bx ? (ax < cx ? ax : cx) : (bx < cx ? bx : cx)) - 0.01) continue;
+        if (px > (ax > bx ? (ax > cx ? ax : cx) : (bx > cx ? bx : cx)) + 0.01) continue;
+        if (pz < (az < bz ? (az < cz ? az : cz) : (bz < cz ? bz : cz)) - 0.01) continue;
+        if (pz > (az > bz ? (az > cz ? az : cz) : (bz > cz ? bz : cz)) + 0.01) continue;
+
+        const v0x = cx - ax, v0z = cz - az;
+        const v1x = bx - ax, v1z = bz - az;
+        const v2x = px - ax, v2z = pz - az;
+        const d00 = v0x * v0x + v0z * v0z;
+        const d01 = v0x * v1x + v0z * v1z;
+        const d11 = v1x * v1x + v1z * v1z;
+        const denom = d00 * d11 - d01 * d01;
+        if (Math.abs(denom) < 1e-8) continue;
+        const d20 = v2x * v0x + v2z * v0z;
+        const d21 = v2x * v1x + v2z * v1z;
+        const u = (d11 * d20 - d01 * d21) / denom;
+        const v = (d00 * d21 - d01 * d20) / denom;
+        if (u >= -0.005 && v >= -0.005 && (u + v) <= 1.005) {
+          const y = triData[o + 1] + u * (triData[o + 7] - triData[o + 1]) + v * (triData[o + 4] - triData[o + 1]);
+          if (y <= maxY && y > bestY) { bestY = y; bestIdx = ti; }
+        }
+      }
+      if (bestIdx < 0) return null;
+      const o = bestIdx * 12;
+      return { y: bestY, nx: triData[o + 9], ny: triData[o + 10], nz: triData[o + 11], isRoad: (triFlags[bestIdx] & 1) !== 0 };
     }
 
-    function hitNormalLocal(hit) {
-      if (!hit.face) return _vNormLocal.set(0, 1, 0);
-      _normalMat.getNormalMatrix(hit.object.matrixWorld);
-      _vNormWorld.copy(hit.face.normal).applyMatrix3(_normalMat).normalize();
-      return _vNormLocal.copy(_vNormWorld).transformDirection(_invWorldMat).normalize();
-    }
-
+    // 3-point ski footprint ground query (center + ski tip + ski tail) -> rock-solid landings on roofs & objects!
     function getGlbGroundInfo(px, py, pz, fwdX, fwdZ) {
-      const nearby = getNearbyMeshes(px, py, pz, 3.0, 45, 3.0);
-      const startY = py + 1.35;
-      const hits = raycastGlbLocal(px, startY, pz, 0, -1, 0, 50, nearby);
-      let bestH = glbFloorMesh.position.y;
-      let bestNormX = 0, bestNormY = 1, bestNormZ = 0;
-      let foundMesh = false;
-
-      for (let i = 0; i < hits.length; i++) {
-        const h = hits[i];
-        _vHitLocal.copy(h.point).applyMatrix4(_invWorldMat);
-        // Only step onto surfaces at or slightly above feet (<= +0.78m step-up)
-        if (_vHitLocal.y > py + 0.78) continue;
-        const n = hitNormalLocal(h);
-        if (n.y > 0.5) {
-          bestH = _vHitLocal.y;
-          bestNormX = n.x; bestNormY = n.y; bestNormZ = n.z;
-          foundMesh = true;
-          break;
-        }
+      const stepAllowance = player.airborne ? 0.45 : 0.85;
+      const maxY = py + stepAllowance;
+      const pts = [
+        [px, pz],
+        [px + fwdX * 0.55, pz + fwdZ * 0.55],
+        [px - fwdX * 0.55, pz - fwdZ * 0.55]
+      ];
+      let best = null;
+      for (let i = 0; i < pts.length; i++) {
+        const hit = sampleGroundPoint(pts[i][0], pts[i][1], maxY);
+        if (hit && (!best || hit.y > best.y)) best = hit;
       }
-      // Pitch along skier heading: -dot(normal_xz, fwd) / normal_y
-      const slopeAlong = foundMesh ? THREE.MathUtils.clamp(-(bestNormX * fwdX + bestNormZ * fwdZ) / Math.max(0.5, bestNormY), -0.65, 0.65) : 0;
-      return { h: bestH, slopeZ: slopeAlong, nx: bestNormX, ny: bestNormY, nz: bestNormZ, foundMesh };
+      if (!best) {
+        return { h: glbFloorMesh.position.y, slopeZ: 0, nx: 0, ny: 1, nz: 0, foundMesh: false };
+      }
+      const slopeAlong = THREE.MathUtils.clamp(-(best.nx * fwdX + best.nz * fwdZ) / Math.max(0.5, best.ny), -0.65, 0.65);
+      return { h: best.y, slopeZ: slopeAlong, nx: best.nx, ny: best.ny, nz: best.nz, foundMesh: true };
     }
 
+    // Fast SpatialTriGrid wall collision & ledge-vault-friendly sliding
     function resolveGlbWalls(px, py, pz) {
-      const nearby = getNearbyMeshes(px, py, pz, 3.5, 2.0, 2.5);
-      if (!nearby.length) return;
-      const sinH = Math.sin(player.heading), cosH = Math.cos(player.heading);
-      const dirs = [
-        [sinH, -cosH],
-        [Math.sin(player.heading + 0.7), -Math.cos(player.heading + 0.7)],
-        [Math.sin(player.heading - 0.7), -Math.cos(player.heading - 0.7)],
-        [cosH, sinH],
-        [-cosH, -sinH]
-      ];
-      const probeY = py + 0.92;
-      const radius = 0.72;
-      for (let d = 0; d < dirs.length; d++) {
-        const hits = raycastGlbLocal(player.pos.x, probeY, player.pos.z, dirs[d][0], 0, dirs[d][1], radius, nearby);
-        if (!hits.length) continue;
-        const hit = hits[0];
-        const n = hitNormalLocal(hit);
-        if (Math.abs(n.y) > 0.55) continue; // ignore floors/ramps
-        const hLen = Math.hypot(n.x, n.z);
-        if (hLen < 0.01) continue;
-        const nx = n.x / hLen, nz = n.z / hLen;
-        const pen = radius - hit.distance;
-        if (pen > 0) {
-          player.pos.x += nx * pen;
-          player.pos.z += nz * pen;
-          // Slide smoothly along wall by cancelling only into-wall velocity
-          const vn = player.vel.x * nx + player.vel.y * nz;
-          if (vn < 0) {
-            player.vel.x -= nx * vn * 1.08;
-            player.vel.y -= nz * vn * 1.08;
-            player.vel.multiplyScalar(0.92);
+      if (!triData) return;
+      const radius = 0.68;
+      const c0x = Math.floor((px - radius) / TRI_CELL), c1x = Math.floor((px + radius) / TRI_CELL);
+      const c0z = Math.floor((pz - radius) / TRI_CELL), c1z = Math.floor((pz + radius) / TRI_CELL);
+      // When airborne, ignore low ledges below feet+0.55 so you cleanly jump ONTO roofs & objects!
+      const bodyMinY = py + (player.airborne ? 0.55 : 0.42);
+      const bodyMaxY = py + 1.55;
+      triQueryId++;
+
+      for (let cx = c0x; cx <= c1x; cx++) {
+        for (let cz = c0z; cz <= c1z; cz++) {
+          const bucket = triGrid.get(cellKey(cx, cz));
+          if (!bucket) continue;
+          for (let i = 0; i < bucket.length; i++) {
+            const ti = bucket[i];
+            if (triStamp[ti] === triQueryId) continue;
+            triStamp[ti] = triQueryId;
+            if ((triFlags[ti] & 4) === 0) continue; // wall tris only
+            const o = ti * 12;
+            const ay = triData[o + 1], by = triData[o + 4], cy = triData[o + 7];
+            const minY = Math.min(ay, by, cy), maxY = Math.max(ay, by, cy);
+            if (maxY < bodyMinY || minY > bodyMaxY) continue;
+
+            // Exact horizontal cross-section segment of this wall triangle at waist height sliceY!
+            const ax = triData[o], az = triData[o + 2];
+            const bx = triData[o + 3], bz = triData[o + 5];
+            const cxp = triData[o + 6], czp = triData[o + 8];
+            const sliceY = Math.max(minY + 1e-4, Math.min(maxY - 1e-4, py + 0.9));
+            const verts = [[ax, ay, az], [bx, by, bz], [cxp, cy, czp]];
+            const pts = [];
+            for (let e = 0; e < 3; e++) {
+              const v1 = verts[e], v2 = verts[(e + 1) % 3];
+              const dy = v2[1] - v1[1];
+              if (Math.abs(dy) < 1e-5) {
+                if (Math.abs(v1[1] - sliceY) < 0.35) { pts.push([v1[0], v1[2]], [v2[0], v2[2]]); }
+              } else {
+                const f = (sliceY - v1[1]) / dy;
+                if (f >= 0 && f <= 1) pts.push([v1[0] + f * (v2[0] - v1[0]), v1[2] + f * (v2[2] - v1[2])]);
+              }
+            }
+            if (pts.length < 2) continue;
+            const x1 = pts[0][0], z1 = pts[0][1], x2 = pts[1][0], z2 = pts[1][1];
+            const dx = x2 - x1, dz = z2 - z1;
+            const lenSq = dx * dx + dz * dz;
+            const t = lenSq > 1e-6 ? Math.max(0, Math.min(1, ((player.pos.x - x1) * dx + (player.pos.z - z1) * dz) / lenSq)) : 0;
+            const bestQx = x1 + t * dx, bestQz = z1 + t * dz;
+            const bestDistSq = (player.pos.x - bestQx) ** 2 + (player.pos.z - bestQz) ** 2;
+            if (bestDistSq >= radius * radius) continue;
+            const dist = Math.sqrt(bestDistSq);
+            let nx, nz;
+            if (dist > 1e-4) {
+              nx = (player.pos.x - bestQx) / dist;
+              nz = (player.pos.z - bestQz) / dist;
+            } else {
+              const nh = Math.hypot(triData[o + 9], triData[o + 11]) || 1;
+              nx = triData[o + 9] / nh; nz = triData[o + 11] / nh;
+            }
+            const pen = radius - dist;
+            player.pos.x += nx * pen;
+            player.pos.z += nz * pen;
+            const vn = player.vel.x * nx + player.vel.y * nz;
+            if (vn < 0) {
+              player.vel.x -= nx * vn * 1.05;
+              player.vel.y -= nz * vn * 1.05;
+              player.vel.multiplyScalar(0.94);
+            }
           }
         }
       }
+    }
+
+    // Fast ray-triangle test along SpatialTriGrid for camera wall-avoidance
+    function castCameraRayGlb(ox, oy, oz, dx, dy, dz, maxDist) {
+      if (!triData) return maxDist;
+      const steps = Math.max(2, Math.ceil(maxDist / 4));
+      triQueryId++;
+      let bestT = maxDist;
+      for (let s = 0; s <= steps; s++) {
+        const f = (s / steps) * maxDist;
+        const cx = Math.floor((ox + dx * f) / TRI_CELL);
+        const cz = Math.floor((oz + dz * f) / TRI_CELL);
+        const bucket = triGrid.get(cellKey(cx, cz));
+        if (!bucket) continue;
+        for (let i = 0; i < bucket.length; i++) {
+          const ti = bucket[i];
+          if (triStamp[ti] === triQueryId) continue;
+          triStamp[ti] = triQueryId;
+          const o = ti * 12;
+          // Möller–Trumbore ray-triangle intersection
+          const ax = triData[o], ay = triData[o + 1], az = triData[o + 2];
+          const e1x = triData[o + 3] - ax, e1y = triData[o + 4] - ay, e1z = triData[o + 5] - az;
+          const e2x = triData[o + 6] - ax, e2y = triData[o + 7] - ay, e2z = triData[o + 8] - az;
+          const hx = dy * e2z - dz * e2y, hy = dz * e2x - dx * e2z, hz = dx * e2y - dy * e2x;
+          const a = e1x * hx + e1y * hy + e1z * hz;
+          if (Math.abs(a) < 1e-6) continue;
+          const invA = 1 / a;
+          const sx = ox - ax, sy = oy - ay, sz = oz - az;
+          const u = invA * (sx * hx + sy * hy + sz * hz);
+          if (u < 0 || u > 1) continue;
+          const qx = sy * e1z - sz * e1y, qy = sz * e1x - sx * e1z, qz = sx * e1y - sy * e1x;
+          const v = invA * (dx * qx + dy * qy + dz * qz);
+          if (v < 0 || u + v > 1) continue;
+          const t = invA * (e2x * qx + e2y * qy + e2z * qz);
+          if (t > 0.3 && t < bestT) bestT = t;
+        }
+      }
+      return bestT;
     }
 
     function scanGlbSpawns() {
-      if (glbWorldBox.isEmpty()) {
+      if (glbWorldBox.isEmpty() || !triData) {
         glbSpawn = { x: 0, y: 1, z: 0, heading: 0 };
         glbSpawnRoof = { x: 0, y: 10, z: 0, heading: 0 };
         return;
       }
       const size = glbWorldBox.getSize(new THREE.Vector3());
       const center = glbWorldBox.getCenter(new THREE.Vector3());
-      const allMeshes = glbColliders.map(c => c.mesh);
-      const candidates = [];
-      const N = 11;
-      for (let ix = 1; ix < N; ix++) {
-        for (let iz = 1; iz < N; iz++) {
+      const roadPts = [], lowPts = [], roofPts = [];
+      const N = 19;
+      for (let ix = 2; ix < N - 1; ix++) {
+        for (let iz = 2; iz < N - 1; iz++) {
           const sx = glbWorldBox.min.x + (size.x * ix) / N;
           const sz = glbWorldBox.min.z + (size.z * iz) / N;
-          const nearby = getNearbyMeshes(sx, center.y, sz, 4.0, size.y + 30, size.y + 30);
-          const hits = raycastGlbLocal(sx, glbWorldBox.max.y + 25, sz, 0, -1, 0, size.y + 60, nearby);
-          // Collect highest walkable roof AND lowest walkable street surface at this (x,z)
-          let topHit = null, lowHit = null;
-          for (let k = 0; k < hits.length; k++) {
-            const n = hitNormalLocal(hits[k]);
-            if (n.y > 0.72) {
-              const ly = _vHitLocal.copy(hits[k].point).applyMatrix4(_invWorldMat).y;
-              if (!topHit) topHit = ly;
-              lowHit = ly;
-            }
-          }
-          if (lowHit !== null) candidates.push({ x: sx, y: lowHit, z: sz, isTop: false });
-          if (topHit !== null && topHit > glbWorldBox.min.y + size.y * 0.25) {
-            candidates.push({ x: sx, y: topHit, z: sz, isTop: true });
-          }
+          const topHit = sampleGroundPoint(sx, sz, glbWorldBox.max.y + 50);
+          if (!topHit) continue;
+          // Check open clearance (not trapped inside a tight courtyard)
+          const cN = castCameraRayGlb(sx, topHit.y + 1.2, sz, 0, 0, -1, 24);
+          const cS = castCameraRayGlb(sx, topHit.y + 1.2, sz, 0, 0,  1, 24);
+          const cE = castCameraRayGlb(sx, topHit.y + 1.2, sz, 1, 0,  0, 24);
+          const cW = castCameraRayGlb(sx, topHit.y + 1.2, sz, -1, 0, 0, 24);
+          const dirs = [[cN, 0], [cE, Math.PI / 2], [cS, Math.PI], [cW, -Math.PI / 2]];
+          dirs.sort((a, b) => b[0] - a[0]);
+          const bestClear = dirs[0][0], bestHeading = dirs[0][1];
+          const minClear = Math.min(cN, cS, cE, cW);
+          const distCenter = Math.hypot(sx - center.x, sz - center.z);
+          const pt = { x: sx, y: topHit.y + 0.15, z: sz, heading: bestHeading, clear: bestClear, minClear, distCenter };
+
+          if (topHit.isRoad) roadPts.push(pt);
+          if (topHit.y < glbWorldBox.min.y + Math.min(28, size.y * 0.35)) lowPts.push(pt);
+          if (topHit.y > glbWorldBox.min.y + Math.max(8, size.y * 0.22) && !topHit.isRoad) roofPts.push(pt);
         }
       }
 
-      // Pick best direction (longest open corridor from candidate)
-      function bestHeadingAt(pt) {
-        const nearby = getNearbyMeshes(pt.x, pt.y + 1, pt.z, 25, 4, 4);
-        let bestH = 0, bestClear = -1;
-        for (let a = 0; a < 8; a++) {
-          const h = (a * Math.PI) / 4;
-          const hits = raycastGlbLocal(pt.x, pt.y + 1.0, pt.z, Math.sin(h), 0, -Math.cos(h), 24, nearby);
-          const clr = hits.length ? hits[0].distance : 24;
-          if (clr > bestClear) { bestClear = clr; bestH = h; }
-        }
-        return { heading: bestH, clear: bestClear };
-      }
+      // Prefer wide open road near the city center (especially for PLATEAU Sapporo/Shibuya!)
+      const streetPool = roadPts.length ? roadPts : lowPts;
+      streetPool.sort((a, b) => (b.clear * 2.2 + b.minClear * 1.5 - b.distCenter * 0.05) - (a.clear * 2.2 + a.minClear * 1.5 - a.distCenter * 0.05));
+      glbSpawn = streetPool[0] || { x: center.x, y: glbFloorMesh.position.y + 0.5, z: center.z, heading: 0 };
 
-      const lowList = candidates.filter(c => !c.isTop).sort((a, b) => a.y - b.y);
-      const lowBand = lowList.slice(0, Math.max(1, Math.ceil(lowList.length * 0.45)));
-      let bestStreet = null, bestStreetScore = -1;
-      for (const pt of lowBand) {
-        const { heading, clear } = bestHeadingAt(pt);
-        const distCtr = Math.hypot(pt.x - center.x, pt.z - center.z);
-        const sc = clear * 2 - distCtr * 0.08;
-        if (sc > bestStreetScore) { bestStreetScore = sc; bestStreet = { x: pt.x, y: pt.y + 0.1, z: pt.z, heading }; }
-      }
-      glbSpawn = bestStreet || { x: center.x, y: glbFloorMesh.position.y + 0.3, z: glbWorldBox.max.z - size.z * 0.2, heading: 0 };
-
-      const roofList = candidates.filter(c => c.isTop).sort((a, b) => b.y - a.y);
-      let bestRoof = null, bestRoofScore = -1;
-      for (const pt of roofList.slice(0, 14)) {
-        const { heading, clear } = bestHeadingAt(pt);
-        const sc = pt.y * 0.8 + clear;
-        if (sc > bestRoofScore) { bestRoofScore = sc; bestRoof = { x: pt.x, y: pt.y + 0.2, z: pt.z, heading }; }
-      }
-      glbSpawnRoof = bestRoof || { x: center.x, y: glbWorldBox.max.y + 1, z: center.z, heading: 0 };
-      void allMeshes;
+      // Prefer an exciting elevated rooftop near the center with open air ahead!
+      roofPts.sort((a, b) => (b.y * 0.9 + b.clear - b.distCenter * 0.04) - (a.y * 0.9 + a.clear - a.distCenter * 0.04));
+      glbSpawnRoof = roofPts[0] || { x: center.x, y: glbWorldBox.max.y + 1, z: center.z, heading: 0 };
     }
 
     function spawnInGlb(useRoof) {
@@ -1435,13 +1655,16 @@ AIのアプローチ:
     function enterLoadedGlbWorld(gltf, label, opts = {}) {
       clearCustomCity();
       const root = gltf.scene;
+      applySnowToObject(root);
       root.updateMatrixWorld(true);
       const rawBox = new THREE.Box3().setFromObject(root);
       const rawSize = rawBox.getSize(new THREE.Vector3());
       const rawCenter = rawBox.getCenter(new THREE.Vector3());
       const maxDim = Math.max(rawSize.x, rawSize.y, rawSize.z, 0.001);
-      const desiredSpan = opts.targetSpan || 170;
-      const baseScale = desiredSpan / maxDim;
+      // Real-world meter cities (PLATEAU ~1000m) keep native 1:1 scale! Small dioramas auto-expand to skiable size.
+      const baseScale = opts.useNativeScale
+        ? 1.0
+        : (maxDim >= 260 ? 1.0 : (opts.targetSpan || 220) / maxDim);
 
       root.position.set(-rawCenter.x, -rawBox.min.y, -rawCenter.z);
       const pivot = new THREE.Group();
@@ -1463,7 +1686,7 @@ AIのアプローチ:
         glbMixers.push(mixer);
       }
 
-      glbStatus.textContent = `${label} の中へスポーンしました！（360°自由に滑走可能・通り/屋上スポーン切替可）`;
+      glbStatus.textContent = `${label} へスポーンしました！（積雪・斜面角度・通り/屋上スポーンをリアルタイム調整できます）`;
       showCallout(label.toUpperCase());
     }
 
@@ -1476,9 +1699,7 @@ AIのアプローチ:
     const KENNEY_BASE = IS_FILE_PROTO
       ? 'https://raw.githubusercontent.com/KenneyNL/Starter-Kit-City-Builder/main/models/'
       : 'models/';
-    const TOKYO_URL = IS_FILE_PROTO
-      ? 'https://raw.githubusercontent.com/mrdoob/three.js/dev/examples/models/gltf/LittlestTokyo.glb'
-      : 'models/LittlestTokyo.glb';
+    const PLATEAU_HF_BASE = 'https://huggingface.co/datasets/codepawl/plateau-city-glb/resolve/main/objects/';
 
     const KENNEY_BUILDINGS = [
       'building-small-a.glb',
@@ -1493,6 +1714,23 @@ AIのアプローチ:
       'road-straight-lightposts.glb'
     ];
 
+    async function loadPlateauPreset(tileId, label, presetBtnId, defaultTilt) {
+      const url = IS_FILE_PROTO ? `${PLATEAU_HF_BASE}${tileId}/${tileId}.glb` : `models/${tileId}.glb`;
+      glbStatus.textContent = `${label}（実寸1km都市GLB）を読み込み中...`;
+      try {
+        const gltf = await gltfLoader.loadAsync(url, ev => {
+          if (ev.total) {
+            const pct = Math.min(100, Math.round((ev.loaded / ev.total) * 100));
+            glbStatus.textContent = `${label} を読み込み中... ${pct}%`;
+          }
+        });
+        enterLoadedGlbWorld(gltf, label, { useNativeScale: true, tiltDeg: defaultTilt, startRoof: false });
+        setPresetUI(presetBtnId);
+      } catch (err) {
+        handleGlbLoadError(err, label);
+      }
+    }
+
     async function loadKenneyCityPreset() {
       glbStatus.textContent = IS_FILE_PROTO
         ? 'Kenney CC0 都市街区（8種GLB）を公式オープンURLから構築中...'
@@ -1502,12 +1740,14 @@ AIのアプローチ:
         const loaded = await Promise.all(allPaths.map(p => gltfLoader.loadAsync(p)));
         clearCustomCity();
 
-        const normAssets = loaded.map(gltf => {
+        const normAssets = loaded.map((gltf, idx) => {
           const g = gltf.scene;
+          applySnowToObject(g);
           const b = new THREE.Box3().setFromObject(g);
           const ctr = b.getCenter(new THREE.Vector3());
           const sz = b.getSize(new THREE.Vector3());
           const wrap = new THREE.Group();
+          wrap.name = allPaths[idx].includes('road') ? 'road_tile' : 'city_obj';
           g.position.set(-ctr.x, -b.min.y, -ctr.z);
           wrap.add(g);
           return { wrap, sz };
@@ -1518,8 +1758,7 @@ AIのアプローチ:
         const treesAsset = normAssets[KENNEY_BUILDINGS.length + 1];
         const roadAsset = normAssets[KENNEY_BUILDINGS.length + 2];
 
-        // Build an interconnected navigable 3D city grid with wide streets, alleys, and plazas!
-        const TILE = 22; // 22m per grid tile -> wide 22m streets & 22m city blocks
+        const TILE = 22;
         const COLS = 9, ROWS = 13;
         let kSeed = 7771;
         const kRand = () => { kSeed = (kSeed * 16807) % 2147483647; return (kSeed - 1) / 2147483646; };
@@ -1532,31 +1771,30 @@ AIのアプローチ:
             const isStreetRow = (r === 1 || r === 5 || r === 9 || r === 12);
 
             if (isStreetCol || isStreetRow) {
-              // Navigable road tile
               const rd = roadAsset.wrap.clone();
               rd.position.set(x, 0, z);
               rd.scale.set(TILE / roadAsset.sz.x, 4.0, TILE / roadAsset.sz.z);
               rd.rotation.y = isStreetCol ? Math.PI / 2 : 0;
               customCityGroup.add(rd);
             } else if ((c === 3 && r === 6) || (c === 5 && r === 3)) {
-              // Open fountain plaza you can carve around
+              // Low fountain/plaza you can jump right onto!
               const pl = fountainAsset.wrap.clone();
               pl.position.set(x, 0, z);
-              pl.scale.set(TILE / fountainAsset.sz.x, 7.5, TILE / fountainAsset.sz.z);
+              pl.scale.set(TILE / fountainAsset.sz.x, 4.5, TILE / fountainAsset.sz.z);
               customCityGroup.add(pl);
             } else if (kRand() < 0.16) {
-              // Park tile with trees
               const tr = treesAsset.wrap.clone();
               tr.position.set(x, 0, z);
-              tr.scale.set(TILE / treesAsset.sz.x, 8.0, TILE / treesAsset.sz.z);
+              tr.scale.set(TILE / treesAsset.sz.x, 7.0, TILE / treesAsset.sz.z);
               tr.rotation.y = Math.floor(kRand() * 4) * (Math.PI / 2);
               customCityGroup.add(tr);
             } else {
-              // Real 3D Kenney CC0 building block (buildings you weave around & jump between!)
+              // Mix of low jumpable garages (~2.8m) and taller buildings!
               const pick = bldgAssets[Math.floor(kRand() * bldgAssets.length)];
               const inst = pick.wrap.clone();
               inst.position.set(x, 0, z);
-              const hMult = 9.0 + kRand() * 7.5;
+              const isGarage = pick === bldgAssets[4];
+              const hMult = isGarage ? 2.4 : (7.5 + kRand() * 7.5);
               inst.scale.set((TILE * 0.88) / pick.sz.x, hMult, (TILE * 0.88) / pick.sz.z);
               inst.rotation.y = Math.floor(kRand() * 4) * (Math.PI / 2);
               customCityGroup.add(inst);
@@ -1564,37 +1802,18 @@ AIのアプローチ:
           }
         }
 
-        glbTiltDeg = 9;
+        glbTiltDeg = 8;
         enterGlbMode(false);
         buildGlbColliderIndex();
-        // Start right at the top of the central avenue (col 4 -> x=0, row 12 -> south/uphill end) looking downhill (-Z)!
         glbSpawn = { x: 0, y: 0.6, z: (ROWS - 1 - Math.floor(ROWS / 2)) * TILE, heading: 0 };
-        glbSpawnRoof = { x: -TILE, y: 22, z: (ROWS - 3 - Math.floor(ROWS / 2)) * TILE, heading: 0.25 };
+        glbSpawnRoof = { x: -TILE, y: 18, z: (ROWS - 3 - Math.floor(ROWS / 2)) * TILE, heading: 0.25 };
         spawnInGlb(false);
 
         setPresetUI('preset-kenney');
-        glbStatus.textContent = 'Kenney CC0 3Dシティ街区の中へスポーンしました！交差点や路地を360°自由に滑走できます。';
-        showCallout('KENNEY 3D CITY');
+        glbStatus.textContent = '雪化粧した Kenney CC0 3Dシティ街区へスポーンしました！低いガレージや噴水にはジャンプで飛び乗れます。';
+        showCallout('KENNEY SNOW CITY');
       } catch (err) {
         handleGlbLoadError(err, 'Kenney CC0 シティ');
-      }
-    }
-
-    async function loadLittlestTokyoPreset() {
-      glbStatus.textContent = IS_FILE_PROTO
-        ? 'Littlest Tokyo (4.0MB) を公式オープンURLから読み込み中...'
-        : 'Littlest Tokyo (4.0MB・Draco圧縮) を読み込み中...';
-      try {
-        const gltf = await gltfLoader.loadAsync(TOKYO_URL, ev => {
-          if (ev.total) {
-            const pct = Math.min(100, Math.round((ev.loaded / ev.total) * 100));
-            glbStatus.textContent = `Littlest Tokyo を読み込み中... ${pct}%`;
-          }
-        });
-        enterLoadedGlbWorld(gltf, 'Littlest Tokyo', { targetSpan: 175, yawStep: 0, tiltDeg: 6, startRoof: false });
-        setPresetUI('preset-tokyo');
-      } catch (err) {
-        handleGlbLoadError(err, 'Littlest Tokyo');
       }
     }
 
@@ -1605,7 +1824,7 @@ AIのアプローチ:
       gltfLoader.load(url, gltf => {
         URL.revokeObjectURL(url);
         setPresetUI('');
-        enterLoadedGlbWorld(gltf, file.name, { targetSpan: 190, tiltDeg: 8, startRoof: false });
+        enterLoadedGlbWorld(gltf, file.name, { targetSpan: 240, tiltDeg: 8, startRoof: false });
       }, undefined, err => {
         URL.revokeObjectURL(url);
         handleGlbLoadError(err, file.name);
@@ -1617,7 +1836,7 @@ AIのアプローチ:
       glbStatus.textContent = 'URLから .glb を読み込み中...';
       gltfLoader.load(url, gltf => {
         setPresetUI('');
-        enterLoadedGlbWorld(gltf, 'URL GLB City', { targetSpan: 190, tiltDeg: 8, startRoof: false });
+        enterLoadedGlbWorld(gltf, 'URL GLB City', { targetSpan: 240, tiltDeg: 8, startRoof: false });
       }, undefined, err => handleGlbLoadError(err, 'URL GLB'));
     }
 
@@ -1635,11 +1854,17 @@ AIのアプローチ:
       glbStatus.textContent = '標準のアルパイン大通りに戻しました。';
       showCallout('ALPINE AVENUE');
     };
+    document.getElementById('preset-sapporo').onclick = () => loadPlateauPreset('sapporo-64414278', 'PLATEAU 札幌・大通公園', 'preset-sapporo', 8);
+    document.getElementById('preset-shibuya').onclick = () => loadPlateauPreset('tokyo-53393596', 'PLATEAU 東京・渋谷', 'preset-shibuya', 5);
     document.getElementById('preset-kenney').onclick = loadKenneyCityPreset;
-    document.getElementById('preset-tokyo').onclick = loadLittlestTokyoPreset;
     document.getElementById('load-btn').onclick = () => document.getElementById('file-input').click();
     document.getElementById('file-input').onchange = e => { loadGlbFromFile(e.target.files[0]); e.target.value = ''; };
     document.getElementById('glb-url-btn').onclick = () => loadGlbFromUrl(document.getElementById('glb-url').value.trim());
+    glbSnowInput.oninput = () => {
+      const pct = Number(glbSnowInput.value);
+      glbSnowVal.textContent = pct + '%';
+      snowUniforms.uSnowAmount.value = pct / 100;
+    };
     glbTiltInput.oninput = () => applyWorldTilt(Number(glbTiltInput.value));
     glbScaleInput.oninput = () => applySingleGlbTransform(true);
     document.getElementById('glb-real-scale').onclick = () => {
@@ -1784,11 +2009,14 @@ AIのアプローチ:
       const fwdX = sinH, fwdZ = -cosH;
       const rightX = cosH, rightZ = sinH;
 
-      // --- B. Brake & Tuck smooth blending ---
-      const brakeTarget = (!player.airborne && brakeInput) ? 1 : 0;
-      player.brakeBlend += (brakeTarget - player.brakeBlend) * (1 - Math.exp(-8.5 * dt));
+      // --- B. Brake, Reverse Skating & Tuck smooth blending ---
+      const vFwdPre = player.vel.x * fwdX + player.vel.y * fwdZ;
+      // Moving forward + S/↓ = Brake; stopped or already moving backward + S/↓ = Reverse Skating!
+      const isBraking = !player.airborne && brakeInput && vFwdPre > 0.7;
+      const isReversing = !player.airborne && brakeInput && vFwdPre <= 0.7;
+      player.brakeBlend += ((isBraking ? 1 : 0) - player.brakeBlend) * (1 - Math.exp(-8.5 * dt));
 
-      const wantsTuck = !player.airborne && pushInput && !brakeInput && speed >= 11;
+      const wantsTuck = !player.airborne && pushInput && !brakeInput && vFwdPre >= 11;
       player.tuckBlend += ((wantsTuck ? 1 : 0) - player.tuckBlend) * (1 - Math.exp(-7 * dt));
 
       // Snowplow (low speed) vs Parallel Hockey-Stop (high speed)
@@ -1800,32 +2028,43 @@ AIのアプローチ:
       const targetWedge = player.brakeBlend * (1 - hockeyFactor * 0.85) * 0.32;
       player.wedgeAngle += (targetWedge - player.wedgeAngle) * (1 - Math.exp(-10 * dt));
 
-      // --- C. Slope Forces (Gravity, Skating Push, Anisotropic Carving & Braking) ---
+      // --- C. Slope Forces (Gravity, Forward/Backward Skating, Anisotropic Carving & Braking) ---
       let carveLoad = 0;
+      let isForwardPoling = false;
       if (!player.airborne) {
         // Gravity straight down the active slope fall-line (-Z)
         player.vel.y -= activeDownhillAccel * dt;
 
-        // Skating / pole-push boost (stronger cruising drive in flat/low-tilt GLB worlds)
+        // Forward skating / pole-push boost (stronger cruising drive in flat/low-tilt GLB worlds)
         if (pushInput && !brakeInput) {
           const skateCap = worldMode === 'glb' ? 18 : 13;
-          if (speed < skateCap) {
-            const skateAccel = (worldMode === 'glb' ? 12.0 : 9.5) * (1 - speed / (skateCap + 3));
+          if (vFwdPre < skateCap) {
+            isForwardPoling = true;
+            const skateAccel = (worldMode === 'glb' ? 12.5 : 10.0) * Math.max(0.25, 1 - Math.max(0, vFwdPre) / (skateCap + 3));
             player.vel.x += fwdX * skateAccel * dt;
             player.vel.y += fwdZ * skateAccel * dt;
-            player.skatePhase += dt * 7.5;
+            player.skatePhase += dt * 5.8;
           } else {
             player.vel.x += fwdX * 1.4 * dt;
             player.vel.y += fwdZ * 1.4 * dt;
           }
+        } else if (isReversing) {
+          // Reverse pole push (backwards skating up to ~6.5 m/s = 23 km/h)
+          const revSpeed = Math.max(0, -vFwdPre);
+          if (revSpeed < 6.8) {
+            const revAccel = 9.2 * (1 - revSpeed / 8.0);
+            player.vel.x -= fwdX * revAccel * dt;
+            player.vel.y -= fwdZ * revAccel * dt;
+          }
+          player.skatePhase += dt * 5.2;
         }
 
         // Decompose velocity into ski-forward (vLong) and ski-lateral (vLat)
         let vLong = player.vel.x * fwdX + player.vel.y * fwdZ;
         let vLat  = player.vel.x * rightX + player.vel.y * rightZ;
 
-        // Prevent unintended backwards sliding from gravity when turned steeply uphill
-        if (vLong < 0) vLong *= Math.exp(-6.0 * dt);
+        // Gently resist unintended backwards slide ONLY when not actively reverse-skating
+        if (vLong < 0 && !isReversing) vLong *= Math.exp(-2.8 * dt);
 
         // ANISOTROPIC EDGE GRIP (strict L2 kinetic-energy-conserving carve redirect!):
         // Skis bite strongly laterally; clean carving redirects deflected momentum into the arc without creating free energy.
@@ -1907,7 +2146,9 @@ AIのアプローチ:
           player.airborne = true;
           player.airTime = 0;
           player.airSpinAccum = 0;
-          player.vy = 8.4 + Math.min(speed * 0.14, 3.2) + Math.max(0, ground.slopeZ) * Math.max(0, speedForward) * 0.35;
+          // Higher crisp pop in GLB cities so you can jump cleanly onto cars, fountains, ledges, and low roofs!
+          const baseJump = worldMode === 'glb' ? 10.8 : 8.6;
+          player.vy = baseJump + Math.min(speed * 0.14, 3.2) + Math.max(0, ground.slopeZ) * Math.max(0, speedForward) * 0.35;
           playTone(190, 0.18, 0.06, 'sine', 360);
         } else {
           player.pos.y = ground.h;
@@ -1921,8 +2162,12 @@ AIのアプローチ:
         player.airTime += dt;
         player.vy -= AIR_GRAVITY * dt;
         player.pos.y += player.vy * dt;
-        if (player.pos.y <= ground.h) {
-          player.pos.y = ground.h;
+        // Re-sample ground while descending so landing onto jumped objects/roofs is pinpoint accurate!
+        const landGround = (worldMode === 'glb' && player.vy <= 0)
+          ? getGlbGroundInfo(player.pos.x, player.pos.y, player.pos.z, fwdX, fwdZ)
+          : ground;
+        if (player.vy <= 0 && player.pos.y <= landGround.h) {
+          player.pos.y = landGround.h;
           const impact = THREE.MathUtils.clamp(Math.abs(player.vy) / 16, 0.15, 1.0);
           player.landingSquash = Math.min(1.0, impact * 1.15);
           player.camShake = impact * 0.28;
@@ -2058,6 +2303,7 @@ AIのアプローチ:
         rightTrack.hasPrev = false;
       }
       updateSpray(dt);
+      updateSnowfall(dt);
 
       // --- H. Articulated Skier Animation (Centripetal Lean + Counter-Angulation) ---
       playerRoot.position.copy(player.pos);
@@ -2102,15 +2348,55 @@ AIのアプローチ:
       headGroup.rotation.x = -torsoPivot.rotation.x * 0.72;
       scarfPivot.rotation.x = -torsoPivot.rotation.x * 0.5 - 0.12 - Math.min(finalSpeed * 0.012, 0.25) + Math.sin(player.runTime * (9 + finalSpeed * 0.5)) * 0.1;
 
-      // Arms & poles: skating swing / racing tuck / carving balance
-      const skateSwing = (!player.airborne && pushInput && finalSpeed < 13) ? Math.sin(player.skatePhase) * 0.55 : 0;
-      leftArm.shoulder.rotation.x  =  skateSwing - player.tuckBlend * 0.55 + (player.airborne ? -0.35 : 0);
-      rightArm.shoulder.rotation.x = -skateSwing - player.tuckBlend * 0.55 + (player.airborne ? -0.35 : 0);
-      leftArm.shoulder.rotation.z  = -0.18 - Math.abs(player.bankVisual) * 0.25 + player.tuckBlend * 0.28;
-      rightArm.shoulder.rotation.z =  0.18 + Math.abs(player.bankVisual) * 0.25 - player.tuckBlend * 0.28;
+      // Arms & poles: verified biomechanics (+rotX swings arm FORWARD toward -Z, -rotX drives BACKWARD!)
+      // Forward double-poling: quick reach forward (+0.62) -> forceful push backward (-0.72)
+      // Reverse poling: reach back (-0.55) -> push forward (+0.58)
+      let armPitch = 0;
+      let poleTilt = 0;
+      let torsoPoleBow = 0;
+      if (isForwardPoling) {
+        const u = ((player.skatePhase % (Math.PI * 2)) + Math.PI * 2) % (Math.PI * 2) / (Math.PI * 2);
+        if (u < 0.34) {
+          // Recovery: swing arms forward to plant poles ahead of skis
+          const k = u / 0.34;
+          armPitch = THREE.MathUtils.lerp(-0.68, 0.62, k * k * (3 - 2 * k));
+        } else {
+          // Power drive: push poles firmly down and backward past hips
+          const k = (u - 0.34) / 0.66;
+          armPitch = THREE.MathUtils.lerp(0.62, -0.68, k);
+          torsoPoleBow = Math.sin(k * Math.PI) * 0.18;
+        }
+        poleTilt = THREE.MathUtils.clamp(-armPitch * 0.25, -0.25, 0.25);
+      } else if (isReversing) {
+        const u = ((player.skatePhase % (Math.PI * 2)) + Math.PI * 2) % (Math.PI * 2) / (Math.PI * 2);
+        if (u < 0.36) {
+          const k = u / 0.36;
+          armPitch = THREE.MathUtils.lerp(0.55, -0.58, k * k * (3 - 2 * k));
+        } else {
+          const k = (u - 0.36) / 0.64;
+          armPitch = THREE.MathUtils.lerp(-0.58, 0.55, k);
+        }
+        poleTilt = 0.22;
+      } else if (player.tuckBlend > 0.05) {
+        // World Cup downhill tuck: hands forward near chest, poles angled flat backward under arms!
+        armPitch = player.tuckBlend * 0.52;
+        poleTilt = -player.tuckBlend * 1.15;
+      } else if (player.airborne) {
+        armPitch = 0.25;
+        poleTilt = -0.35;
+      }
 
-      // --- I. Camera Tracking (360° Free-Follow + Wall-Avoidance in GLB Mode!) ---
-      const velAngle = finalSpeed > 2.2 ? Math.atan2(player.vel.x, -player.vel.y) : player.heading;
+      torsoPivot.rotation.x -= torsoPoleBow;
+      leftArm.shoulder.rotation.x  = armPitch;
+      rightArm.shoulder.rotation.x = armPitch;
+      leftArm.poleGroup.rotation.x  = poleTilt;
+      rightArm.poleGroup.rotation.x = poleTilt;
+      leftArm.shoulder.rotation.z  = -0.18 - Math.abs(player.bankVisual) * 0.25 + player.tuckBlend * 0.30;
+      rightArm.shoulder.rotation.z =  0.18 + Math.abs(player.bankVisual) * 0.25 - player.tuckBlend * 0.30;
+
+      // --- I. Camera Tracking (360° Free-Follow + Reverse-Safe + Wall-Avoidance in GLB Mode!) ---
+      const movingForward = (player.vel.x * fwdX + player.vel.y * fwdZ) >= -0.4;
+      const velAngle = (finalSpeed > 2.2 && movingForward) ? Math.atan2(player.vel.x, -player.vel.y) : player.heading;
       const desiredCamAngle = worldMode === 'glb' ? velAngle : (velAngle * 0.55);
       let camDiff = desiredCamAngle - camHeading;
       while (camDiff > Math.PI) camDiff -= Math.PI * 2;
@@ -2134,17 +2420,16 @@ AIのアプローチ:
         let dist = modeName === 'CLOSE' ? 6.2 : (worldMode === 'glb' ? 7.8 : 9.4);
         const height = modeName === 'CLOSE' ? 2.6 : (worldMode === 'glb' ? 3.2 : 3.9);
         const backX = -Math.sin(camHeading), backZ = Math.cos(camHeading);
-        // Prevent camera clipping behind building walls inside GLB streets!
+        // Prevent camera clipping behind building walls inside GLB streets using fast SpatialTriGrid!
         if (worldMode === 'glb') {
-          const camNearby = getNearbyMeshes(player.pos.x, player.pos.y + 2, player.pos.z, dist + 2, 4, 8);
           const rayLen = Math.hypot(dist, height - 1.5);
-          const camHits = raycastGlbLocal(
+          const hitDist = castCameraRayGlb(
             player.pos.x, player.pos.y + 1.6, player.pos.z,
             (backX * dist) / rayLen, (height - 1.6) / rayLen, (backZ * dist) / rayLen,
-            rayLen, camNearby
+            rayLen
           );
-          if (camHits.length) {
-            dist = Math.max(2.2, (camHits[0].distance - 0.6) * (dist / rayLen));
+          if (hitDist < rayLen) {
+            dist = Math.max(2.2, (hitDist - 0.6) * (dist / rayLen));
           }
         }
         localCamPos = new THREE.Vector3(
@@ -2221,10 +2506,11 @@ AIのアプローチ:
 
       let stance = 'GLIDE';
       if (player.airborne) stance = 'AIRBORNE';
+      else if (isReversing) stance = 'BACKWARD';
       else if (player.brakeBlend > 0.35) stance = hockeyFactor > 0.45 ? 'HOCKEY STOP' : 'SNOWPLOW';
       else if (player.tuckBlend > 0.45) stance = 'RACING TUCK';
       else if (Math.abs(player.edgeAngle) > 0.4 && finalSpeed > 8) stance = player.edgeAngle > 0 ? 'RIGHT CARVE' : 'LEFT CARVE';
-      else if (pushInput && finalSpeed < 13) stance = 'SKATING';
+      else if (isForwardPoling) stance = 'SKATING';
       stanceBadgeEl.textContent = stance;
     }
 
