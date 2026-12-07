@@ -2,16 +2,25 @@
 <html lang="ja">
 <head>
 <!--
-AI Model: Claude Opus 5
-User Prompt: アファンタジア、ヒポファンタジア、ハイパーファンタジアなどを判別するアプリを作ってほしい
+AI Model: Claude Opus 5 (初期実装) / Gemini (5段階リンゴ見本画像の生成・UI統合)
+Created / Updated: 2026-12-06 (初期作成), 2026-12-07 (画像例生成・統合)
+User Prompt:
+  1. アファンタジア、ヒポファンタジア、ハイパーファンタジアなどを判別するアプリを作ってほしい
+  2. aphantasia-checkはClaude Codeで作った。コードは気に入っているが、Claudeは描画はできるが、
+     画像生成ができないので、画像例がいまいち。アプリが行う検査の意図を踏まえて、
+     適切な画像を生成して表示するようにしてほしい
 AI Approach: VVIQ（Vividness of Visual Imagery Questionnaire, Marks 1973）を参考にした
              16項目5段階の自己評価式チェック。4シーン×4項目を1画面ずつ提示し、
              合計スコア16-80点をZemanらの区分（〜32 アファンタジア / 33-40 ヒポファンタジア /
              41-74 典型 / 75-80 ハイパーファンタジア）に対応づけて判定する。
+             本編4場面の想起を妨げないよう設問中の場面画像は出さず、独立した定番基準である
+             「赤いリンゴ」の1〜5段階鮮明度イメージ（images/apple-1.jpg〜apple-5.jpg）を
+             同一構図で生成して導入の見本・回答中の折りたたみ基準・結果画面の可視化に統合。
              加えて視覚以外のモダリティ（聴覚・味覚嗅覚・身体感覚・空間）の簡易チェックを
              参考情報として併設。結果は localStorage に履歴保存。
 Implementation Intent: 心的イメージの個人差（イメージの鮮明さスペクトラム）を
-             自分の体験に即して理解できる教育用セルフチェック。医学的診断ではない。
+             自分の体験に即して理解できる教育用セルフチェック。言葉だけでは曖昧になりやすい
+             5段階評価の基準を直感的な生成画像で補い、医学的診断ではないセルフ理解を助ける。
 -->
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
@@ -122,11 +131,97 @@ button{font-family:inherit;cursor:pointer;border:none}
 .gauge .ticks{position:relative;height:15px;margin-top:9px;font-size:.62rem;color:var(--sub)}
 .gauge .ticks span{position:absolute;transform:translateX(-50%);white-space:nowrap}
 .bands{display:grid;gap:8px;margin-top:18px}
-.band{display:grid;grid-template-columns:auto 1fr auto;gap:10px;align-items:center;padding:10px 12px;border-radius:11px;border:1px solid transparent;font-size:.86rem;background:rgba(255,255,255,.04)}
+.band{display:grid;grid-template-columns:auto auto 1fr auto;gap:10px;align-items:center;padding:8px 12px;border-radius:11px;border:1px solid transparent;font-size:.86rem;background:rgba(255,255,255,.04)}
 .band.on{border-color:var(--acc);background:rgba(124,140,255,.14)}
 .band .sw{width:10px;height:10px;border-radius:50%}
+.band .b-thumb{width:38px;height:38px;border-radius:8px;object-fit:cover;border:1px solid var(--line);background:#0b0f1e;display:block}
 .band .rg{color:var(--sub);font-size:.78rem;white-space:nowrap}
 .band b{font-weight:700}
+
+/* apple reference spectrum */
+.apple-grid{display:grid;grid-template-columns:repeat(5,1fr);gap:8px;margin-top:14px}
+.apple-card{
+  background:rgba(11,15,30,.72);border:1px solid var(--line);border-radius:12px;
+  padding:6px;text-align:center;color:var(--sub);transition:border-color .16s,transform .16s,background .16s;
+}
+.apple-card:hover{border-color:var(--acc);transform:translateY(-2px)}
+.apple-card.on{border-color:var(--acc2);background:rgba(68,215,196,.12);box-shadow:0 0 0 1px rgba(68,215,196,.35)}
+.apple-card img{width:100%;aspect-ratio:1/1;object-fit:cover;border-radius:8px;display:block;background:#0b0f1e}
+.apple-card .lv{display:flex;align-items:center;justify-content:center;gap:4px;margin-top:6px;font-size:.72rem;line-height:1.2}
+.apple-card .lv b{
+  display:inline-grid;place-items:center;width:18px;height:18px;border-radius:6px;
+  background:rgba(124,140,255,.22);color:var(--txt);font-size:.72rem;flex:none
+}
+.apple-card.on .lv b{background:var(--acc2);color:#0b0f1e}
+.apple-card .lv span{color:var(--txt);font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+@media(max-width:480px){
+  .apple-grid{gap:5px}
+  .apple-card{padding:4px;border-radius:10px}
+  .apple-card .lv{flex-direction:column;gap:2px;font-size:.62rem}
+  .apple-card .lv b{width:16px;height:16px;font-size:.66rem}
+}
+.apple-stage{
+  display:grid;grid-template-columns:156px 1fr;gap:16px;align-items:center;
+  margin-top:12px;padding:14px;border-radius:13px;
+  background:rgba(11,15,30,.66);border:1px solid var(--line);
+}
+.apple-stage img{
+  width:156px;height:156px;border-radius:11px;object-fit:cover;
+  border:1px solid rgba(255,255,255,.14);background:#0b0f1e;display:block
+}
+.apple-stage .st-tag{font-size:.74rem;letter-spacing:.08em;color:var(--acc2);font-weight:700}
+.apple-stage .st-title{font-size:1.05rem;font-weight:800;margin:3px 0 6px;color:var(--txt)}
+.apple-stage .st-desc{font-size:.86rem;color:#cfd6ef;line-height:1.65}
+.apple-stage .st-nav{display:flex;gap:8px;margin-top:10px}
+.apple-stage .st-nav button{
+  background:rgba(255,255,255,.07);border:1px solid var(--line);color:var(--txt);
+  border-radius:8px;padding:5px 11px;font-size:.76rem;font-weight:600;transition:background .14s
+}
+.apple-stage .st-nav button:hover{background:rgba(124,140,255,.2)}
+@media(max-width:540px){
+  .apple-stage{grid-template-columns:1fr;text-align:center;justify-items:center}
+  .apple-stage img{width:176px;height:176px}
+  .apple-stage .st-nav{justify-content:center}
+}
+
+/* quiz calibration drawer */
+.ref-drawer{
+  margin-bottom:16px;border:1px solid var(--line);border-radius:13px;
+  background:rgba(255,255,255,.04);overflow:hidden;
+}
+.ref-drawer summary{
+  list-style:none;cursor:pointer;padding:11px 15px;font-size:.84rem;font-weight:600;color:var(--sub);
+  display:flex;align-items:center;justify-content:space-between;gap:8px;user-select:none;
+}
+.ref-drawer summary::-webkit-details-marker{display:none}
+.ref-drawer summary:hover{color:var(--txt);background:rgba(255,255,255,.03)}
+.ref-drawer summary::after{content:"＋";font-size:.95rem;color:var(--acc2);font-weight:700}
+.ref-drawer[open] summary::after{content:"－"}
+.ref-drawer .ref-body{padding:0 13px 13px;border-top:1px solid var(--line)}
+.ref-drawer .ref-note{font-size:.76rem;color:var(--sub);margin-top:10px}
+.ref-strip{display:grid;grid-template-columns:repeat(5,1fr);gap:6px;margin-top:9px}
+.ref-strip figure{margin:0;text-align:center}
+.ref-strip img{width:100%;aspect-ratio:1/1;object-fit:cover;border-radius:8px;border:1px solid var(--line);background:#0b0f1e;display:block}
+.ref-strip figcaption{font-size:.66rem;color:var(--sub);margin-top:4px;line-height:1.25}
+.ref-strip figcaption b{color:var(--txt);margin-right:2px}
+
+/* result visual match */
+.res-visual{
+  display:grid;grid-template-columns:132px 1fr;gap:15px;align-items:center;
+  margin-top:18px;padding:14px;border-radius:13px;
+  background:rgba(11,15,30,.66);border:1px solid var(--line);
+}
+.res-visual img{
+  width:132px;height:132px;border-radius:11px;object-fit:cover;
+  border:1px solid rgba(255,255,255,.16);background:#0b0f1e;display:block
+}
+.res-visual .rv-eyebrow{font-size:.74rem;color:var(--acc2);font-weight:700;letter-spacing:.04em}
+.res-visual .rv-title{font-size:.98rem;font-weight:700;color:var(--txt);margin:3px 0 5px}
+.res-visual .rv-desc{font-size:.83rem;color:#cfd6ef;line-height:1.6}
+@media(max-width:520px){
+  .res-visual{grid-template-columns:1fr;text-align:center;justify-items:center}
+  .res-visual img{width:156px;height:156px}
+}
 .bk{display:grid;gap:11px;margin-top:6px}
 .bk-row{font-size:.86rem}
 .bk-row .lbl{display:flex;justify-content:space-between;margin-bottom:5px;color:var(--sub)}
@@ -161,13 +256,21 @@ footer{text-align:center;font-size:.72rem;color:var(--sub);margin-top:26px;line-
 <section id="s-intro">
   <div class="card">
     <h2><span class="dot"></span>頭の中に「絵」は浮かびますか？</h2>
-    <p>目を閉じてリンゴを思い浮かべたとき、<strong>実際に見ているような映像</strong>が浮かぶ人もいれば、「リンゴについて考えている」だけで映像はゼロという人もいます。この個人差は近年まで気づかれていませんでした。</p>
+    <p>目を閉じて<strong>赤いリンゴ</strong>を思い浮かべたとき、<strong>実際に見ているような映像</strong>が浮かぶ人もいれば、「リンゴについて考えている」だけで映像はゼロという人もいます。この個人差は近年まで気づかれていませんでした。</p>
     <p class="muted">映像がほぼ浮かばない状態を<strong>アファンタジア（aphantasia）</strong>、弱い状態を<strong>ヒポファンタジア（hypophantasia）</strong>、写真のように極端に鮮明な状態を<strong>ハイパーファンタジア（hyperphantasia）</strong>と呼びます。どれも病気ではなく、認知スタイルの違いです。</p>
   </div>
 
   <div class="card">
+    <h2><span class="dot"></span>鮮明度の5段階イメージ（赤いリンゴの例）</h2>
+    <p class="muted">まず一度、頭の中で「赤いリンゴ」を思い浮かべてから、下の1〜5と見比べてみてください。各段階をタップすると拡大して違いを確認できます。</p>
+    <div class="apple-grid" id="apple-grid" role="tablist" aria-label="赤いリンゴの鮮明度5段階見本"></div>
+    <div class="apple-stage" id="apple-stage" aria-live="polite"></div>
+    <p class="muted" style="margin-top:10px;font-size:.8rem">※この見本は5段階の評価基準をそろえるための例です。本編の4場面では視覚的な先入観を避けるため画像を表示せず、ご自身の頭の中だけで思い浮かべます。</p>
+  </div>
+
+  <div class="card">
     <h2><span class="dot"></span>答え方</h2>
-    <p>これから4つの場面について、それぞれ4項目（計16問）たずねます。各項目をできるだけ思い浮かべ、<strong>その映像の鮮明さ</strong>を5段階で選んでください。</p>
+    <p>これから4つの場面について、それぞれ4項目（計16問）たずねます。各項目をできるだけ思い浮かべ、<strong>その映像の鮮明さ</strong>を上のリンゴ見本も目安にしながら5段階で選んでください。</p>
     <div class="scale-legend">
       <div><b>1</b><span>まったく映像が浮かばない（言葉や知識として考えているだけ）</span></div>
       <div><b>2</b><span>ぼんやりして不鮮明</span></div>
@@ -189,6 +292,13 @@ footer{text-align:center;font-size:.72rem;color:var(--sub);margin-top:26px;line-
 <section id="s-quiz" class="hidden">
   <div class="prog-head"><span id="p-label">場面 1 / 4</span><span id="p-count">0 / 16 問</span></div>
   <div class="prog"><i id="p-bar" style="width:0%"></i></div>
+  <details class="ref-drawer" id="quiz-ref">
+    <summary>鮮明度の目安（赤いリンゴの1〜5見本）を確認する</summary>
+    <div class="ref-body">
+      <div class="ref-strip" id="quiz-ref-strip"></div>
+      <div class="ref-note">※迷ったときの基準確認用です。設問の場面そのものは、映像を見ずに頭の中だけで思い浮かべてください。</div>
+    </div>
+  </details>
   <div class="card">
     <h2><span class="dot"></span><span id="sc-title"></span></h2>
     <div class="scene-lead" id="sc-lead"></div>
@@ -228,6 +338,7 @@ footer{text-align:center;font-size:.72rem;color:var(--sub);margin-top:26px;line-
         <span style="left:0%;transform:none">16</span><span style="left:25%">32</span><span style="left:37.5%">40</span><span style="left:90.6%">74</span><span style="left:100%;transform:translateX(-100%)">80</span>
       </div>
     </div>
+    <div class="res-visual" id="r-visual"></div>
     <div class="bands" id="r-bands"></div>
   </div>
 
@@ -329,12 +440,55 @@ const BONUS = [
 
 const OPT_LABELS = ["なし","ぼんやり","ふつう","鮮明","見えてる"];
 
+const APPLE_LEVELS = [
+  {
+    level: 1,
+    img: "images/apple-1.jpg",
+    short: "なし",
+    title: "1：まったく映像が浮かばない",
+    band: "アファンタジアの目安",
+    desc: "まぶたの裏と同じ真っ暗なまま。リンゴの形や色は見えず、「赤くて丸い果物」という知識や言葉だけが頭にある状態です。"
+  },
+  {
+    level: 2,
+    img: "images/apple-2.jpg",
+    short: "ぼんやり",
+    title: "2：ぼんやりして不鮮明",
+    band: "ヒポファンタジアの目安",
+    desc: "暗がりの中に、ほとんど色のない淡い輪郭や影がかすかに浮かぶ程度。細部を確かめようとするとすぐ曖昧になります。"
+  },
+  {
+    level: 3,
+    img: "images/apple-3.jpg",
+    short: "ふつう",
+    title: "3：まあまあ鮮明",
+    band: "標準（やや控えめ）の目安",
+    desc: "赤い実や緑の葉とわかる程度には浮かぶものの、全体的に柔らかくかすんでおり、表面の細かな質感までは見えにくい状態です。"
+  },
+  {
+    level: 4,
+    img: "images/apple-4.jpg",
+    short: "鮮明",
+    title: "4：かなり鮮明で現実に近い",
+    band: "標準（鮮明）の目安",
+    desc: "鮮やかな赤色や立体的な陰影、ヘタや葉の形までくっきり浮かびます。写真のように鮮明ですが、現実の視覚とは区別がつきます。"
+  },
+  {
+    level: 5,
+    img: "images/apple-5.jpg",
+    short: "見えてる",
+    title: "5：実際に見ているのと変わらない",
+    band: "ハイパーファンタジアの目安",
+    desc: "皮の細かな斑点や水滴、ツヤや葉脈まで生々しく立ち上がり、目の前に実物のリンゴがあるのと変わらないほど鮮明な状態です。"
+  }
+];
+
 const BANDS = [
-  { min:16, max:32, name:"アファンタジア",     en:"Aphantasia",     color:"#5b7bd6" },
-  { min:33, max:40, name:"ヒポファンタジア",   en:"Hypophantasia",  color:"#7c8cff" },
-  { min:41, max:57, name:"標準（やや控えめ）", en:"Typical imagery",color:"#44d7c4" },
-  { min:58, max:74, name:"標準（鮮明）",       en:"Typical imagery",color:"#9ae86f" },
-  { min:75, max:80, name:"ハイパーファンタジア", en:"Hyperphantasia", color:"#ff6f91" }
+  { min:16, max:32, name:"アファンタジア",     en:"Aphantasia",     color:"#5b7bd6", level:1 },
+  { min:33, max:40, name:"ヒポファンタジア",   en:"Hypophantasia",  color:"#7c8cff", level:2 },
+  { min:41, max:57, name:"標準（やや控えめ）", en:"Typical imagery",color:"#44d7c4", level:3 },
+  { min:58, max:74, name:"標準（鮮明）",       en:"Typical imagery",color:"#9ae86f", level:4 },
+  { min:75, max:80, name:"ハイパーファンタジア", en:"Hyperphantasia", color:"#ff6f91", level:5 }
 ];
 
 const DESC = {
@@ -369,12 +523,55 @@ const DESC = {
 const ans = Array(16).fill(0);
 const bAns = Array(4).fill(0);
 let scene = 0;
+let selectedApple = 3;
 
 const $ = id => document.getElementById(id);
 const show = id => {
   ["s-intro","s-quiz","s-bonus","s-result"].forEach(s => $(s).classList.toggle("hidden", s !== id));
   window.scrollTo({ top:0, behavior:"smooth" });
 };
+
+/* ---------------- リンゴ見本描画 ---------------- */
+function renderAppleShowcase(){
+  const grid = $("apple-grid");
+  grid.innerHTML = "";
+  APPLE_LEVELS.forEach(item => {
+    const b = document.createElement("button");
+    b.type = "button";
+    b.className = "apple-card" + (item.level === selectedApple ? " on" : "");
+    b.setAttribute("role", "tab");
+    b.setAttribute("aria-selected", item.level === selectedApple ? "true" : "false");
+    b.innerHTML =
+      '<img src="' + item.img + '" alt="' + item.title + '" loading="eager">' +
+      '<div class="lv"><b>' + item.level + '</b><span>' + item.short + '</span></div>';
+    b.onclick = () => { selectedApple = item.level; renderAppleShowcase(); };
+    grid.appendChild(b);
+  });
+
+  const cur = APPLE_LEVELS[selectedApple - 1];
+  $("apple-stage").innerHTML =
+    '<img src="' + cur.img + '" alt="' + cur.title + '">' +
+    '<div>' +
+      '<div class="st-tag">基準 ' + cur.level + ' / 5 ・ ' + cur.band + '</div>' +
+      '<div class="st-title">' + cur.title + '</div>' +
+      '<div class="st-desc">' + cur.desc + '</div>' +
+      '<div class="st-nav">' +
+        '<button type="button" id="ap-prev">← 前の段階</button>' +
+        '<button type="button" id="ap-next">次の段階 →</button>' +
+      '</div>' +
+    '</div>';
+  $("ap-prev").onclick = () => { selectedApple = selectedApple > 1 ? selectedApple - 1 : 5; renderAppleShowcase(); };
+  $("ap-next").onclick = () => { selectedApple = selectedApple < 5 ? selectedApple + 1 : 1; renderAppleShowcase(); };
+}
+
+function renderQuizRef(){
+  $("quiz-ref-strip").innerHTML = APPLE_LEVELS.map(item =>
+    '<figure>' +
+      '<img src="' + item.img + '" alt="' + item.title + '" loading="lazy">' +
+      '<figcaption><b>' + item.level + '</b>' + item.short + '</figcaption>' +
+    '</figure>'
+  ).join("");
+}
 
 /* ---------------- 設問描画 ---------------- */
 function optionRow(group, idx, current, onPick){
@@ -449,14 +646,27 @@ function renderResult(){
   $("r-mark").style.left = Math.max(3, Math.min(97, pct)) + "%";
   $("r-mark-n").textContent = total;
 
+  // 結果に対応する見え方見本
+  const ref = APPLE_LEVELS[band.level - 1];
+  const avg = (total / 16).toFixed(1);
+  $("r-visual").innerHTML =
+    '<img src="' + ref.img + '" alt="' + ref.title + '">' +
+    '<div>' +
+      '<div class="rv-eyebrow">あなたの見え方に近い目安（赤いリンゴの例）</div>' +
+      '<div class="rv-title">' + band.name + ' 帯 ・ 1問あたり平均 ' + avg + ' / 5.0</div>' +
+      '<div class="rv-desc">' + ref.desc + '</div>' +
+    '</div>';
+
   // バンド一覧
-  $("r-bands").innerHTML = BANDS.map(b =>
-    '<div class="band' + (b === band ? ' on' : '') + '">' +
+  $("r-bands").innerHTML = BANDS.map(b => {
+    const a = APPLE_LEVELS[b.level - 1];
+    return '<div class="band' + (b === band ? ' on' : '') + '">' +
       '<span class="sw" style="background:' + b.color + '"></span>' +
+      '<img class="b-thumb" src="' + a.img + '" alt="' + a.title + '">' +
       '<span><b>' + b.name + '</b></span>' +
       '<span class="rg">' + b.min + '–' + b.max + '点</span>' +
-    '</div>'
-  ).join("");
+    '</div>';
+  }).join("");
 
   // 説明
   $("r-desc").innerHTML = DESC[band.name].map(p => "<p>" + p + "</p>").join("");
@@ -522,7 +732,10 @@ function saveHistory(total, name){
 }
 
 /* ---------------- イベント ---------------- */
-$("go").onclick = () => { scene = 0; renderScene(); show("s-quiz"); };
+renderAppleShowcase();
+renderQuizRef();
+
+$("go").onclick = () => { scene = 0; $("quiz-ref").open = false; renderScene(); show("s-quiz"); };
 
 $("next").onclick = () => {
   if (scene < 3) { scene++; renderScene(); window.scrollTo({ top:0, behavior:"smooth" }); }
