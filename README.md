@@ -15,9 +15,6 @@ This repository contains a collection of small, self-contained web applications 
 #### [重陽の節句 9パズル](chouyou-9-puzzle/) (2025-09-09)
 ゲームアプリケーション
 
-#### [City Ski Sim — Alpine Urban Carving](city-ski-sim/) (2026-12-07)
-ゲームアプリケーション
-
 #### [ルービックキューブ](cube-claude/) (2025-09-05)
 ゲームアプリケーション
 
@@ -43,9 +40,6 @@ This repository contains a collection of small, self-contained web applications 
 ゲームアプリケーション
 
 #### [ハノイの塔 - 自動解答システム](hanoi-tower/) (2025-09-05)
-ゲームアプリケーション
-
-#### [国際線フライト・シミュレータ ─ チェックインから市内まで](intl-flight-sim/) (2026-12-07)
 ゲームアプリケーション
 
 #### [人工無能チャット](jinkou_munou/) (2025-09-05)
@@ -290,9 +284,6 @@ AI・チャットアプリケーション
 
 ### 🎭 診断・分析 (Diagnosis & Analysis)
 
-#### [イメージ鮮明度チェック｜アファンタジア〜ハイパーファンタジア](aphantasia-check/) (2026-12-07)
-診断・分析アプリケーション
-
 #### [双子座](gemini-web/) (2025-07-05)
 診断・分析アプリケーション
 
@@ -305,6 +296,9 @@ AI・チャットアプリケーション
 実験的アプリケーション
 
 #### [NBB 8ASIC エミュレータ](NBB8ASIC/) (2025-09-05)
+実験的アプリケーション
+
+#### [イメージ鮮明度チェック｜アファンタジア〜ハイパーファンタジア](aphantasia-check/) (2026-12-07)
 実験的アプリケーション
 
 #### [秋分の日 - 昼夜平分時](autumnal-equinox/) (2025-09-22)
@@ -332,6 +326,12 @@ AI・チャットアプリケーション
 実験的アプリケーション
 
 #### [Chromatic Renaissance](chromatic-renaissance/) (2026-04-05)
+実験的アプリケーション
+
+#### [City Ski Sim — Alpine Urban Carving](city-ski-sim/) (2026-12-07)
+実験的アプリケーション
+
+#### [CITY SKY SWING — 3D 都市スイング＆ウォールラン](city-web-swing/) (2026-12-07)
 実験的アプリケーション
 
 #### [レモン彗星 (C/2025 A6) 軌道ビジュアライザ](comet-lemmon-orbit/) (2025-09-20)
@@ -368,6 +368,9 @@ AI・チャットアプリケーション
 実験的アプリケーション
 
 #### [Grid Canvas](hougan/) (2025-09-05)
+実験的アプリケーション
+
+#### [国際線フライト・シミュレータ ─ チェックインから市内まで](intl-flight-sim/) (2026-12-07)
 実験的アプリケーション
 
 #### [地引網 - Jibiki Beach Net Fishing](jibiki/) (2025-09-13)
