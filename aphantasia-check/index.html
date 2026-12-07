@@ -2,26 +2,26 @@
 <html lang="ja">
 <head>
 <!--
-AI Model: Claude Opus 5 (初期実装) / Gemini (5段階リンゴ見本画像の生成・UI統合)
-Created / Updated: 2026-12-06 (初期作成), 2026-12-07 (画像例生成・統合)
+AI Model: Claude Opus 5 (初期実装) / Gemini (5段階リンゴ見本・10段階ビジュアル調整モード追加)
+Created / Updated: 2026-12-06 (初期作成), 2026-12-07 (画像例生成・10段階ビジュアル調整モード追加)
 User Prompt:
   1. アファンタジア、ヒポファンタジア、ハイパーファンタジアなどを判別するアプリを作ってほしい
   2. aphantasia-checkはClaude Codeで作った。コードは気に入っているが、Claudeは描画はできるが、
      画像生成ができないので、画像例がいまいち。アプリが行う検査の意図を踏まえて、
      適切な画像を生成して表示するようにしてほしい
-AI Approach: VVIQ（Vividness of Visual Imagery Questionnaire, Marks 1973）を参考にした
-             16項目5段階の自己評価式チェック。4シーン×4項目を1画面ずつ提示し、
-             合計スコア16-80点をZeman et al. (2020) 準拠の区分（16-23 アファンタジア /
-             24-32 ヒポファンタジア / 33-55 標準・やや控えめ / 56-74 標準・鮮明 /
-             75-80 ハイパーファンタジア）に対応づけて判定する。
-             本編4場面の想起を妨げないよう設問中の場面画像は出さず、独立した定番基準である
-             「赤いリンゴ」の1〜5段階鮮明度イメージ（images/apple-1.jpg〜apple-5.jpg）を
-             同一構図で生成して導入の見本・回答中の折りたたみ基準・結果画面の可視化に統合。
-             加えて視覚以外のモダリティ（聴覚・味覚嗅覚・身体感覚・空間）の簡易チェックを
-             参考情報として併設。結果は localStorage に履歴保存。
-Implementation Intent: 心的イメージの個人差（イメージの鮮明さスペクトラム）を
-             自分の体験に即して理解できる教育用セルフチェック。言葉だけでは曖昧になりやすい
-             5段階評価の基準を直感的な生成画像で補い、医学的診断ではないセルフ理解を助ける。
+  3. リンゴの例は最初から表示せず、想像後にクリックで表示。レベル2は断片的で淡い色味のある表現に。
+     判定境界はZeman et al. (2020) 準拠へ修正し、独自解釈である旨を明記。
+  4. いま作ったものは使えるままにして、各設問で10段階の鮮明度が連続的に変わる映像を用意し、
+     想像後に中央の画像から「より曖昧」「より鮮明」と変化させて一番近いものを選ぶ方式を追加。
+AI Approach: 既存のVVIQ参考・言葉5段階モード（16問）を維持しつつ、新しく10段階ビジュアル調整モード
+             （5題材：赤いリンゴ／コーヒーカップ／朝日／夜のコンビニ／木立と湖）を併設。
+             各設問は「画像非表示で想像→クリックで中央（段階5/10）を表示→より曖昧／より鮮明ボタン・
+             スライダーで連続的に調整して決定」の2段階構成。Canvas上でAIキーフレーム補間および
+             有機的な断片化マスク＋ぼかし・彩度・明度制御を行い、60fpsの連続変化を実現。
+             合計スコアは16-80点相当へ換算し、Zeman et al. (2020) 準拠の5区分で表示。
+Implementation Intent: 言葉での自己評価と、映像を動かしながら自分の心的イメージに合わせる
+             視覚マッチング方式の2通りで、心的イメージの個人差を直感的に理解できるセルフチェック。
+             複数論文を独自解釈した参考目安であり、学術的に厳密な判定や医学的診断ではない。
 -->
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
@@ -250,6 +250,111 @@ button{font-family:inherit;cursor:pointer;border:none}
   .res-visual{grid-template-columns:1fr;text-align:center;justify-items:center}
   .res-visual img{width:156px;height:156px}
 }
+
+/* mode picker */
+.mode-grid{display:grid;grid-template-columns:1fr 1fr;gap:12px;margin-top:14px}
+@media(max-width:580px){.mode-grid{grid-template-columns:1fr}}
+.mode-box{
+  display:flex;flex-direction:column;justify-content:space-between;gap:12px;
+  padding:16px;border-radius:14px;background:rgba(11,15,30,.64);border:1px solid var(--line);
+}
+.mode-box.alt{border-color:rgba(68,215,196,.38);background:radial-gradient(320px 160px at 90% 0%,rgba(68,215,196,.12),transparent 70%),rgba(11,15,30,.72)}
+.mode-tag{
+  display:inline-block;font-size:.7rem;font-weight:700;letter-spacing:.08em;
+  padding:2px 9px;border-radius:99px;margin-bottom:8px;
+  background:rgba(124,140,255,.18);color:var(--txt);border:1px solid rgba(124,140,255,.35)
+}
+.mode-box.alt .mode-tag{background:rgba(68,215,196,.16);color:var(--acc2);border-color:rgba(68,215,196,.38)}
+.mode-box h3{font-size:1rem;font-weight:800;margin-bottom:6px;color:var(--txt)}
+.mode-box p{font-size:.83rem;color:var(--sub);line-height:1.6}
+.btn.teal{
+  background:linear-gradient(135deg,#2bbca8,#4b8cff);
+  box-shadow:0 10px 26px rgba(68,215,196,.24);
+}
+.btn.teal:hover{box-shadow:0 14px 32px rgba(68,215,196,.34)}
+
+/* visual 10-stage adjustment mode */
+.v-meta{display:flex;align-items:center;gap:8px;margin-bottom:8px;flex-wrap:wrap}
+.v-cat{
+  font-size:.72rem;font-weight:700;letter-spacing:.08em;color:var(--acc2);
+  background:rgba(68,215,196,.12);border:1px solid rgba(68,215,196,.3);
+  padding:2px 9px;border-radius:99px
+}
+.v-frame{
+  position:relative;max-width:390px;margin:0 auto;aspect-ratio:1/1;
+  border-radius:15px;overflow:hidden;border:1px solid rgba(255,255,255,.14);
+  background:#0b0f1e;box-shadow:0 14px 36px rgba(0,0,0,.42);
+}
+.v-gate{
+  position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;
+  text-align:center;padding:24px;
+  background:radial-gradient(280px 220px at 50% 42%,rgba(124,140,255,.14),transparent 72%),#0b0f1e;
+}
+.v-gate .vg-badge{
+  font-size:.72rem;letter-spacing:.14em;font-weight:700;color:var(--acc2);
+  border:1px solid rgba(68,215,196,.34);background:rgba(68,215,196,.1);
+  padding:3px 11px;border-radius:99px;margin-bottom:14px;
+}
+.v-gate .vg-title{font-size:1.25rem;font-weight:800;color:var(--txt);margin-bottom:8px}
+.v-gate .vg-sub{font-size:.85rem;color:var(--sub);line-height:1.65;max-width:300px}
+.v-gate .vg-btn{
+  margin-top:20px;padding:12px 22px;border-radius:12px;font-size:.92rem;font-weight:700;color:#fff;
+  background:linear-gradient(135deg,#2bbca8,#4b8cff);box-shadow:0 8px 22px rgba(68,215,196,.26);
+  transition:transform .14s,box-shadow .14s;
+}
+.v-gate .vg-btn:hover{transform:translateY(-2px);box-shadow:0 12px 28px rgba(68,215,196,.36)}
+.v-canvas{width:100%;height:100%;display:block}
+.v-controls{max-width:440px;margin:16px auto 0}
+.v-readout{
+  display:flex;justify-content:space-between;align-items:baseline;gap:8px;
+  margin-bottom:10px;padding:9px 13px;border-radius:11px;
+  background:rgba(11,15,30,.64);border:1px solid var(--line);
+}
+.v-readout b{font-size:1rem;color:var(--acc2);white-space:nowrap}
+.v-readout span{font-size:.82rem;color:#dce2f7;text-align:right}
+.v-step-row{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-bottom:12px}
+.v-step{
+  padding:13px 10px;border-radius:12px;font-size:.94rem;font-weight:700;color:var(--txt);
+  background:rgba(255,255,255,.07);border:1px solid var(--line);
+  transition:background .14s,border-color .14s,transform .12s;
+}
+.v-step:hover:not(:disabled){background:rgba(124,140,255,.2);border-color:var(--acc);transform:translateY(-1px)}
+.v-step:active:not(:disabled){transform:translateY(0)}
+.v-step:disabled{opacity:.3;cursor:not-allowed}
+.v-step.vivid{border-color:rgba(68,215,196,.36);background:rgba(68,215,196,.1)}
+.v-step.vivid:hover:not(:disabled){background:rgba(68,215,196,.22);border-color:var(--acc2)}
+.v-slider-wrap{padding:4px 2px 2px}
+.v-slider{
+  width:100%;appearance:none;-webkit-appearance:none;height:8px;border-radius:99px;
+  background:linear-gradient(90deg,#303a5e,#7c8cff 50%,#44d7c4);outline:none;cursor:pointer;
+}
+.v-slider::-webkit-slider-thumb{
+  -webkit-appearance:none;appearance:none;width:22px;height:22px;border-radius:50%;
+  background:#fff;border:3px solid var(--acc2);box-shadow:0 2px 10px rgba(0,0,0,.45);cursor:pointer;
+}
+.v-slider::-moz-range-thumb{
+  width:22px;height:22px;border-radius:50%;
+  background:#fff;border:3px solid var(--acc2);box-shadow:0 2px 10px rgba(0,0,0,.45);cursor:pointer;
+}
+.v-scale-ends{display:flex;justify-content:space-between;font-size:.7rem;color:var(--sub);margin-top:6px}
+.v-hint{text-align:center;font-size:.74rem;color:var(--sub);margin-top:8px}
+
+/* visual result profile gallery */
+.r-mode-pill{
+  display:inline-block;font-size:.72rem;font-weight:700;letter-spacing:.08em;
+  color:var(--acc2);background:rgba(68,215,196,.12);border:1px solid rgba(68,215,196,.3);
+  padding:3px 11px;border-radius:99px;margin-bottom:10px;
+}
+.score-sub{font-size:.82rem;color:var(--sub);margin-top:4px}
+.vis-prof{display:grid;grid-template-columns:repeat(5,1fr);gap:8px;margin-top:8px}
+@media(max-width:560px){.vis-prof{grid-template-columns:repeat(3,1fr)}}
+.vis-prof figure{
+  margin:0;background:rgba(11,15,30,.68);border:1px solid var(--line);
+  border-radius:11px;padding:6px;text-align:center;
+}
+.vis-prof canvas{width:100%;aspect-ratio:1/1;border-radius:7px;display:block;background:#0b0f1e}
+.vis-prof figcaption{font-size:.7rem;color:var(--sub);margin-top:6px;line-height:1.35}
+.vis-prof figcaption b{display:block;color:var(--txt);font-size:.78rem}
 .bk{display:grid;gap:11px;margin-top:6px}
 .bk-row{font-size:.86rem}
 .bk-row .lbl{display:flex;justify-content:space-between;margin-bottom:5px;color:var(--sub)}
@@ -308,17 +413,38 @@ footer{text-align:center;font-size:.72rem;color:var(--sub);margin-top:26px;line-
   </div>
 
   <div class="card">
-    <h2><span class="dot"></span>答え方</h2>
-    <p>これから4つの場面について、それぞれ4項目（計16問）たずねます。各項目をできるだけ思い浮かべ、<strong>その映像の鮮明さ</strong>を上のリンゴ見本も目安にしながら5段階で選んでください。</p>
-    <div class="scale-legend">
-      <div><b>1</b><span>まったく映像が浮かばない（言葉や知識として考えているだけ）</span></div>
-      <div><b>2</b><span>ぼんやりして不鮮明</span></div>
-      <div><b>3</b><span>まあまあ鮮明</span></div>
-      <div><b>4</b><span>かなり鮮明で現実に近い</span></div>
-      <div><b>5</b><span>実際に目で見ているのと変わらないほど鮮明</span></div>
+    <h2><span class="dot"></span>チェック方法を選ぶ</h2>
+    <p class="muted">従来の「言葉で5段階評価」と、映像の鮮明度を自分で動かして合わせる「ビジュアル調整（10段階）」の2方式から選べます。どちらも所要2〜4分、目は開けていても閉じていてもかまいません。</p>
+    <div class="mode-grid">
+      <div class="mode-box">
+        <div>
+          <span class="mode-tag">標準 ・ VVIQ形式</span>
+          <h3>言葉で5段階チェック（16問）</h3>
+          <p>4場面×4項目を画像なしで思い浮かべ、「1:なし〜5:見えてる」の言葉の基準で選びます。</p>
+        </div>
+        <button class="btn" id="go">言葉5段階で始める</button>
+      </div>
+      <div class="mode-box alt">
+        <div>
+          <span class="mode-tag">NEW ・ 映像マッチング</span>
+          <h3>ビジュアル調整チェック（10段階・5問）</h3>
+          <p>お題を思い浮かべたあと、中央（段階5）の映像から「より曖昧」「より鮮明」へ動かして一番近い見え方を選びます。</p>
+        </div>
+        <button class="btn teal" id="go-visual">ビジュアル10段階で始める</button>
+      </div>
     </div>
-    <p class="muted" style="margin-top:14px">目は開けていても閉じていてもかまいません。深く考えず、最初の実感で選ぶのがコツです。所要2〜4分。</p>
-    <button class="btn" id="go" style="margin-top:18px">はじめる</button>
+    <details class="ref-drawer" style="margin-top:14px;margin-bottom:0">
+      <summary>言葉5段階チェックの評価基準（1〜5）を確認する</summary>
+      <div class="ref-body">
+        <div class="scale-legend">
+          <div><b>1</b><span>まったく映像が浮かばない（言葉や知識として考えているだけ）</span></div>
+          <div><b>2</b><span>ぼんやりして不鮮明</span></div>
+          <div><b>3</b><span>まあまあ鮮明</span></div>
+          <div><b>4</b><span>かなり鮮明で現実に近い</span></div>
+          <div><b>5</b><span>実際に目で見ているのと変わらないほど鮮明</span></div>
+        </div>
+      </div>
+    </details>
   </div>
 
   <div class="card">
@@ -349,6 +475,49 @@ footer{text-align:center;font-size:.72rem;color:var(--sub);margin-top:26px;line-
   </div>
 </section>
 
+<!-- ============ VISUAL 10-STAGE QUIZ ============ -->
+<section id="s-visual" class="hidden">
+  <div class="prog-head"><span id="vp-label">題材 1 / 5</span><span id="vp-count">0 / 5 完了</span></div>
+  <div class="prog"><i id="vp-bar" style="width:0%"></i></div>
+  <div class="card">
+    <div class="v-meta">
+      <span class="v-cat" id="v-cat"></span>
+      <h2 style="margin-bottom:0"><span class="dot"></span><span id="v-title"></span></h2>
+    </div>
+    <div class="scene-lead" id="v-lead"></div>
+    <div class="v-frame">
+      <canvas class="v-canvas" id="v-canvas" width="440" height="440"></canvas>
+      <div class="v-gate" id="v-gate">
+        <div class="vg-badge">STEP 1・まずは見ずに想像する</div>
+        <div class="vg-title" id="vg-title"></div>
+        <div class="vg-sub">画面を見ずに5秒ほど頭の中で思い浮かべてみてください。浮かんだら下のボタンで中央（段階5）の映像を開きます。</div>
+        <button type="button" class="vg-btn" id="v-reveal">思い浮かべた → 見え方を調整する</button>
+      </div>
+    </div>
+    <div class="v-controls hidden" id="v-controls">
+      <div class="v-readout">
+        <b id="v-lvl-num">段階 5 / 10</b>
+        <span id="v-lvl-txt"></span>
+      </div>
+      <div class="v-step-row">
+        <button type="button" class="v-step" id="v-dim">← より曖昧</button>
+        <button type="button" class="v-step vivid" id="v-vivid">より鮮明 →</button>
+      </div>
+      <div class="v-slider-wrap">
+        <input type="range" class="v-slider" id="v-slider" min="1" max="10" step="1" value="5" aria-label="鮮明度レベル（1〜10）">
+        <div class="v-scale-ends">
+          <span>1（なし）</span><span>5（中央）</span><span>10（現実同等）</span>
+        </div>
+      </div>
+      <div class="v-hint">ボタン・スライダー・キーボード（← / →）で、頭に浮かんだ見え方に一番近づけてください</div>
+    </div>
+  </div>
+  <div class="btn-row">
+    <button class="btn ghost" id="v-prev">← 説明に戻る</button>
+    <button class="btn teal" id="v-next" disabled>この見え方に決定 →</button>
+  </div>
+</section>
+
 <!-- ============ BONUS ============ -->
 <section id="s-bonus" class="hidden">
   <div class="card">
@@ -366,7 +535,9 @@ footer{text-align:center;font-size:.72rem;color:var(--sub);margin-top:26px;line-
 <section id="s-result" class="hidden">
   <div class="card">
     <div class="score-big">
+      <div class="r-mode-pill" id="r-mode-pill">言葉で5段階チェック</div>
       <div class="n" id="r-score">0<s>/ 80</s></div>
+      <div class="score-sub hidden" id="r-score-sub"></div>
       <div class="verdict" id="r-verdict"></div>
       <div class="verdict-en" id="r-verdict-en"></div>
     </div>
@@ -389,9 +560,9 @@ footer{text-align:center;font-size:.72rem;color:var(--sub);margin-top:26px;line-
   </div>
 
   <div class="card">
-    <h2><span class="dot"></span>場面ごとの内訳</h2>
+    <h2><span class="dot"></span><span id="r-bk-title">場面ごとの内訳</span></h2>
     <div class="bk" id="r-breakdown"></div>
-    <p class="muted" style="margin-top:14px">各場面4〜20点。動き（嵐・波・接客）を含む項目は静止画より難しく感じる人が多く、場面差そのものがイメージの使い方のクセを表します。</p>
+    <p class="muted" id="r-bk-note" style="margin-top:14px">各場面4〜20点。動き（嵐・波・接客）を含む項目は静止画より難しく感じる人が多く、場面差そのものがイメージの使い方のクセを表します。</p>
   </div>
 
   <div class="card hidden" id="r-bonus-card">
@@ -480,6 +651,66 @@ const BONUS = [
 
 const OPT_LABELS = ["なし","ぼんやり","ふつう","鮮明","見えてる"];
 
+const VISUAL_SCENES = [
+  {
+    id: "apple",
+    cat: "静物・色彩",
+    title: "赤いリンゴ",
+    lead: "目の前に1個の赤いリンゴが浮かんでいる様子を思い浮かべてみてください。皮の赤さやツヤ、ヘタや葉っぱの形まで意識してみます。",
+    type: "keyframes",
+    imgs: ["images/apple-1.jpg","images/apple-2.jpg","images/apple-3.jpg","images/apple-4.jpg","images/apple-5.jpg"]
+  },
+  {
+    id: "cup",
+    cat: "静物・質感と湯気",
+    title: "湯気の立つコーヒーカップ",
+    lead: "温かいコーヒーが入ったマグカップと、そこからゆるやかに立ちのぼる白い湯気を思い浮かべてみてください。",
+    type: "single",
+    img: "images/scene-cup.jpg",
+    lobes: [[0.44,0.48,0.24,0.22,1.0],[0.50,0.25,0.16,0.22,0.72],[0.62,0.56,0.18,0.16,0.5]]
+  },
+  {
+    id: "sunrise",
+    cat: "光・空の広がり",
+    title: "地平線から昇る朝日",
+    lead: "暗い空の向こう、水平線から太陽が顔を出し、まわりがオレンジや金色に染まっていく瞬間を思い浮かべてみてください。",
+    type: "single",
+    img: "images/scene-sunrise.jpg",
+    lobes: [[0.50,0.50,0.28,0.18,1.05],[0.46,0.40,0.22,0.16,0.7],[0.54,0.62,0.24,0.15,0.55]]
+  },
+  {
+    id: "shop",
+    cat: "日常空間・人工光",
+    title: "夜に灯るコンビニの入口",
+    lead: "暗い通りの向かいから見た、明かりのついたコンビニの入口と、ガラス越しに並ぶ棚や商品の様子を思い浮かべてみてください。",
+    type: "single",
+    img: "images/scene-shop.jpg",
+    lobes: [[0.45,0.52,0.26,0.20,1.0],[0.38,0.36,0.28,0.12,0.72],[0.62,0.52,0.18,0.18,0.55]]
+  },
+  {
+    id: "lake",
+    cat: "自然風景・奥行き",
+    title: "木立に囲まれた静かな湖",
+    lead: "青空の下、緑の木々に囲まれた穏やかな湖と、水面に映り込む景色を思い浮かべてみてください。",
+    type: "single",
+    img: "images/scene-lake.jpg",
+    lobes: [[0.50,0.54,0.28,0.22,1.0],[0.30,0.44,0.20,0.18,0.68],[0.68,0.46,0.20,0.18,0.62]]
+  }
+];
+
+const V10_LABELS = [
+  "まったく浮かばない（暗闇のみ）",
+  "ごくかすかな断片の気配",
+  "輪郭の一部や淡い色が断片的に浮かぶ",
+  "ぼんやりとした全体のシルエット",
+  "かすみながら全体が浮かぶ（中央）",
+  "輪郭と色がまあまあ見える",
+  "はっきり浮かぶが細部は控えめ",
+  "かなり鮮明で現実に近い",
+  "質感や光までくっきり鮮明",
+  "実際に見ているのと変わらない"
+];
+
 const APPLE_LEVELS = [
   {
     level: 1,
@@ -560,16 +791,270 @@ const DESC = {
 };
 
 /* ---------------- 状態 ---------------- */
+let mode = "text"; // "text" | "visual"
 const ans = Array(16).fill(0);
 const bAns = Array(4).fill(0);
 let scene = 0;
 let selectedApple = 3;
 
+const vAns = Array(VISUAL_SCENES.length).fill(0);
+const vRevealed = Array(VISUAL_SCENES.length).fill(false);
+let vIdx = 0;
+let vCurLevel = 5;
+let vDisplayLevel = 5;
+let vRaf = 0;
+
 const $ = id => document.getElementById(id);
 const show = id => {
-  ["s-intro","s-quiz","s-bonus","s-result"].forEach(s => $(s).classList.toggle("hidden", s !== id));
+  ["s-intro","s-quiz","s-visual","s-bonus","s-result"].forEach(s => $(s).classList.toggle("hidden", s !== id));
   window.scrollTo({ top:0, behavior:"smooth" });
 };
+
+/* ---------------- 10段階連続映像レンダラー ---------------- */
+const IMG_CACHE = new Map();
+function loadImg(src){
+  if (IMG_CACHE.has(src)) return IMG_CACHE.get(src);
+  const p = new Promise(resolve => {
+    const im = new Image();
+    im.onload = () => resolve(im);
+    im.onerror = () => resolve(null);
+    im.src = src;
+  });
+  IMG_CACHE.set(src, p);
+  return p;
+}
+
+// 閉眼暗視野（eigengrau）の微細なノイズパターン
+let grainCanvas = null;
+function getGrainCanvas(){
+  if (grainCanvas) return grainCanvas;
+  const c = document.createElement("canvas");
+  c.width = 128; c.height = 128;
+  const ctx = c.getContext("2d");
+  const img = ctx.createImageData(128, 128);
+  let seed = 1337;
+  for (let i = 0; i < img.data.length; i += 4) {
+    seed = (seed * 16807) % 2147483647;
+    const n = ((seed & 255) - 128) * 0.045;
+    img.data[i]     = Math.max(0, Math.min(255, 11 + n));
+    img.data[i + 1] = Math.max(0, Math.min(255, 15 + n));
+    img.data[i + 2] = Math.max(0, Math.min(255, 30 + n * 1.1));
+    img.data[i + 3] = 255;
+  }
+  ctx.putImageData(img, 0, 0);
+  grainCanvas = c;
+  return c;
+}
+
+const MASK_CACHE = new Map();
+function getOrganicMask(sceneId, lobes, t){
+  // t: 0(最断片) .. 1(全面) を離散キャッシュ（25段階）して高速描画
+  const bucket = Math.round(Math.max(0, Math.min(1, t)) * 24);
+  const key = sceneId + ":" + bucket;
+  if (MASK_CACHE.has(key)) return MASK_CACHE.get(key);
+  const sz = 72;
+  const c = document.createElement("canvas");
+  c.width = sz; c.height = sz;
+  const ctx = c.getContext("2d");
+  const img = ctx.createImageData(sz, sz);
+  const u = bucket / 24;
+  // u が低いほど有機的な断片ローブのみ残し、上がるにつれて滑らかに全画面へ広がる
+  const scale = 0.92 + u * 2.1;
+  const gain  = 0.95 + u * 1.4;
+  const power = 1.75 - u * 1.15;
+  const baseFill = Math.max(0, (u - 0.55) / 0.45);
+  for (let y = 0; y < sz; y++) {
+    const ny = (y + 0.5) / sz;
+    for (let x = 0; x < sz; x++) {
+      const nx = (x + 0.5) / sz;
+      let v = 0;
+      for (let k = 0; k < lobes.length; k++) {
+        const [cx, cy, rx, ry, w] = lobes[k];
+        const dx = (nx - cx) / (rx * scale);
+        const dy = (ny - cy) / (ry * scale);
+        v += w * Math.exp(-(dx * dx + dy * dy) * 1.8);
+      }
+      v = Math.max(0, Math.min(1, v * gain));
+      v = Math.pow(v, Math.max(0.35, power));
+      const a = Math.max(v, baseFill);
+      const idx = (y * sz + x) * 4;
+      img.data[idx] = img.data[idx + 1] = img.data[idx + 2] = 255;
+      img.data[idx + 3] = Math.round(Math.min(1, a) * 255);
+    }
+  }
+  ctx.putImageData(img, 0, 0);
+  MASK_CACHE.set(key, c);
+  return c;
+}
+
+const layerCanvas = document.createElement("canvas");
+const fallbackCanvas = document.createElement("canvas");
+const supportsCtxFilter = (() => {
+  try {
+    const c = document.createElement("canvas").getContext("2d");
+    return typeof c.filter === "string";
+  } catch(e) { return false; }
+})();
+
+async function drawVisualAt(canvas, sc, level){
+  const seq = (canvas._drawSeq = (canvas._drawSeq || 0) + 1);
+  const ctx = canvas.getContext("2d");
+  const w = canvas.width, h = canvas.height;
+  const lv = Math.max(1, Math.min(10, level));
+
+  let loaded = null;
+  if (lv > 1.01) {
+    loaded = sc.type === "keyframes"
+      ? await Promise.all(sc.imgs.map(loadImg))
+      : await loadImg(sc.img);
+    if (canvas._drawSeq !== seq) return;
+  }
+
+  // 閉眼暗視野ベース
+  ctx.save();
+  ctx.globalAlpha = 1;
+  ctx.filter = "none";
+  const grain = getGrainCanvas();
+  for (let y = 0; y < h; y += 128) {
+    for (let x = 0; x < w; x += 128) ctx.drawImage(grain, x, y);
+  }
+  ctx.restore();
+
+  if (lv <= 1.01) return;
+
+  if (sc.type === "keyframes") {
+    const imgs = loaded;
+    const pos = (lv - 1) / 9 * (imgs.length - 1);
+    const i0 = Math.floor(pos);
+    const i1 = Math.min(imgs.length - 1, i0 + 1);
+    const frac = pos - i0;
+    ctx.save();
+    if (imgs[i0]) { ctx.globalAlpha = 1; ctx.drawImage(imgs[i0], 0, 0, w, h); }
+    if (i1 !== i0 && imgs[i1] && frac > 0.001) {
+      ctx.globalAlpha = frac;
+      ctx.drawImage(imgs[i1], 0, 0, w, h);
+    }
+    ctx.restore();
+    return;
+  }
+
+  const im = loaded;
+  if (!im) return;
+
+  // 1..10 を連続的な知覚パラメータへ変換
+  const p = (lv - 1) / 9; // 0 .. 1
+  const blurPx = Math.pow(1 - p, 1.85) * (w * 0.044);
+  const sat = 0.36 + p * 0.68;
+  const bright = 0.44 + Math.pow(p, 0.72) * 0.57;
+  const contrast = 0.88 + p * 0.16;
+  const alpha = Math.min(1, 0.35 + Math.pow(p, 0.55) * 0.72);
+
+  if (layerCanvas.width !== w || layerCanvas.height !== h) {
+    layerCanvas.width = w; layerCanvas.height = h;
+  }
+  const lctx = layerCanvas.getContext("2d");
+  lctx.clearRect(0, 0, w, h);
+  lctx.save();
+  lctx.globalCompositeOperation = "source-over";
+  if (supportsCtxFilter) {
+    lctx.filter = "blur(" + blurPx.toFixed(2) + "px) saturate(" + sat.toFixed(2) + ") brightness(" + bright.toFixed(2) + ") contrast(" + contrast.toFixed(2) + ")";
+    // 端のぼかし滲み防止のためわずかにオーバーサイズ描画
+    const pad = blurPx * 1.4;
+    lctx.drawImage(im, -pad, -pad, w + pad * 2, h + pad * 2);
+  } else {
+    // フィルタ非対応ブラウザ向けダウンスケールぼかしフォールバック
+    const s = Math.max(12, Math.round(w / (1 + blurPx * 0.85)));
+    fallbackCanvas.width = s; fallbackCanvas.height = s;
+    const fctx = fallbackCanvas.getContext("2d");
+    fctx.drawImage(im, 0, 0, s, s);
+    lctx.imageSmoothingEnabled = true;
+    lctx.drawImage(fallbackCanvas, 0, 0, w, h);
+  }
+  lctx.filter = "none";
+  if (p < 0.78) {
+    const maskT = Math.min(1, p / 0.78);
+    const mask = getOrganicMask(sc.id, sc.lobes, maskT);
+    lctx.globalCompositeOperation = "destination-in";
+    lctx.imageSmoothingEnabled = true;
+    lctx.drawImage(mask, 0, 0, w, h);
+  }
+  lctx.restore();
+
+  ctx.save();
+  ctx.globalAlpha = alpha;
+  ctx.drawImage(layerCanvas, 0, 0);
+  ctx.restore();
+}
+
+function animateVisualTo(target){
+  cancelAnimationFrame(vRaf);
+  const sc = VISUAL_SCENES[vIdx];
+  const canvas = $("v-canvas");
+  const step = () => {
+    const diff = target - vDisplayLevel;
+    if (Math.abs(diff) < 0.04) {
+      vDisplayLevel = target;
+      drawVisualAt(canvas, sc, vDisplayLevel);
+      return;
+    }
+    vDisplayLevel += diff * 0.28;
+    drawVisualAt(canvas, sc, vDisplayLevel);
+    vRaf = requestAnimationFrame(step);
+  };
+  vRaf = requestAnimationFrame(step);
+}
+
+function updateVisualReadout(lv){
+  $("v-lvl-num").textContent = "段階 " + lv + " / 10";
+  $("v-lvl-txt").textContent = V10_LABELS[lv - 1];
+  $("v-slider").value = String(lv);
+  $("v-dim").disabled = lv <= 1;
+  $("v-vivid").disabled = lv >= 10;
+}
+
+function setVisualLevel(lv, immediate){
+  vCurLevel = Math.max(1, Math.min(10, lv));
+  updateVisualReadout(vCurLevel);
+  if (immediate) {
+    cancelAnimationFrame(vRaf);
+    vDisplayLevel = vCurLevel;
+    drawVisualAt($("v-canvas"), VISUAL_SCENES[vIdx], vDisplayLevel);
+  } else {
+    animateVisualTo(vCurLevel);
+  }
+}
+
+function renderVisualPrompt(){
+  cancelAnimationFrame(vRaf);
+  const sc = VISUAL_SCENES[vIdx];
+  // 裏で画像を先読みしておく（表示はゲートクリック後）
+  if (sc.type === "keyframes") sc.imgs.forEach(loadImg);
+  else loadImg(sc.img);
+
+  $("v-cat").textContent = sc.cat;
+  $("v-title").textContent = sc.title;
+  $("v-lead").textContent = sc.lead;
+  $("vg-title").textContent = "「" + sc.title + "」";
+
+  const done = vAns.filter(Boolean).length;
+  $("vp-label").textContent = "題材 " + (vIdx + 1) + " / " + VISUAL_SCENES.length;
+  $("vp-count").textContent = done + " / " + VISUAL_SCENES.length + " 完了";
+  $("vp-bar").style.width = (done / VISUAL_SCENES.length * 100) + "%";
+  $("v-prev").textContent = vIdx === 0 ? "← 説明に戻る" : "← 前の題材へ";
+  $("v-next").textContent = vIdx === VISUAL_SCENES.length - 1 ? "この見え方で完了 →" : "この見え方に決定 →";
+
+  const open = vRevealed[vIdx];
+  $("v-gate").classList.toggle("hidden", open);
+  $("v-controls").classList.toggle("hidden", !open);
+  $("v-next").disabled = !open;
+
+  if (open) {
+    setVisualLevel(vAns[vIdx] || 5, true);
+  } else {
+    // ゲート背面は真っ暗にしておく（先入観ゼロ）
+    drawVisualAt($("v-canvas"), sc, 1);
+  }
+}
 
 /* ---------------- リンゴ見本描画 ---------------- */
 function setAppleRevealed(open){
@@ -679,11 +1164,29 @@ function renderBonus(){
 /* ---------------- 判定 ---------------- */
 const bandOf = s => BANDS.find(b => s >= b.min && s <= b.max) || BANDS[0];
 
-function renderResult(){
+function computeScoreSummary(){
+  if (mode === "visual") {
+    const sum10 = vAns.reduce((a, b) => a + b, 0);
+    const avg10 = sum10 / VISUAL_SCENES.length;
+    const equiv = Math.round(16 + (avg10 - 1) / 9 * 64);
+    return { total: equiv, avg10, isVisual: true };
+  }
   const total = ans.reduce((a, b) => a + b, 0);
+  return { total, avg5: total / 16, isVisual: false };
+}
+
+function renderResult(){
+  const { total, avg10, avg5, isVisual } = computeScoreSummary();
   const band = bandOf(total);
 
-  $("r-score").innerHTML = total + "<s>/ 80</s>";
+  $("r-mode-pill").textContent = isVisual ? "ビジュアル調整チェック（10段階・5問）" : "言葉で5段階チェック（標準・16問）";
+  $("r-score").innerHTML = total + "<s>/ 80" + (isVisual ? " 相当" : "") + "</s>";
+  if (isVisual) {
+    $("r-score-sub").textContent = "10段階平均 " + avg10.toFixed(1) + " / 10.0（VVIQ 16〜80点スケールへ換算）";
+    $("r-score-sub").classList.remove("hidden");
+  } else {
+    $("r-score-sub").classList.add("hidden");
+  }
   $("r-verdict").textContent = band.name;
   $("r-verdict").style.color = band.color;
   $("r-verdict-en").textContent = band.en;
@@ -694,12 +1197,14 @@ function renderResult(){
 
   // 結果に対応する見え方見本
   const ref = APPLE_LEVELS[band.level - 1];
-  const avg = (total / 16).toFixed(1);
+  const avgLabel = isVisual
+    ? "10段階平均 " + avg10.toFixed(1) + " / 10.0"
+    : "1問あたり平均 " + avg5.toFixed(1) + " / 5.0";
   $("r-visual").innerHTML =
     '<img src="' + ref.img + '" alt="' + ref.title + '">' +
     '<div>' +
       '<div class="rv-eyebrow">あなたの見え方に近い目安（赤いリンゴの例）</div>' +
-      '<div class="rv-title">' + band.name + ' 帯 ・ 1問あたり平均 ' + avg + ' / 5.0</div>' +
+      '<div class="rv-title">' + band.name + ' 帯 ・ ' + avgLabel + '</div>' +
       '<div class="rv-desc">' + ref.desc + '</div>' +
     '</div>';
 
@@ -717,31 +1222,67 @@ function renderResult(){
   // 説明
   $("r-desc").innerHTML = DESC[band.name].map(p => "<p>" + p + "</p>").join("");
 
-  // 場面内訳
-  const sums = SCENES.map((_, s) => ans.slice(s * 4, s * 4 + 4).reduce((a, b) => a + b, 0));
-  $("r-breakdown").innerHTML = SCENES.map((sc, i) =>
-    '<div class="bk-row"><div class="lbl"><span>' + sc.title + '</span><b>' + sums[i] + ' / 20</b></div>' +
-    '<div class="bk-bar"><i style="width:' + ((sums[i] - 4) / 16 * 100) + '%"></i></div></div>'
-  ).join("");
+  // 内訳とばらつきコメント
+  if (isVisual) {
+    $("r-bk-title").textContent = "題材ごとの選んだ見え方（10段階）";
+    const box = $("r-breakdown");
+    box.innerHTML = "";
+    const grid = document.createElement("div");
+    grid.className = "vis-prof";
+    VISUAL_SCENES.forEach((sc, i) => {
+      const fig = document.createElement("figure");
+      const cv = document.createElement("canvas");
+      cv.width = 180; cv.height = 180;
+      const cap = document.createElement("figcaption");
+      cap.innerHTML = "<b>" + vAns[i] + " / 10</b>" + sc.title;
+      fig.appendChild(cv);
+      fig.appendChild(cap);
+      grid.appendChild(fig);
+      drawVisualAt(cv, sc, vAns[i]);
+    });
+    box.appendChild(grid);
+    $("r-bk-note").textContent = "あなたが各題材で「一番近い」と選んだ鮮明度をそのまま再現しています。題材による鮮明さの違いが、頭の中のイメージの得意・不得意を表します。";
 
-  // ばらつきコメント
-  const spread = Math.max(...sums) - Math.min(...sums);
-  const movingAvg = (ans[7] + ans[11] + ans[15]) / 3;            // 嵐・接客・風と波
-  const staticAvg = (ans[0] + ans[4] + ans[8] + ans[12]) / 4;    // 輪郭・外観など
-  let note = "";
-  if (spread >= 7) {
-    note = "場面による差が大きめです（最大 " + spread + " 点差）。得意な題材と苦手な題材がはっきり分かれるタイプで、人や景色など「馴染みの深さ」が鮮明さを左右している可能性があります。";
+    const vSpread = Math.max(...vAns) - Math.min(...vAns);
+    const objAvg = (vAns[0] + vAns[1]) / 2;
+    const scnAvg = (vAns[2] + vAns[3] + vAns[4]) / 3;
+    let note = vSpread >= 4
+      ? "題材ごとの差が大きめです（最大 " + vSpread + " 段階差）。イメージしやすい題材とそうでない題材がはっきり分かれる傾向が出ています。"
+      : "5つの題材すべてで近い鮮明度を選んでおり、安定した見え方をしています（最大差 " + vSpread + " 段階）。";
+    if (objAvg >= scnAvg + 1.5) {
+      note += " 広い風景より<strong>身近な静物</strong>（リンゴ・カップ）のほうが鮮明に浮かびやすいタイプかもしれません。";
+    } else if (scnAvg >= objAvg + 1.5) {
+      note += " 単体のモノより<strong>風景や空間の広がり</strong>（朝日・店・湖）のほうが鮮明に立ち上がりやすい傾向が出ています。";
+    }
+    $("r-var").innerHTML = note;
   } else {
-    note = "どの場面もほぼ同じ鮮明さで、安定した見え方をしています（場面差 " + spread + " 点）。";
+    $("r-bk-title").textContent = "場面ごとの内訳";
+    const sums = SCENES.map((_, s) => ans.slice(s * 4, s * 4 + 4).reduce((a, b) => a + b, 0));
+    $("r-breakdown").innerHTML = SCENES.map((sc, i) =>
+      '<div class="bk-row"><div class="lbl"><span>' + sc.title + '</span><b>' + sums[i] + ' / 20</b></div>' +
+      '<div class="bk-bar"><i style="width:' + ((sums[i] - 4) / 16 * 100) + '%"></i></div></div>'
+    ).join("");
+    $("r-bk-note").textContent = "各場面4〜20点。動き（嵐・波・接客）を含む項目は静止画より難しく感じる人が多く、場面差そのものがイメージの使い方のクセを表します。";
+
+    const spread = Math.max(...sums) - Math.min(...sums);
+    const movingAvg = (ans[7] + ans[11] + ans[15]) / 3;            // 嵐・接客・風と波
+    const staticAvg = (ans[0] + ans[4] + ans[8] + ans[12]) / 4;    // 輪郭・外観など
+    let note = "";
+    if (spread >= 7) {
+      note = "場面による差が大きめです（最大 " + spread + " 点差）。得意な題材と苦手な題材がはっきり分かれるタイプで、人や景色など「馴染みの深さ」が鮮明さを左右している可能性があります。";
+    } else {
+      note = "どの場面もほぼ同じ鮮明さで、安定した見え方をしています（場面差 " + spread + " 点）。";
+    }
+    if (movingAvg + 0.8 < staticAvg) {
+      note += " また、静止した対象より<strong>動きのある場面</strong>（嵐・接客・波）が苦手な傾向が出ています。イメージを「写真」として保つのは得意でも、「動画」にするのは負荷が高いタイプです。";
+    } else if (movingAvg > staticAvg + 0.8) {
+      note += " 静止画より<strong>動きのある場面</strong>のほうが鮮明という珍しい傾向が出ています。物語や出来事の流れとしてイメージを立ち上げるタイプかもしれません。";
+    }
+    $("r-var").innerHTML = note;
   }
-  if (movingAvg + 0.8 < staticAvg) {
-    note += " また、静止した対象より<strong>動きのある場面</strong>（嵐・接客・波）が苦手な傾向が出ています。イメージを「写真」として保つのは得意でも、「動画」にするのは負荷が高いタイプです。";
-  } else if (movingAvg > staticAvg + 0.8) {
-    note += " 静止画より<strong>動きのある場面</strong>のほうが鮮明という珍しい傾向が出ています。物語や出来事の流れとしてイメージを立ち上げるタイプかもしれません。";
-  }
-  $("r-var").innerHTML = note;
 
   // おまけ
+  $("r-bonus-card").classList.add("hidden");
   if (bAns.every(Boolean)) {
     $("r-bonus-card").classList.remove("hidden");
     $("r-bonus").innerHTML = BONUS.map((b, i) =>
@@ -757,22 +1298,22 @@ function renderResult(){
     $("r-bonus-note").innerHTML = bn.length ? bn.join(" ") : "モダリティごとに差が出ました。どの感覚で思い出すのが得意かは人それぞれで、得意なチャンネルを使うと記憶や発想がはかどります。";
   }
 
-  saveHistory(total, band.name);
+  saveHistory(total, band.name, isVisual ? "映像10段階" : "言葉5段階");
   show("s-result");
 }
 
 /* ---------------- 履歴 ---------------- */
 const KEY = "aphantasia-check-history";
-function saveHistory(total, name){
+function saveHistory(total, name, modeTag){
   let h = [];
   try { h = JSON.parse(localStorage.getItem(KEY)) || []; } catch(e) { h = []; }
-  h.unshift({ d: new Date().toLocaleDateString("ja-JP"), s: total, n: name });
+  h.unshift({ d: new Date().toLocaleDateString("ja-JP"), s: total, n: name, m: modeTag });
   h = h.slice(0, 6);
   try { localStorage.setItem(KEY, JSON.stringify(h)); } catch(e) {}
   if (h.length > 1) {
     $("r-hist-card").classList.remove("hidden");
     $("r-hist").innerHTML = h.map(x =>
-      "<div><span>" + x.d + "</span><span>" + x.s + "点 ・ " + x.n + "</span></div>"
+      "<div><span>" + x.d + (x.m ? " [" + x.m + "]" : "") + "</span><span>" + x.s + "点 ・ " + x.n + "</span></div>"
     ).join("");
   }
 }
@@ -784,7 +1325,49 @@ renderQuizRef();
 $("apple-reveal").onclick = () => setAppleRevealed(true);
 $("apple-hide").onclick = () => setAppleRevealed(false);
 
-$("go").onclick = () => { scene = 0; $("quiz-ref").open = false; renderScene(); show("s-quiz"); };
+$("go").onclick = () => {
+  mode = "text"; scene = 0; $("quiz-ref").open = false;
+  renderScene(); show("s-quiz");
+};
+
+$("go-visual").onclick = () => {
+  mode = "visual"; vIdx = 0; vAns.fill(0); vRevealed.fill(false);
+  renderVisualPrompt(); show("s-visual");
+};
+
+$("v-reveal").onclick = () => {
+  vRevealed[vIdx] = true;
+  $("v-gate").classList.add("hidden");
+  $("v-controls").classList.remove("hidden");
+  $("v-next").disabled = false;
+  setVisualLevel(vAns[vIdx] || 5, true);
+};
+$("v-dim").onclick = () => setVisualLevel(vCurLevel - 1, false);
+$("v-vivid").onclick = () => setVisualLevel(vCurLevel + 1, false);
+$("v-slider").oninput = e => setVisualLevel(Number(e.target.value), false);
+
+$("v-next").onclick = () => {
+  vAns[vIdx] = vCurLevel;
+  if (vIdx < VISUAL_SCENES.length - 1) {
+    vIdx++;
+    renderVisualPrompt();
+    window.scrollTo({ top:0, behavior:"smooth" });
+  } else {
+    renderBonus();
+    show("s-bonus");
+  }
+};
+$("v-prev").onclick = () => {
+  if (vRevealed[vIdx]) vAns[vIdx] = vCurLevel;
+  if (vIdx === 0) show("s-intro");
+  else { vIdx--; renderVisualPrompt(); window.scrollTo({ top:0, behavior:"smooth" }); }
+};
+
+document.addEventListener("keydown", e => {
+  if ($("s-visual").classList.contains("hidden") || !vRevealed[vIdx]) return;
+  if (e.key === "ArrowLeft")  { e.preventDefault(); setVisualLevel(vCurLevel - 1, false); }
+  if (e.key === "ArrowRight") { e.preventDefault(); setVisualLevel(vCurLevel + 1, false); }
+});
 
 $("next").onclick = () => {
   if (scene < 3) { scene++; renderScene(); window.scrollTo({ top:0, behavior:"smooth" }); }
@@ -799,15 +1382,19 @@ $("skip").onclick = () => { bAns.fill(0); renderResult(); };
 $("finish").onclick = renderResult;
 
 $("again").onclick = () => {
-  ans.fill(0); bAns.fill(0); scene = 0;
+  ans.fill(0); bAns.fill(0); vAns.fill(0); vRevealed.fill(false);
+  scene = 0; vIdx = 0;
   setAppleRevealed(false);
   show("s-intro");
 };
 
 $("copy").onclick = async () => {
-  const total = ans.reduce((a, b) => a + b, 0);
+  const { total, avg10, isVisual } = computeScoreSummary();
   const band = bandOf(total);
-  const txt = "【イメージ鮮明度チェック】\n" + total + " / 80点 → " + band.name + "（" + band.en + "）\n"
+  const scoreLine = isVisual
+    ? "ビジュアル10段階 平均 " + avg10.toFixed(1) + " / 10（換算 " + total + " / 80点）"
+    : total + " / 80点";
+  const txt = "【イメージ鮮明度チェック】\n" + scoreLine + " → " + band.name + "（" + band.en + "）\n"
     + "頭の中にどれくらい映像が浮かぶかの自己診断。あなたはどうですか？";
   try {
     await navigator.clipboard.writeText(txt);
