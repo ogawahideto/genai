@@ -230,6 +230,7 @@ AIのアプローチ:
         <div><span class="k">Space</span> / <span class="k">J</span> ジャンプ（建物・屋上への飛び乗り可）　<span class="k">C</span> 視点　<span class="k">R</span> 復帰</div>
       </div>
       <div class="toolbar">
+        <button class="tbtn active" id="hd-btn">HD: ON</button>
         <button class="tbtn active" id="sound-btn">SOUND ON</button>
         <button class="tbtn" id="cam-btn">CAM: CHASE</button>
         <button class="tbtn" id="reset-btn">RESET</button>
@@ -409,67 +410,113 @@ AIのアプローチ:
     scene.add(worldGroup);
 
     /* =========================================================================
-       3. PROCEDURAL SNOW & BUILDING TEXTURES (Zero external assets)
+       3. HIGH-DEFINITION PROCEDURAL SNOW & BUILDING TEXTURES (1024×1024 + Bump)
        ========================================================================= */
-    function makeSnowTexture() {
+    const MAX_ANISO = renderer.capabilities.getMaxAnisotropy();
+
+    function makeSnowTextures() {
+      const sz = 1024;
       const c = document.createElement('canvas');
-      c.width = 512; c.height = 512;
+      c.width = sz; c.height = sz;
       const ctx = c.getContext('2d');
-      ctx.fillStyle = '#f2f7fd';
-      ctx.fillRect(0, 0, 512, 512);
-      // Groomed corduroy stripes running along Z (vertical in UV)
-      for (let x = 0; x < 512; x += 8) {
-        ctx.fillStyle = (x % 16 === 0) ? 'rgba(182, 206, 234, 0.22)' : 'rgba(255, 255, 255, 0.35)';
-        ctx.fillRect(x, 0, 4, 512);
+      ctx.fillStyle = '#f3f8fe';
+      ctx.fillRect(0, 0, sz, sz);
+      // Crisp groomed corduroy ridges running along Z
+      for (let x = 0; x < sz; x += 8) {
+        const g = ctx.createLinearGradient(x, 0, x + 8, 0);
+        g.addColorStop(0.0, 'rgba(174, 202, 234, 0.24)');
+        g.addColorStop(0.35, 'rgba(255, 255, 255, 0.45)');
+        g.addColorStop(0.7, 'rgba(232, 243, 255, 0.16)');
+        g.addColorStop(1.0, 'rgba(174, 202, 234, 0.24)');
+        ctx.fillStyle = g;
+        ctx.fillRect(x, 0, 8, sz);
       }
-      // Subtle snow sparkle grain
-      for (let i = 0; i < 4500; i++) {
-        const px = Math.random() * 512, py = Math.random() * 512;
-        ctx.fillStyle = Math.random() > 0.5 ? 'rgba(255,255,255,0.65)' : 'rgba(170,198,228,0.22)';
+      // Fine crystalline snow micro-sparkle & powder grain
+      const b = document.createElement('canvas');
+      b.width = sz; b.height = sz;
+      const bctx = b.getContext('2d');
+      bctx.fillStyle = '#808080';
+      bctx.fillRect(0, 0, sz, sz);
+      for (let x = 0; x < sz; x += 8) {
+        bctx.fillStyle = '#9a9a9a'; bctx.fillRect(x + 2, 0, 3, sz);
+        bctx.fillStyle = '#686868'; bctx.fillRect(x + 6, 0, 2, sz);
+      }
+      for (let i = 0; i < 24000; i++) {
+        const px = Math.random() * sz, py = Math.random() * sz;
+        const bright = Math.random() > 0.45;
+        ctx.fillStyle = bright ? 'rgba(255,255,255,0.78)' : 'rgba(162,194,228,0.24)';
         ctx.fillRect(px, py, 2, 2);
+        bctx.fillStyle = bright ? 'rgba(220,220,220,0.45)' : 'rgba(60,60,60,0.45)';
+        bctx.fillRect(px, py, 2, 2);
       }
-      const tex = new THREE.CanvasTexture(c);
-      tex.wrapS = tex.wrapT = THREE.RepeatWrapping;
-      tex.repeat.set(70, 620);
-      tex.anisotropy = 8;
-      return tex;
+      const map = new THREE.CanvasTexture(c);
+      map.wrapS = map.wrapT = THREE.RepeatWrapping;
+      map.repeat.set(70, 620);
+      map.anisotropy = MAX_ANISO;
+      const bump = new THREE.CanvasTexture(b);
+      bump.wrapS = bump.wrapT = THREE.RepeatWrapping;
+      bump.repeat.set(70, 620);
+      bump.anisotropy = MAX_ANISO;
+      return { map, bump };
     }
 
     function makeBuildingTexture(hueBase, accentWarm) {
+      const sz = 1024;
       const c = document.createElement('canvas');
-      c.width = 256; c.height = 256;
+      c.width = sz; c.height = sz;
       const ctx = c.getContext('2d');
       ctx.fillStyle = hueBase;
-      ctx.fillRect(0, 0, 256, 256);
-      // Subtle floor ledges
-      ctx.fillStyle = 'rgba(0, 0, 0, 0.08)';
-      for (let y = 0; y < 256; y += 32) ctx.fillRect(0, y, 256, 3);
-      // Windows
-      for (let r = 0; r < 8; r++) {
-        for (let col = 0; col < 6; col++) {
-          const x = 14 + col * 40;
-          const y = 8 + r * 32;
-          const lit = Math.random() < 0.42;
-          ctx.fillStyle = lit
-            ? (Math.random() < 0.7 ? accentWarm : '#cfe8ff')
-            : 'rgba(28, 44, 68, 0.72)';
-          ctx.fillRect(x, y, 24, 18);
-          ctx.fillStyle = 'rgba(255,255,255,0.18)';
-          ctx.fillRect(x, y, 24, 4);
+      ctx.fillRect(0, 0, sz, sz);
+      // Subtle concrete cladding seams
+      ctx.fillStyle = 'rgba(0, 0, 0, 0.05)';
+      for (let x = 0; x < sz; x += 64) ctx.fillRect(x, 0, 2, sz);
+      // Floor ledges & shadow lines
+      for (let y = 0; y < sz; y += 64) {
+        ctx.fillStyle = 'rgba(0, 0, 0, 0.14)'; ctx.fillRect(0, y, sz, 5);
+        ctx.fillStyle = 'rgba(255, 255, 255, 0.22)'; ctx.fillRect(0, y + 5, sz, 2);
+      }
+      // Crisp 16x12 high-resolution architectural windows with mullions & reflections
+      for (let r = 0; r < 16; r++) {
+        for (let col = 0; col < 12; col++) {
+          const x = 14 + col * 84;
+          const y = 14 + r * 64;
+          const w = 58, h = 38;
+          // Outer recessed frame
+          ctx.fillStyle = 'rgba(20, 32, 50, 0.55)';
+          ctx.fillRect(x - 3, y - 3, w + 6, h + 6);
+          const lit = Math.random() < 0.44;
+          if (lit) {
+            const g = ctx.createLinearGradient(x, y, x, y + h);
+            g.addColorStop(0, Math.random() < 0.72 ? accentWarm : '#d6eeff');
+            g.addColorStop(1, 'rgba(255, 224, 170, 0.55)');
+            ctx.fillStyle = g;
+          } else {
+            const g = ctx.createLinearGradient(x, y, x + w, y + h);
+            g.addColorStop(0, 'rgba(46, 74, 110, 0.85)');
+            g.addColorStop(1, 'rgba(18, 30, 48, 0.92)');
+            ctx.fillStyle = g;
+          }
+          ctx.fillRect(x, y, w, h);
+          // Sky reflection highlight + vertical mullion
+          ctx.fillStyle = 'rgba(255,255,255,0.22)';
+          ctx.fillRect(x, y, w, 7);
+          ctx.fillStyle = 'rgba(20,30,45,0.45)';
+          ctx.fillRect(x + w * 0.5 - 1, y, 2, h);
         }
       }
       const tex = new THREE.CanvasTexture(c);
       tex.wrapS = tex.wrapT = THREE.RepeatWrapping;
+      tex.anisotropy = MAX_ANISO;
       return tex;
     }
 
     const slopeEnvGroup = new THREE.Group();
     worldGroup.add(slopeEnvGroup);
 
-    const snowTex = makeSnowTexture();
+    const { map: snowTex, bump: snowBump } = makeSnowTextures();
     const snowMesh = new THREE.Mesh(
       new THREE.PlaneGeometry(WORLD_HALF_W * 2 + 400, 6000),
-      new THREE.MeshStandardMaterial({ map: snowTex, roughness: 0.78, metalness: 0.02 })
+      new THREE.MeshStandardMaterial({ map: snowTex, bumpMap: snowBump, bumpScale: 0.06, roughness: 0.76, metalness: 0.02 })
     );
     snowMesh.rotation.x = -Math.PI / 2;
     snowMesh.receiveShadow = true;
@@ -1167,6 +1214,12 @@ AIのアプローチ:
       if (soundEnabled) initAudio();
     };
 
+    document.getElementById('hd-btn').onclick = () => {
+      initAudio();
+      setHiResMode(!hiResMode);
+      showCallout(hiResMode ? 'HD TEXTURES ON' : 'STANDARD QUALITY');
+    };
+
     document.getElementById('reset-btn').onclick = () => { initAudio(); resetRun(); };
     document.getElementById('f-restart').onclick = () => { initAudio(); resetRun(); };
 
@@ -1177,45 +1230,113 @@ AIのアプローチ:
     let glbTiltDeg = 8;
     let activeDownhillAccel = DOWNHILL_ACCEL;
 
-    // Shared real-time Snow Accumulation Shader Uniforms (works on ANY GLB material!)
+    // Shared real-time Snow Accumulation + HD Micro-Detail Shader Uniforms (works on ANY GLB material!)
+    let hiResMode = true;
     const snowUniforms = {
       uSnowAmount: { value: 0.85 },
-      uSnowUp: { value: new THREE.Vector3(0, Math.cos(SLOPE_ANGLE), Math.sin(SLOPE_ANGLE)) }
+      uSnowUp: { value: new THREE.Vector3(0, Math.cos(SLOPE_ANGLE), -Math.sin(SLOPE_ANGLE)) },
+      uHiDetail: { value: 1.0 }
     };
 
+    function applyAnisoToMaterial(mat, aniso) {
+      if (!mat) return;
+      ['map', 'normalMap', 'roughnessMap', 'metalnessMap', 'emissiveMap', 'bumpMap'].forEach(k => {
+        if (mat[k]) {
+          mat[k].anisotropy = aniso;
+          mat[k].minFilter = THREE.LinearMipmapLinearFilter;
+          mat[k].magFilter = THREE.LinearFilter;
+          mat[k].needsUpdate = true;
+        }
+      });
+    }
+
+    function setHiResMode(enabled) {
+      hiResMode = enabled;
+      snowUniforms.uHiDetail.value = enabled ? 1.0 : 0.0;
+      const aniso = enabled ? MAX_ANISO : Math.min(4, MAX_ANISO);
+      renderer.setPixelRatio(Math.min(window.devicePixelRatio, enabled ? 2.5 : 1.25));
+      const b = enabled ? 85 : 140;
+      sun.shadow.camera.left = -b; sun.shadow.camera.right = b;
+      sun.shadow.camera.top = b;   sun.shadow.camera.bottom = -b;
+      sun.shadow.camera.updateProjectionMatrix();
+      scene.traverse(c => {
+        if (!c.isMesh || !c.material) return;
+        if (Array.isArray(c.material)) c.material.forEach(m => applyAnisoToMaterial(m, aniso));
+        else applyAnisoToMaterial(c.material, aniso);
+      });
+      const hdBtn = document.getElementById('hd-btn');
+      hdBtn.textContent = enabled ? 'HD: ON' : 'HD: STD';
+      hdBtn.classList.toggle('active', enabled);
+    }
+
     function applySnowToMaterial(mat) {
-      if (!mat || mat._snowPatched) return;
+      if (!mat) return;
+      applyAnisoToMaterial(mat, hiResMode ? MAX_ANISO : Math.min(4, MAX_ANISO));
+      if (mat._snowPatched) return;
       if (!mat.isMeshStandardMaterial && !mat.isMeshPhysicalMaterial && !mat.isMeshLambertMaterial && !mat.isMeshPhongMaterial) return;
       mat._snowPatched = true;
-      mat.customProgramCacheKey = () => 'city-ski-snow-v1';
+      const hasTexMap = !!mat.map;
+      mat.customProgramCacheKey = () => hasTexMap ? 'city-ski-snow-hd-tex-v2' : 'city-ski-snow-hd-proc-v2';
       const prevCompile = mat.onBeforeCompile;
       mat.onBeforeCompile = (shader, rendererRef) => {
         if (prevCompile) prevCompile(shader, rendererRef);
         shader.uniforms.uSnowAmount = snowUniforms.uSnowAmount;
         shader.uniforms.uSnowUp = snowUniforms.uSnowUp;
+        shader.uniforms.uHiDetail = snowUniforms.uHiDetail;
         shader.vertexShader = shader.vertexShader
           .replace('#include <common>', `#include <common>
             varying vec3 vSnowNormal;
-            varying vec3 vSnowWorldPos;`)
+            varying vec3 vSnowWorldPos;
+            varying vec3 vSnowLocalPos;`)
           .replace('#include <worldpos_vertex>', `#include <worldpos_vertex>
             vSnowNormal = normalize(mat3(modelMatrix) * objectNormal);
-            vSnowWorldPos = (modelMatrix * vec4(transformed, 1.0)).xyz;`);
+            vSnowWorldPos = (modelMatrix * vec4(transformed, 1.0)).xyz;
+            vSnowLocalPos = transformed;`);
+        const lod1FacadeGLSL = hasTexMap ? `
+            // Subtle high-frequency facade & stone micro-grain on textured LOD2 photos
+            float texGrain = (fract(sin(dot(floor(vSnowWorldPos.xz * 4.5 + vSnowWorldPos.y * 4.5), vec2(12.9898,78.233))) * 43758.5453) - 0.5) * 0.045 * uHiDetail;
+            diffuseColor.rgb *= (1.0 + texGrain);` : `
+            // Synthesize crisp architectural glass windows & floor ledges on untextured LOD1 blocks!
+            float wallMask = (1.0 - smoothstep(0.25, 0.55, abs(sUp))) * uHiDetail;
+            if (wallMask > 0.01) {
+              float horiz = abs(vSnowNormal.x) > abs(vSnowNormal.z) ? vSnowWorldPos.z : vSnowWorldPos.x;
+              float wy = vSnowWorldPos.y;
+              float fx = fract(horiz * 0.34);
+              float fy = fract(wy * 0.28);
+              float isWin = step(0.16, fx) * step(fx, 0.84) * step(0.24, fy) * step(fy, 0.82);
+              float isLedge = 1.0 - smoothstep(0.0, 0.08, fy);
+              vec2 cellId = vec2(floor(horiz * 0.34), floor(wy * 0.28));
+              float winHash = fract(sin(dot(cellId, vec2(127.1, 311.7))) * 43758.5453);
+              vec3 winDark = mix(vec3(0.14, 0.22, 0.34), vec3(0.24, 0.36, 0.52), fy);
+              vec3 winLit  = mix(vec3(0.98, 0.88, 0.66), vec3(0.80, 0.91, 1.0), step(0.84, winHash));
+              vec3 winCol  = mix(winDark, winLit, step(0.64, winHash));
+              vec3 facadeCol = mix(diffuseColor.rgb * (0.94 - isLedge * 0.14), winCol, isWin * 0.88);
+              diffuseColor.rgb = mix(diffuseColor.rgb, facadeCol, wallMask);
+            }`;
         shader.fragmentShader = shader.fragmentShader
           .replace('#include <common>', `#include <common>
             uniform float uSnowAmount;
             uniform vec3 uSnowUp;
+            uniform float uHiDetail;
             varying vec3 vSnowNormal;
-            varying vec3 vSnowWorldPos;`)
+            varying vec3 vSnowWorldPos;
+            varying vec3 vSnowLocalPos;`)
           .replace('#include <color_fragment>', `#include <color_fragment>
             float sUp = dot(normalize(vSnowNormal), normalize(uSnowUp));
+            ${lod1FacadeGLSL}
             float sDrift = sin(vSnowWorldPos.x * 0.17) * cos(vSnowWorldPos.z * 0.15) * 0.08
                          + sin((vSnowWorldPos.x + vSnowWorldPos.z) * 0.43) * 0.04;
             float sMask = smoothstep(0.38, 0.76, sUp + sDrift) * uSnowAmount;
-            diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.92, 0.96, 1.0), sMask * 0.92);`)
+            // Crisp crystalline snow micro-grain & subtle icy blue shadow variation
+            float micro = sin(vSnowWorldPos.x * 3.7) * cos(vSnowWorldPos.z * 3.9) * 0.025
+                        + (fract(sin(dot(floor(vSnowWorldPos.xz * 7.5), vec2(12.9898, 78.233))) * 43758.5453) - 0.5) * 0.055;
+            float sparkle = step(0.986, fract(sin(dot(floor(vSnowWorldPos.xz * 14.0), vec2(41.2, 289.7))) * 43758.5453)) * 0.14 * uHiDetail;
+            vec3 snowCol = vec3(0.92, 0.96, 1.0) + vec3(micro * uHiDetail + sparkle);
+            diffuseColor.rgb = mix(diffuseColor.rgb, clamp(snowCol, 0.0, 1.0), sMask * 0.93);`)
           .replace('#include <roughnessmap_fragment>', `#include <roughnessmap_fragment>
             float sUpR = dot(normalize(vSnowNormal), normalize(uSnowUp));
             float sMaskR = smoothstep(0.38, 0.76, sUpR) * uSnowAmount;
-            roughnessFactor = mix(roughnessFactor, 0.84, sMaskR);`);
+            roughnessFactor = mix(roughnessFactor, 0.78, sMaskR);`);
       };
       mat.needsUpdate = true;
     }
@@ -1824,7 +1945,7 @@ AIのアプローチ:
       tGeo.setAttribute('color', new THREE.BufferAttribute(colors, 3));
       tGeo.computeVertexNormals();
       const terrainMesh = new THREE.Mesh(tGeo, new THREE.MeshStandardMaterial({
-        vertexColors: true, map: snowTex, roughness: 0.78, metalness: 0.02
+        vertexColors: true, map: snowTex, bumpMap: snowBump, bumpScale: 0.07, roughness: 0.76, metalness: 0.02
       }));
       terrainMesh.name = 'terrain_ski_resort';
       terrainMesh.receiveShadow = true;
@@ -2798,6 +2919,7 @@ AIのアプローチ:
       renderer.setSize(window.innerWidth, window.innerHeight);
     });
 
+    setHiResMode(true);
     worldGroup.updateMatrixWorld(true);
     animate();
   </script>
