@@ -1199,30 +1199,36 @@ AIのアプローチ:
 
     function handleGlbLoadError(err, label) {
       console.error(err);
-      if (location.protocol === 'file:') {
-        glbStatus.textContent = `${label} の自動読込は file:// 直開きではブラウザ制限でブロックされます。下の「ローカル .glb / .gltf を選ぶ」から city-ski-sim/models/ 内のファイルを選ぶか、npx serve / GitHub Pages で開いてください。`;
-      } else {
-        glbStatus.textContent = `${label} の読み込みに失敗しました（URLのCORS制限またはファイル形式をご確認ください）。`;
-      }
+      glbStatus.textContent = `${label} の読み込みに失敗しました（ネットワーク接続・CORS制限・ファイル形式をご確認ください。ローカル .glb はドラッグ＆ドロップでも読み込めます）。`;
     }
 
+    const IS_FILE_PROTO = location.protocol === 'file:';
+    const KENNEY_BASE = IS_FILE_PROTO
+      ? 'https://raw.githubusercontent.com/KenneyNL/Starter-Kit-City-Builder/main/models/'
+      : 'models/';
+    const TOKYO_URL = IS_FILE_PROTO
+      ? 'https://raw.githubusercontent.com/mrdoob/three.js/dev/examples/models/gltf/LittlestTokyo.glb'
+      : 'models/LittlestTokyo.glb';
+
     const KENNEY_BUILDINGS = [
-      'models/building-small-a.glb',
-      'models/building-small-b.glb',
-      'models/building-small-c.glb',
-      'models/building-small-d.glb',
-      'models/building-garage.glb'
+      'building-small-a.glb',
+      'building-small-b.glb',
+      'building-small-c.glb',
+      'building-small-d.glb',
+      'building-garage.glb'
     ];
     const KENNEY_PROPS = [
-      'models/pavement-fountain.glb',
-      'models/grass-trees-tall.glb',
-      'models/road-straight-lightposts.glb'
+      'pavement-fountain.glb',
+      'grass-trees-tall.glb',
+      'road-straight-lightposts.glb'
     ];
 
     async function loadKenneyCityPreset() {
-      glbStatus.textContent = 'Kenney CC0 都市モデル（8種）を読み込み中...';
+      glbStatus.textContent = IS_FILE_PROTO
+        ? 'Kenney CC0 都市モデル（8種）を公式オープンURLから読み込み中...'
+        : 'Kenney CC0 都市モデル（8種）を読み込み中...';
       try {
-        const allPaths = [...KENNEY_BUILDINGS, ...KENNEY_PROPS];
+        const allPaths = [...KENNEY_BUILDINGS, ...KENNEY_PROPS].map(f => KENNEY_BASE + f);
         const loaded = await Promise.all(allPaths.map(p => gltfLoader.loadAsync(p)));
         clearCustomCity();
         setDefaultCityVisible(false);
@@ -1302,9 +1308,16 @@ AIのアプローチ:
     }
 
     async function loadLittlestTokyoPreset() {
-      glbStatus.textContent = 'Littlest Tokyo (4.0MB・Draco圧縮) を読み込み中...';
+      glbStatus.textContent = IS_FILE_PROTO
+        ? 'Littlest Tokyo (4.0MB) を公式オープンURLから読み込み中...'
+        : 'Littlest Tokyo (4.0MB・Draco圧縮) を読み込み中...';
       try {
-        const gltf = await gltfLoader.loadAsync('models/LittlestTokyo.glb');
+        const gltf = await gltfLoader.loadAsync(TOKYO_URL, ev => {
+          if (ev.total) {
+            const pct = Math.min(100, Math.round((ev.loaded / ev.total) * 100));
+            glbStatus.textContent = `Littlest Tokyo を読み込み中... ${pct}%`;
+          }
+        });
         setDefaultCityVisible(true);
         placeLoadedGlbModel(gltf, 'Littlest Tokyo', { targetSpan: 72, offsetX: 22, offsetZ: player.pos.z - 135, yawStep: 3 });
         setPresetUI('preset-tokyo');
