@@ -8,7 +8,8 @@ This file documents both locally bundled models in `city-ski-sim/models/` and on
     - `sapporo-64414278.glb` — Sapporo (Odori Park / Sapporo Station), Copyright: City of Sapporo
     - `tokyo-53393596.glb` — Tokyo (Shibuya / Omotesando), Copyright: Tokyo 23 Wards
   - **Loaded on-demand (HuggingFace `codepawl/plateau-city-glb`):**
-    - Sapporo (`sapporo-64414265`), Tokyo (`tokyo-53394525` Nishi-Shinjuku, `tokyo-53394611` Marunouchi/Ginza, `tokyo-53393599` Roppongi/Tokyo Tower), Yokohama (`yokohama-53391540` Minato Mirai), Osaka (`osaka-52350349` Umeda, `osaka-52350400` Namba), Nagoya (`nagoya-52366700` Meieki, `nagoya-52366702` Sakae) — Copyright: each respective local government
+    - Hilly / sloped districts: Yokohama (`yokohama-53391439` Nogezaka/Nogeyama, `yokohama-53391522` Yamate/Harbor View Park, `yokohama-53391449` Momijizaka), Sapporo (`sapporo-64414265` Maruyama/Okurayama), Tokyo (`tokyo-53393588` Azabu/Keyakizaka, `tokyo-53394620` Ochanomizu/Surugadai, `tokyo-53394549` Kagurazaka/Ichigaya, `tokyo-53393567` Meguro Gonnosukezaka, `tokyo-53393599` Roppongi/Tokyo Tower)
+    - Major landmark districts: Tokyo (`tokyo-53394525` Nishi-Shinjuku, `tokyo-53394611` Marunouchi/Ginza), Yokohama (`yokohama-53391540` Minato Mirai), Osaka (`osaka-52350349` Umeda, `osaka-52350400` Namba), Nagoya (`nagoya-52366700` Meieki, `nagoya-52366702` Sakae) — Copyright: each respective local government
 - **Web GLB conversion:** `codepawl/plateau-city-glb` (https://huggingface.co/datasets/codepawl/plateau-city-glb)
 - **License:** Creative Commons Attribution 4.0 International (CC BY 4.0) — https://www.mlit.go.jp/plateau/site-policy/
 

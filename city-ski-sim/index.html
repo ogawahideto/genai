@@ -118,6 +118,9 @@ AIのアプローチ:
     .gp-city-btn:hover { background: rgba(67, 217, 200, 0.18); border-color: rgba(67, 217, 200, 0.65); }
     .gp-city-btn.on { background: rgba(67, 217, 200, 0.24); border-color: #43d9c8; }
     .gp-city-btn small { display: block; font-size: 9.5px; font-weight: 500; color: #9ec0e6; margin-top: 1px; }
+    .gp-city-btn.hilly { border-color: rgba(255, 196, 92, 0.34); background: rgba(255, 196, 92, 0.06); }
+    .gp-city-btn.hilly small { color: #ffd88a; }
+    .gp-city-btn.hilly.on { background: rgba(67, 217, 200, 0.24); border-color: #43d9c8; }
     .gp-btn {
       width: 100%; text-align: left; padding: 9px 11px; border-radius: 10px; cursor: pointer;
       background: rgba(255, 255, 255, 0.07); border: 1px solid rgba(255, 255, 255, 0.16);
@@ -247,15 +250,20 @@ AIのアプローチ:
       <button class="gp-close" id="glb-close" aria-label="閉じる">×</button>
     </div>
     <div class="gp-sec">
-      <span class="gp-lbl">スキー場＆標準ワールド</span>
+      <span class="gp-lbl">スキー場＆3D坂の街ワールド</span>
       <div class="gp-presets">
         <button class="gp-btn on" id="preset-default">アルパイン大通り（標準ゲレンデ）<small>全長4,800mのスラローム＆キッカーコース</small></button>
         <button class="gp-btn" id="preset-resort">アルパイン・スキーリゾート（CC0 GLB＋山岳＆リフト）<small>標高差225mの3D山岳ゲレンデ・稼働チェアリフト・雪ロッジ＆松林</small></button>
-        <button class="gp-btn" id="preset-kenney">Kenney CC0 3Dシティ街区（モデル内滑走）<small>交差する通り・噴水広場・建物への飛び乗り＆屋上ドロップ</small></button>
+        <button class="gp-btn" id="preset-slope-town">坂の港町・函館/小樽風（3D急坂シティ・標高差115m）<small>海へ一直線に下る3本の急坂大通り・段々屋上ジャンプ・坂道交通＆赤レンガ港湾</small></button>
+        <button class="gp-btn" id="preset-kenney">Kenney CC0 3Dシティ街区（平坦・街区モデル）<small>交差する通り・噴水広場・建物への飛び乗り＆屋上ドロップ</small></button>
       </div>
     </div>
     <div class="gp-sec">
-      <span class="gp-lbl">日本主要都市 PLATEAU 3D（1km×1km実寸・CC BY 4.0）</span>
+      <span class="gp-lbl">日本の急坂シティ PLATEAU 3D（実地形・高低差22〜153m・CC BY 4.0）</span>
+      <div class="gp-city-grid" id="plateau-hilly-grid"></div>
+    </div>
+    <div class="gp-sec">
+      <span class="gp-lbl">主要ランドマーク都市 PLATEAU 3D（大通り・高層街区）</span>
       <div class="gp-city-grid" id="plateau-city-grid"></div>
     </div>
     <div class="gp-sec">
@@ -281,7 +289,7 @@ AIのアプローチ:
         <input type="range" id="glb-scale" min="0.2" max="5.0" step="0.1" value="1.0">
       </div>
       <div class="gp-row">
-        <button class="gp-mini" id="glb-spawn-street">通り / 山頂スポーン</button>
+        <button class="gp-mini" id="glb-spawn-street">丘の上 / 通りスポーン</button>
         <button class="gp-mini" id="glb-spawn-roof">屋上 / 高所スポーン</button>
         <button class="gp-mini" id="glb-real-scale">実寸 1:1</button>
       </div>
@@ -1454,6 +1462,7 @@ AIのアプローチ:
       const meshList = [];
       let totalTris = 0;
       customCityGroup.traverse(c => {
+        if (c.userData && c.userData.noCollide) return;
         if (c.isMesh && c.geometry && c.geometry.attributes.position) {
           const g = c.geometry;
           const cnt = g.index ? Math.floor(g.index.count / 3) : Math.floor(g.attributes.position.count / 3);
@@ -1669,8 +1678,8 @@ AIのアプローチ:
       }
     }
 
-    // Fast ray-triangle test along SpatialTriGrid for camera wall-avoidance
-    function castCameraRayGlb(ox, oy, oz, dx, dy, dz, maxDist) {
+    // Fast ray-triangle test along SpatialTriGrid for camera wall-avoidance & street clearance
+    function castCameraRayGlb(ox, oy, oz, dx, dy, dz, maxDist, wallsOnly = false) {
       if (!triData) return maxDist;
       const steps = Math.max(2, Math.ceil(maxDist / 4));
       triQueryId++;
@@ -1685,6 +1694,7 @@ AIのアプローチ:
           const ti = bucket[i];
           if (triStamp[ti] === triQueryId) continue;
           triStamp[ti] = triQueryId;
+          if (wallsOnly && (triFlags[ti] & 4) === 0) continue;
           const o = ti * 12;
           // Möller–Trumbore ray-triangle intersection
           const ax = triData[o], ay = triData[o + 1], az = triData[o + 2];
@@ -1707,33 +1717,60 @@ AIのアプローチ:
       return bestT;
     }
 
-    function scanGlbSpawns() {
+    let glbTerrainStats = { roadDrop: 0, isHilly: false };
+
+    function scanGlbSpawns(preferHilltop = false) {
       if (glbWorldBox.isEmpty() || !triData) {
         glbSpawn = { x: 0, y: 1, z: 0, heading: 0 };
         glbSpawnRoof = { x: 0, y: 10, z: 0, heading: 0 };
+        glbTerrainStats = { roadDrop: 0, isHilly: false };
         return;
       }
       const size = glbWorldBox.getSize(new THREE.Vector3());
       const center = glbWorldBox.getCenter(new THREE.Vector3());
       const roadPts = [], lowPts = [], roofPts = [];
-      const N = 19;
+      const N = 21;
+      const headings8 = [0, Math.PI / 4, Math.PI / 2, (3 * Math.PI) / 4, Math.PI, (-3 * Math.PI) / 4, -Math.PI / 2, -Math.PI / 4];
+
       for (let ix = 2; ix < N - 1; ix++) {
         for (let iz = 2; iz < N - 1; iz++) {
           const sx = glbWorldBox.min.x + (size.x * ix) / N;
           const sz = glbWorldBox.min.z + (size.z * iz) / N;
           const topHit = sampleGroundPoint(sx, sz, glbWorldBox.max.y + 50);
           if (!topHit) continue;
-          // Check open clearance (not trapped inside a tight courtyard)
-          const cN = castCameraRayGlb(sx, topHit.y + 1.2, sz, 0, 0, -1, 24);
-          const cS = castCameraRayGlb(sx, topHit.y + 1.2, sz, 0, 0,  1, 24);
-          const cE = castCameraRayGlb(sx, topHit.y + 1.2, sz, 1, 0,  0, 24);
-          const cW = castCameraRayGlb(sx, topHit.y + 1.2, sz, -1, 0, 0, 24);
-          const dirs = [[cN, 0], [cE, Math.PI / 2], [cS, Math.PI], [cW, -Math.PI / 2]];
-          dirs.sort((a, b) => b[0] - a[0]);
-          const bestClear = dirs[0][0], bestHeading = dirs[0][1];
-          const minClear = Math.min(cN, cS, cE, cW);
+
+          // Measure wall-only clearance & real terrain downhill drop across 8 headings
+          let bestClear = 0, bestClearHeading = 0, minClear = 26;
+          let bestDownScore = -1e9, bestDownHeading = 0, bestDropAhead = 0, bestDownClear = 0;
+          for (let d = 0; d < 8; d++) {
+            const h = headings8[d];
+            const fX = Math.sin(h), fZ = -Math.cos(h);
+            const cl = castCameraRayGlb(sx, topHit.y + 1.3, sz, fX, 0, fZ, 26, true);
+            if (cl > bestClear) { bestClear = cl; bestClearHeading = h; }
+            if (d % 2 === 0 && cl < minClear) minClear = cl;
+            if (cl >= 8.5) {
+              const probeD = Math.min(20, cl * 0.72);
+              const ahead = sampleGroundPoint(sx + fX * probeD, sz + fZ * probeD, topHit.y + 9);
+              const drop = ahead ? (topHit.y - ahead.y) : 0;
+              const downScore = drop * 4.6 + Math.min(cl, 26) * 0.65;
+              if (downScore > bestDownScore) {
+                bestDownScore = downScore;
+                bestDownHeading = h;
+                bestDropAhead = drop;
+                bestDownClear = cl;
+              }
+            }
+          }
+
           const distCenter = Math.hypot(sx - center.x, sz - center.z);
-          const pt = { x: sx, y: topHit.y + 0.15, z: sz, heading: bestHeading, clear: bestClear, minClear, distCenter };
+          const pt = {
+            x: sx, y: topHit.y + 0.18, z: sz,
+            heading: bestClearHeading,
+            downHeading: bestDownScore > -1e8 ? bestDownHeading : bestClearHeading,
+            dropAhead: bestDropAhead,
+            downClear: bestDownClear || bestClear,
+            clear: bestClear, minClear, distCenter
+          };
 
           if (topHit.isRoad) roadPts.push(pt);
           if (topHit.y < glbWorldBox.min.y + Math.min(28, size.y * 0.35)) lowPts.push(pt);
@@ -1741,11 +1778,33 @@ AIのアプローチ:
         }
       }
 
-      // Prefer wide open road near the city center (especially for PLATEAU Sapporo/Shibuya!)
       const streetPool = roadPts.length ? roadPts : lowPts;
       glbRoadPoints = streetPool.slice();
-      streetPool.sort((a, b) => (b.clear * 2.2 + b.minClear * 1.5 - b.distCenter * 0.05) - (a.clear * 2.2 + a.minClear * 1.5 - a.distCenter * 0.05));
-      glbSpawn = streetPool[0] || { x: center.x, y: glbFloorMesh.position.y + 0.5, z: center.z, heading: 0 };
+
+      let minRoadY = Infinity, maxRoadY = -Infinity;
+      for (let i = 0; i < streetPool.length; i++) {
+        if (streetPool[i].y < minRoadY) minRoadY = streetPool[i].y;
+        if (streetPool[i].y > maxRoadY) maxRoadY = streetPool[i].y;
+      }
+      const roadDrop = streetPool.length > 1 ? Math.max(0, maxRoadY - minRoadY) : 0;
+      const isHilly = preferHilltop || roadDrop >= 14;
+      glbTerrainStats = { roadDrop, isHilly };
+
+      if (isHilly && streetPool.length > 0) {
+        // Spawn near the TOP of the real hill, facing straight down the steepest clear street!
+        const invRange = 1 / Math.max(1, roadDrop);
+        const hilltopScore = p => {
+          const elevNorm = (p.y - minRoadY) * invRange;
+          return elevNorm * 44 + Math.max(-1, p.dropAhead) * 4.4 + Math.min(p.downClear, 26) * 0.95 + p.minClear * 0.55 - p.distCenter * 0.022;
+        };
+        streetPool.sort((a, b) => hilltopScore(b) - hilltopScore(a));
+        const best = streetPool[0];
+        glbSpawn = { ...best, heading: best.downHeading };
+      } else {
+        // Flat cities: prefer wide open road near the city center
+        streetPool.sort((a, b) => (b.clear * 2.2 + b.minClear * 1.5 - b.distCenter * 0.05) - (a.clear * 2.2 + a.minClear * 1.5 - a.distCenter * 0.05));
+        glbSpawn = streetPool[0] || { x: center.x, y: glbFloorMesh.position.y + 0.5, z: center.z, heading: 0 };
+      }
 
       // Prefer an exciting elevated rooftop near the center with open air ahead!
       roofPts.sort((a, b) => (b.y * 0.9 + b.clear - b.distCenter * 0.04) - (a.y * 0.9 + a.clear - a.distCenter * 0.04));
@@ -1787,7 +1846,7 @@ AIのアプローチ:
       activeSingleGlb.pivot.scale.setScalar(s);
       activeSingleGlb.pivot.rotation.set(0, glbYawStep * (Math.PI / 2), 0);
       buildGlbColliderIndex();
-      scanGlbSpawns();
+      scanGlbSpawns(!!activeSingleGlb.preferHilltop);
       if (respawn) spawnInGlb(preferRoofSpawn);
     }
 
@@ -1811,7 +1870,7 @@ AIのアプローチ:
       pivot.position.set(0, 0, 0);
       customCityGroup.add(pivot);
 
-      activeSingleGlb = { pivot, baseScale };
+      activeSingleGlb = { pivot, baseScale, preferHilltop: !!opts.preferHilltop };
       glbYawStep = opts.yawStep || 0;
       glbScaleInput.value = '1.0';
       glbTiltDeg = opts.tiltDeg !== undefined ? opts.tiltDeg : 8;
@@ -1825,7 +1884,10 @@ AIのアプローチ:
         glbMixers.push(mixer);
       }
 
-      glbStatus.textContent = `${label} へスポーンしました！（積雪・斜面角度・通り/屋上スポーンをリアルタイム調整できます）`;
+      const dropNote = glbTerrainStats.isHilly && glbTerrainStats.roadDrop >= 12
+        ? `（実地形高低差 約${Math.round(glbTerrainStats.roadDrop)}m・丘の上からダウンヒル開始！）`
+        : '（積雪・斜面角度・通り/屋上スポーンをリアルタイム調整できます）';
+      glbStatus.textContent = `${label} へスポーンしました！${dropNote}`;
       showCallout(label.toUpperCase());
       rebuildTraffic('city-glb');
     }
@@ -1843,17 +1905,26 @@ AIのアプローチ:
     const PLATEAU_HF_BASE = 'https://huggingface.co/datasets/codepawl/plateau-city-glb/resolve/main/objects/';
 
     const PLATEAU_CITIES = [
-      { id: 'sapporo-64414278', name: '札幌・大通公園',     sub: '同梱 ・ 3.1MB', local: true,  tilt: 8 },
-      { id: 'sapporo-64414265', name: '札幌・円山/大倉山麓', sub: 'DL ・ 0.7MB・山麓', local: false, tilt: 4 },
-      { id: 'tokyo-53393596',   name: '東京・渋谷〜表参道', sub: '同梱 ・ 2.9MB・坂', local: true,  tilt: 5 },
-      { id: 'tokyo-53394525',   name: '東京・西新宿（都庁）', sub: 'DL ・ 3.1MB・高層', local: false, tilt: 8 },
-      { id: 'tokyo-53394611',   name: '東京・丸の内〜銀座', sub: 'DL ・ 3.0MB', local: false, tilt: 8 },
-      { id: 'tokyo-53393599',   name: '東京・六本木/タワー', sub: 'DL ・ 3.0MB・坂', local: false, tilt: 5 },
-      { id: 'yokohama-53391540',name: '横浜・みなとみらい', sub: 'DL ・ 1.5MB', local: false, tilt: 8 },
-      { id: 'osaka-52350349',   name: '大阪・梅田/大阪駅',  sub: 'DL ・ 0.6MB', local: false, tilt: 8 },
-      { id: 'osaka-52350400',   name: '大阪・難波/道頓堀',  sub: 'DL ・ 0.9MB', local: false, tilt: 8 },
-      { id: 'nagoya-52366700',  name: '名古屋・名駅',       sub: 'DL ・ 2.4MB', local: false, tilt: 8 },
-      { id: 'nagoya-52366702',  name: '名古屋・栄',         sub: 'DL ・ 2.2MB', local: false, tilt: 8 }
+      // Verified steep real-terrain Japanese hilly cities (hilltop-downhill auto-spawn, natural 0-2° tilt!)
+      { id: 'yokohama-53391439', name: '横浜・野毛坂/野毛山',     sub: '急坂49m ・ DL 1.4MB', local: false, tilt: 0, hilly: true },
+      { id: 'yokohama-53391522', name: '横浜・山手/港の見える丘', sub: '急坂40m ・ DL 0.8MB', local: false, tilt: 0, hilly: true },
+      { id: 'yokohama-53391449', name: '横浜・紅葉坂/桜木町西',   sub: '急坂38m ・ DL 1.4MB', local: false, tilt: 0, hilly: true },
+      { id: 'sapporo-64414265',  name: '札幌・円山/大倉山麓',     sub: '標高差153m ・ DL 0.7MB', local: false, tilt: 0, hilly: true },
+      { id: 'tokyo-53393588',    name: '東京・麻布/けやき坂',     sub: '急坂31m・LOD2 ・ 1.4MB', local: false, tilt: 0, hilly: true },
+      { id: 'tokyo-53394620',    name: '東京・お茶の水/駿河台',   sub: '急坂34m・LOD2 ・ 0.6MB', local: false, tilt: 0, hilly: true },
+      { id: 'tokyo-53394549',    name: '東京・神楽坂/市ヶ谷',     sub: '急坂28m ・ DL 0.8MB', local: false, tilt: 0, hilly: true },
+      { id: 'tokyo-53393567',    name: '東京・目黒権之助坂',      sub: '急坂29m ・ DL 0.8MB', local: false, tilt: 0, hilly: true },
+      { id: 'tokyo-53393596',    name: '東京・渋谷〜表参道',      sub: '同梱・坂22m・LOD2',   local: true,  tilt: 2, hilly: true },
+      { id: 'tokyo-53393599',    name: '東京・六本木/東京タワー', sub: '坂23m・LOD2 ・ 3.0MB', local: false, tilt: 2, hilly: true },
+      // Major flat landmark districts
+      { id: 'sapporo-64414278',  name: '札幌・大通公園',          sub: '同梱 ・ 3.1MB', local: true,  tilt: 8 },
+      { id: 'tokyo-53394525',    name: '東京・西新宿（都庁）',    sub: 'DL ・ 3.1MB・高層', local: false, tilt: 8 },
+      { id: 'tokyo-53394611',    name: '東京・丸の内〜銀座',      sub: 'DL ・ 3.0MB', local: false, tilt: 8 },
+      { id: 'yokohama-53391540', name: '横浜・みなとみらい',      sub: 'DL ・ 1.5MB', local: false, tilt: 8 },
+      { id: 'osaka-52350349',    name: '大阪・梅田/大阪駅',       sub: 'DL ・ 0.6MB', local: false, tilt: 8 },
+      { id: 'osaka-52350400',    name: '大阪・難波/道頓堀',       sub: 'DL ・ 0.9MB', local: false, tilt: 8 },
+      { id: 'nagoya-52366700',   name: '名古屋・名駅',            sub: 'DL ・ 2.4MB', local: false, tilt: 8 },
+      { id: 'nagoya-52366702',   name: '名古屋・栄',              sub: 'DL ・ 2.2MB', local: false, tilt: 8 }
     ];
 
     const KENNEY_BUILDINGS = [
@@ -1869,15 +1940,16 @@ AIのアプローチ:
       'road-straight-lightposts.glb'
     ];
 
-    // Build PLATEAU major city buttons dynamically
+    // Build PLATEAU hilly & landmark city buttons dynamically
+    const plateauHillyGrid = document.getElementById('plateau-hilly-grid');
     const plateauGrid = document.getElementById('plateau-city-grid');
     PLATEAU_CITIES.forEach(city => {
       const btn = document.createElement('button');
-      btn.className = 'gp-city-btn';
+      btn.className = 'gp-city-btn' + (city.hilly ? ' hilly' : '');
       btn.id = 'preset-' + city.id;
       btn.innerHTML = `${city.name}<small>${city.sub}</small>`;
       btn.onclick = () => loadPlateauPreset(city);
-      plateauGrid.appendChild(btn);
+      (city.hilly ? plateauHillyGrid : plateauGrid).appendChild(btn);
     });
 
     async function loadPlateauPreset(city) {
@@ -1891,7 +1963,12 @@ AIのアプローチ:
             glbStatus.textContent = `${city.name} を読み込み中... ${pct}%`;
           }
         });
-        enterLoadedGlbWorld(gltf, `PLATEAU ${city.name}`, { useNativeScale: true, tiltDeg: city.tilt, startRoof: false });
+        enterLoadedGlbWorld(gltf, `PLATEAU ${city.name}`, {
+          useNativeScale: true,
+          tiltDeg: city.tilt,
+          startRoof: false,
+          preferHilltop: !!city.hilly
+        });
         setPresetUI('preset-' + city.id);
       } catch (err) {
         handleGlbLoadError(err, city.name);
@@ -2129,6 +2206,271 @@ AIのアプローチ:
       ]);
     }
 
+    // Hakodate / Otaru-style Steep Hillside Port Town (115m vertical drop, 3 straight downhill avenues to the winter harbor, terraced CC0 GLB buildings!)
+    async function loadSlopePortTownPreset() {
+      glbStatus.textContent = IS_FILE_PROTO
+        ? '坂の港町（函館・小樽風 3D急坂シティ）をCC0 GLBから構築中...'
+        : '坂の港町（函館・小樽風 3D急坂シティ・標高差115m）を構築中...';
+      try {
+        const allPaths = [...KENNEY_BUILDINGS, ...KENNEY_PROPS].map(f => KENNEY_BASE + f);
+        const loaded = await Promise.all(allPaths.map(p => gltfLoader.loadAsync(p)));
+        clearCustomCity();
+
+        const normAssets = loaded.map((gltf, idx) => {
+          const g = gltf.scene;
+          applySnowToObject(g);
+          const b = new THREE.Box3().setFromObject(g);
+          const ctr = b.getCenter(new THREE.Vector3());
+          const sz = b.getSize(new THREE.Vector3());
+          const wrap = new THREE.Group();
+          wrap.name = allPaths[idx].includes('road') ? 'road_tile' : 'city_obj';
+          g.position.set(-ctr.x, -b.min.y, -ctr.z);
+          wrap.add(g);
+          return { wrap, sz };
+        });
+
+        const bldgAssets = normAssets.slice(0, KENNEY_BUILDINGS.length);
+        const fountainAsset = normAssets[KENNEY_BUILDINGS.length];
+        const treesAsset = normAssets[KENNEY_BUILDINGS.length + 1];
+
+        // 1. Sculpted Steep Port-Town Hillside (z = +320 hilltop 115m -> z = -200 waterfront 2.4m -> pier to -325)
+        const W = 320, L = 660, segX = 80, segZ = 144;
+        const AVE_XS = [-76, 0, 76];
+        const CROSS_ZS = [260, 150, 40, -70, -180];
+
+        function slopeTownHeight(x, z) {
+          if (z <= -215) {
+            // Flat snowy harbor wharf & central pier jutting into the arctic bay
+            if (z < -262 && Math.abs(x) > 26) return -1.8;
+            return 2.4;
+          }
+          // Smooth steep hillside from z = -215 (2.4m) up to z = +325 (116m)
+          const t = Math.max(0, Math.min(1, (z + 215) / 540));
+          // Slightly steeper near the upper Hachiman-zaka crest, natural sweeping lower flare into harbor
+          let y = 2.4 + 113.6 * Math.pow(t, 1.12);
+          // Subtle scenic terraced step rollers at each cross-street so skiers catch exhilarating air over intersections!
+          for (let i = 0; i < CROSS_ZS.length; i++) {
+            const dz = z - CROSS_ZS[i];
+            if (Math.abs(dz) < 16) {
+              y += Math.sin((dz / 16) * Math.PI) * 0.95;
+            }
+          }
+          // Gentle hillside amphitheater rise on far flanks overlooking the bay
+          const edgeDist = Math.max(0, Math.abs(x) - 108);
+          y += edgeDist * edgeDist * 0.0045 * Math.min(1, t * 2.2);
+          // 2 sculpted snow kicker ramps on the grand central downhill avenue
+          const kickers = [195, -20];
+          for (let k = 0; k < kickers.length; k++) {
+            const kz = kickers[k];
+            if (Math.abs(x) < 5.5 && z <= kz + 10 && z >= kz - 7) {
+              const kt = (kz + 10 - z) / 17;
+              const sideFade = 1 - Math.pow(x / 5.5, 2);
+              y += 2.6 * kt * kt * sideFade;
+            }
+          }
+          return y;
+        }
+
+        const isDownhillAve = x => AVE_XS.some(ax => Math.abs(x - ax) < 9.5);
+        const isCrossStreet = z => CROSS_ZS.some(cz => Math.abs(z - cz) < 7.5);
+
+        const tGeo = new THREE.PlaneGeometry(W, L, segX, segZ);
+        tGeo.rotateX(-Math.PI / 2);
+        const pos = tGeo.attributes.position;
+        const colors = new Float32Array(pos.count * 3);
+        for (let i = 0; i < pos.count; i++) {
+          const vx = pos.getX(i), vz = pos.getZ(i);
+          const vy = slopeTownHeight(vx, vz);
+          pos.setY(i, vy);
+          const onAve = isDownhillAve(vx) && vz > -265 && vz < 312;
+          const onCross = isCrossStreet(vz) && Math.abs(vx) < 126;
+          const onWharf = vz <= -200 && vz >= -262 && Math.abs(vx) < 138;
+          const onPier = vz < -262 && Math.abs(vx) <= 26;
+          const isRoad = onAve || onCross || onWharf || onPier;
+          // Crisp snowy cobblestone avenues (cool slate-blue under snow) vs bright snow-covered hillsides
+          const isCenterLine = onAve && AVE_XS.some(ax => Math.abs(vx - ax) < 0.75);
+          if (isCenterLine) {
+            colors[i * 3] = 0.88; colors[i * 3 + 1] = 0.84; colors[i * 3 + 2] = 0.62;
+          } else if (isRoad) {
+            colors[i * 3] = 0.62; colors[i * 3 + 1] = 0.67; colors[i * 3 + 2] = 0.74;
+          } else {
+            colors[i * 3] = 0.94; colors[i * 3 + 1] = 0.97; colors[i * 3 + 2] = 1.00;
+          }
+        }
+        tGeo.setAttribute('color', new THREE.BufferAttribute(colors, 3));
+        tGeo.computeVertexNormals();
+        const tMat = new THREE.MeshStandardMaterial({
+          vertexColors: true, roughness: 0.76, metalness: 0.03,
+          map: snowTex, bumpMap: snowBump, bumpScale: 0.08
+        });
+        const terrainMesh = new THREE.Mesh(tGeo, tMat);
+        terrainMesh.name = 'slope_town_road_terrain';
+        terrainMesh.receiveShadow = true;
+        customCityGroup.add(terrainMesh);
+
+        // 2. Winter Harbor Bay Ocean + Distant Illuminated Ferry + Kanemori Red-Brick Warehouses!
+        const bayMat = new THREE.MeshStandardMaterial({
+          color: 0x0d2b49, roughness: 0.24, metalness: 0.42
+        });
+        const bayMesh = new THREE.Mesh(new THREE.PlaneGeometry(1400, 900), bayMat);
+        bayMesh.rotation.x = -Math.PI / 2;
+        bayMesh.position.set(0, -0.35, -670);
+        bayMesh.userData.noCollide = true;
+        customCityGroup.add(bayMesh);
+
+        // Quay stone seawall edge at z = -262
+        const quayMat = new THREE.MeshStandardMaterial({ color: 0x4b5563, roughness: 0.88 });
+        const quayWall = new THREE.Mesh(new THREE.BoxGeometry(320, 4.2, 4), quayMat);
+        quayWall.position.set(0, 0.5, -262);
+        customCityGroup.add(quayWall);
+
+        // Classic Hakodate/Otaru Red-Brick Waterfront Warehouses (flanking the harbor plaza!)
+        const brickMat = new THREE.MeshStandardMaterial({ color: 0x8f3a2e, roughness: 0.82 });
+        const roofSnowMat = new THREE.MeshStandardMaterial({ color: 0xf0f6ff, roughness: 0.72, map: snowTex });
+        const winGlowMat = new THREE.MeshBasicMaterial({ color: 0xffd27d });
+        [-95, -52, 52, 95].forEach(wx => {
+          const wh = new THREE.Group();
+          const body = new THREE.Mesh(new THREE.BoxGeometry(28, 10, 16), brickMat);
+          body.position.y = 5;
+          body.castShadow = true; body.receiveShadow = true;
+          const roof = new THREE.Mesh(new THREE.ConeGeometry(20, 5.2, 4), roofSnowMat);
+          roof.rotation.y = Math.PI / 4;
+          roof.scale.set(1.02, 1, 0.62);
+          roof.position.y = 12.6;
+          wh.add(body, roof);
+          for (let wi = -1; wi <= 1; wi++) {
+            const w = new THREE.Mesh(new THREE.PlaneGeometry(2.6, 3.2), winGlowMat);
+            w.position.set(wi * 7.5, 5.5, 8.06);
+            wh.add(w);
+          }
+          wh.position.set(wx, 2.4, -238);
+          customCityGroup.add(wh);
+        });
+
+        // Distant docked white winter ferry in the bay (purely scenic backdrop)
+        const ferry = new THREE.Group();
+        ferry.userData.noCollide = true;
+        const hull = new THREE.Mesh(new THREE.BoxGeometry(110, 12, 22), new THREE.MeshStandardMaterial({ color: 0x16324f, roughness: 0.5 }));
+        const deck = new THREE.Mesh(new THREE.BoxGeometry(88, 12, 18), new THREE.MeshStandardMaterial({ color: 0xf4f8ff, roughness: 0.45 }));
+        deck.position.set(0, 11, 0);
+        const cabinGlow = new THREE.Mesh(new THREE.BoxGeometry(74, 2.2, 18.4), winGlowMat);
+        cabinGlow.position.set(0, 12.5, 0);
+        const funnel = new THREE.Mesh(new THREE.CylinderGeometry(3.2, 4.2, 10, 10), new THREE.MeshStandardMaterial({ color: 0xd93829, roughness: 0.5 }));
+        funnel.position.set(-14, 20, 0);
+        ferry.add(hull, deck, cabinGlow, funnel);
+        ferry.traverse(c => { c.userData.noCollide = true; });
+        ferry.position.set(-20, 4.5, -420);
+        ferry.rotation.y = 0.14;
+        customCityGroup.add(ferry);
+
+        // 3. Terraced Hillside CC0 GLB Buildings with Stone Retaining Plinths (jump from upper street onto lower roofs!)
+        const plinthMat = new THREE.MeshStandardMaterial({ color: 0x6b7482, roughness: 0.9 });
+        let sSeed = 20261;
+        const sRand = () => { sSeed = (sSeed * 16807) % 2147483647; return (sSeed - 1) / 2147483646; };
+
+        const blockCols = [-112, -48, -26, 26, 48, 112];
+        const zBands = [
+          [278, 305], [174, 236], [64, 126], [-46, 16], [-156, -94]
+        ];
+        for (let bi = 0; bi < zBands.length; bi++) {
+          const [zMin, zMax] = zBands[bi];
+          const steps = bi === 0 ? 1 : 2;
+          for (let si = 0; si < steps; si++) {
+            const bz = steps === 1 ? (zMin + zMax) * 0.5 : (zMin + 13 + si * 34);
+            for (let ci = 0; ci < blockCols.length; ci++) {
+              const bx = blockCols[ci] + (sRand() - 0.5) * 3.5;
+              const baseY = slopeTownHeight(bx, bz);
+              const downhillY = slopeTownHeight(bx, bz - 11);
+              const plinthH = Math.max(4.5, (baseY - downhillY) + 4.0);
+
+              // Stone retaining terrace wall anchoring every building into the steep hill
+              const plinth = new THREE.Mesh(new THREE.BoxGeometry(19.5, plinthH, 21.5), plinthMat);
+              plinth.position.set(bx, baseY - plinthH * 0.5 + 0.4, bz);
+              plinth.receiveShadow = true; plinth.castShadow = true;
+              customCityGroup.add(plinth);
+
+              if (sRand() < 0.14) {
+                const tr = treesAsset.wrap.clone();
+                tr.position.set(bx, baseY + 0.3, bz);
+                tr.scale.set(17 / treesAsset.sz.x, 7.2, 17 / treesAsset.sz.z);
+                tr.rotation.y = Math.floor(sRand() * 4) * (Math.PI / 2);
+                customCityGroup.add(tr);
+              } else {
+                const pick = bldgAssets[Math.floor(sRand() * bldgAssets.length)];
+                const inst = pick.wrap.clone();
+                inst.position.set(bx, baseY + 0.35, bz);
+                const isGarage = pick === bldgAssets[4];
+                // Low-to-mid charming port-town heights so upper streets overlook lower rooftops & the bay!
+                const hMult = isGarage ? 2.6 : (5.5 + sRand() * 5.2);
+                inst.scale.set(17.5 / pick.sz.x, hMult, 17.5 / pick.sz.z);
+                inst.rotation.y = Math.floor(sRand() * 4) * (Math.PI / 2);
+                customCityGroup.add(inst);
+              }
+            }
+          }
+        }
+
+        // Hilltop Observatory Fountain Plaza at the top of central Hachiman-zaka Avenue (z = +302)
+        const topPlaza = fountainAsset.wrap.clone();
+        topPlaza.position.set(0, slopeTownHeight(0, 302) + 0.2, 302);
+        topPlaza.scale.set(22 / fountainAsset.sz.x, 4.5, 22 / fountainAsset.sz.z);
+        customCityGroup.add(topPlaza);
+
+        // Warm Hokkaido-style winter avenue streetlamps lining all 3 downhill avenues
+        const poleMat = new THREE.MeshStandardMaterial({ color: 0x2a3342, roughness: 0.6, metalness: 0.5 });
+        const lampGeo = new THREE.SphereGeometry(0.42, 8, 6);
+        const poleGeo = new THREE.CylinderGeometry(0.11, 0.16, 6.4, 6);
+        for (let z = -190; z <= 280; z += 36) {
+          for (let a = 0; a < AVE_XS.length; a++) {
+            const ax = AVE_XS[a];
+            for (const side of [-1, 1]) {
+              const lx = ax + side * 10.6;
+              const ly = slopeTownHeight(lx, z);
+              const pole = new THREE.Mesh(poleGeo, poleMat);
+              pole.position.set(lx, ly + 3.1, z);
+              pole.userData.noCollide = true;
+              const bulb = new THREE.Mesh(lampGeo, winGlowMat);
+              bulb.position.set(lx, ly + 6.4, z);
+              bulb.userData.noCollide = true;
+              customCityGroup.add(pole, bulb);
+            }
+          }
+        }
+
+        // 4. Real 3D steep hill drives skiing -> default world tilt = 0°!
+        glbTiltDeg = 0;
+        enterGlbMode(false);
+        buildGlbColliderIndex();
+
+        // Spawn right at the top of the grand central Hachiman-zaka Avenue overlooking the entire town & winter harbor!
+        glbSpawn = { x: 0, y: slopeTownHeight(0, 286) + 0.5, z: 286, heading: 0 };
+        glbSpawnRoof = { x: -26, y: slopeTownHeight(-26, 220) + 12.5, z: 220, heading: 0.18 };
+
+        // Populate hillside avenue & cross-street road points for cars, taxis, buses, bikes & walkers!
+        glbRoadPoints = [];
+        for (let a = 0; a < AVE_XS.length; a++) {
+          const ax = AVE_XS[a];
+          for (let z = -195; z <= 275; z += 26) {
+            glbRoadPoints.push({ x: ax, y: slopeTownHeight(ax, z) + 0.2, z, heading: 0, clear: 26 });
+          }
+        }
+        for (let i = 0; i < CROSS_ZS.length; i++) {
+          const cz = CROSS_ZS[i];
+          for (let x = -110; x <= 110; x += 26) {
+            glbRoadPoints.push({ x, y: slopeTownHeight(x, cz) + 0.2, z: cz, heading: Math.PI / 2, clear: 26 });
+          }
+        }
+        spawnInGlb(false);
+
+        setPresetUI('preset-slope-town');
+        glbStatus.textContent = '坂の港町・函館/小樽風（実地形標高差115m・3本の急坂大通り＆赤レンガ港湾）へスポーンしました！';
+        showCallout('SLOPE PORT TOWN');
+        rebuildTraffic('city-glb');
+      } catch (err) {
+        handleGlbLoadError(err, '坂の港町');
+      }
+    }
+
     async function loadKenneyCityPreset() {
       glbStatus.textContent = IS_FILE_PROTO
         ? 'Kenney CC0 都市街区（8種GLB）を公式オープンURLから構築中...'
@@ -2271,6 +2613,7 @@ AIのアプローチ:
       showCallout('ALPINE AVENUE');
     };
     document.getElementById('preset-resort').onclick = loadSkiResortPreset;
+    document.getElementById('preset-slope-town').onclick = loadSlopePortTownPreset;
     document.getElementById('preset-kenney').onclick = loadKenneyCityPreset;
     document.getElementById('load-btn').onclick = () => document.getElementById('file-input').click();
     document.getElementById('file-input').onchange = e => { loadGlbFromFile(e.target.files[0]); e.target.value = ''; };
@@ -3215,17 +3558,19 @@ AIのアプローチ:
             if (gh) a.y += (gh.y - a.y) * Math.min(1, dt * 12);
           }
         } else {
-          // Autonomous road-following inside PLATEAU / Kenney / custom GLB!
+          // Autonomous road-following inside PLATEAU / Slope Port Town / Kenney / custom GLB!
           const lookDist = a.type === 'car' ? 8.5 : (a.type === 'bike' ? 5.5 : 3.2);
-          const wallDist = castCameraRayGlb(a.x, a.y + 0.9, a.z, fX, 0, fZ, lookDist);
-          const aheadG = sampleGroundPoint(a.x + fX * lookDist * 0.7, a.z + fZ * lookDist * 0.7, a.y + 3.0);
-          const blocked = wallDist < lookDist * 0.85 || !aheadG || (a.type === 'car' && glbRoadPoints.length > 8 && !aheadG.isRoad && Math.abs(aheadG.y - a.y) > 0.6);
+          const fY = Math.sin(-(a.pitch || 0));
+          // wallsOnly=true prevents uphill roads on steep hills from triggering false wall blocks!
+          const wallDist = castCameraRayGlb(a.x, a.y + 1.15, a.z, fX, fY, fZ, lookDist, true);
+          const aheadG = sampleGroundPoint(a.x + fX * lookDist * 0.7, a.z + fZ * lookDist * 0.7, a.y + 4.8);
+          const blocked = wallDist < lookDist * 0.85 || !aheadG || (a.type === 'car' && glbRoadPoints.length > 8 && !aheadG.isRoad && Math.abs(aheadG.y - a.y) > 0.75);
 
           if (blocked && a.turnCd <= 0) {
             // Probe left (+90°) and right (-90°) to turn cleanly down intersecting street!
             const hL = a.heading - Math.PI / 2, hR = a.heading + Math.PI / 2;
-            const cL = castCameraRayGlb(a.x, a.y + 0.9, a.z, Math.sin(hL), 0, -Math.cos(hL), 18);
-            const cR = castCameraRayGlb(a.x, a.y + 0.9, a.z, Math.sin(hR), 0, -Math.cos(hR), 18);
+            const cL = castCameraRayGlb(a.x, a.y + 1.15, a.z, Math.sin(hL), 0, -Math.cos(hL), 18, true);
+            const cR = castCameraRayGlb(a.x, a.y + 1.15, a.z, Math.sin(hR), 0, -Math.cos(hR), 18, true);
             if (Math.max(cL, cR) > 6.5) {
               a.heading = (cL > cR + 1.0) ? hL : (cR > cL + 1.0 ? hR : (Math.random() < 0.5 ? hL : hR));
             } else {
@@ -3234,9 +3579,9 @@ AIのアプローチ:
             a.turnCd = 0.75;
           } else if (!blocked) {
             a.x = nx; a.z = nz;
-            const curG = sampleGroundPoint(a.x, a.z, a.y + 2.5);
+            const curG = sampleGroundPoint(a.x, a.z, a.y + 4.2);
             if (curG) {
-              const targetPitch = THREE.MathUtils.clamp(-(curG.nx * fX + curG.nz * fZ) / Math.max(0.5, curG.ny), -0.35, 0.35);
+              const targetPitch = THREE.MathUtils.clamp(-(curG.nx * fX + curG.nz * fZ) / Math.max(0.5, curG.ny), -0.42, 0.42);
               a.pitch = THREE.MathUtils.lerp(a.pitch || 0, targetPitch, Math.min(1, dt * 8));
               a.y += (curG.y - a.y) * Math.min(1, dt * 14);
             }
