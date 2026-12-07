@@ -183,6 +183,33 @@ button{font-family:inherit;cursor:pointer;border:none}
   .apple-stage img{width:176px;height:176px}
   .apple-stage .st-nav{justify-content:center}
 }
+.apple-gate{
+  margin-top:12px;padding:22px 18px;border-radius:13px;text-align:center;
+  background:radial-gradient(420px 180px at 50% 0%,rgba(68,215,196,.12),transparent 70%),rgba(11,15,30,.76);
+  border:1px dashed rgba(124,140,255,.38);
+}
+.apple-gate .ag-step{
+  display:inline-block;font-size:.72rem;letter-spacing:.14em;font-weight:700;
+  color:var(--acc2);background:rgba(68,215,196,.12);border:1px solid rgba(68,215,196,.28);
+  padding:3px 10px;border-radius:99px;margin-bottom:10px;
+}
+.apple-gate .ag-prompt{font-size:1rem;font-weight:700;color:var(--txt);line-height:1.6}
+.apple-gate .ag-sub{font-size:.84rem;color:var(--sub);margin-top:6px;line-height:1.6}
+.apple-gate .ag-btn{
+  margin-top:16px;display:inline-flex;align-items:center;justify-content:center;gap:6px;
+  padding:11px 22px;border-radius:11px;font-size:.9rem;font-weight:700;color:var(--txt);
+  background:rgba(124,140,255,.2);border:1px solid rgba(124,140,255,.55);
+  transition:background .15s,transform .15s,border-color .15s;
+}
+.apple-gate .ag-btn:hover{background:rgba(124,140,255,.34);border-color:var(--acc2);transform:translateY(-1px)}
+.apple-showcase{animation:appleFade .28s ease}
+@keyframes appleFade{from{opacity:0;transform:translateY(4px)}to{opacity:1;transform:none}}
+.apple-bar{display:flex;justify-content:space-between;align-items:center;gap:8px;margin-top:10px;flex-wrap:wrap}
+.apple-hide{
+  background:transparent;border:1px solid var(--line);color:var(--sub);
+  border-radius:8px;padding:4px 10px;font-size:.74rem;font-weight:600;transition:color .14s,border-color .14s
+}
+.apple-hide:hover{color:var(--txt);border-color:var(--acc)}
 
 /* quiz calibration drawer */
 .ref-drawer{
@@ -262,9 +289,20 @@ footer{text-align:center;font-size:.72rem;color:var(--sub);margin-top:26px;line-
 
   <div class="card">
     <h2><span class="dot"></span>鮮明度の5段階イメージ（赤いリンゴの例）</h2>
-    <p class="muted">まず一度、頭の中で「赤いリンゴ」を思い浮かべてから、下の1〜5と見比べてみてください。各段階をタップすると拡大して違いを確認できます。</p>
-    <div class="apple-grid" id="apple-grid" role="tablist" aria-label="赤いリンゴの鮮明度5段階見本"></div>
-    <div class="apple-stage" id="apple-stage" aria-live="polite"></div>
+    <div class="apple-gate" id="apple-gate">
+      <div class="ag-step">STEP 1・まずは想像してみる</div>
+      <div class="ag-prompt">画像を見る前に、頭の中で「赤いリンゴ」を5秒ほど思い浮かべてみてください。</div>
+      <div class="ag-sub">色・輪郭・ツヤや葉っぱは見えましたか？ それとも言葉や知識だけでしたか？<br>先に見本を見ると自分の見え方がわかりにくくなるため、想像してから開いてください。</div>
+      <button type="button" class="ag-btn" id="apple-reveal">思い浮かべたので 1〜5 の見本を見る</button>
+    </div>
+    <div class="apple-showcase hidden" id="apple-showcase">
+      <div class="apple-bar">
+        <span class="muted" style="font-size:.84rem">いま頭の中に浮かんだ映像は、1〜5のどれに一番近いですか？（タップで拡大）</span>
+        <button type="button" class="apple-hide" id="apple-hide">見本を隠す</button>
+      </div>
+      <div class="apple-grid" id="apple-grid" role="tablist" aria-label="赤いリンゴの鮮明度5段階見本"></div>
+      <div class="apple-stage" id="apple-stage" aria-live="polite"></div>
+    </div>
     <p class="muted" style="margin-top:10px;font-size:.8rem">※この見本は5段階の評価基準をそろえるための例です。本編の4場面では視覚的な先入観を避けるため画像を表示せず、ご自身の頭の中だけで思い浮かべます。</p>
   </div>
 
@@ -532,6 +570,12 @@ const show = id => {
 };
 
 /* ---------------- リンゴ見本描画 ---------------- */
+function setAppleRevealed(open){
+  $("apple-gate").classList.toggle("hidden", open);
+  $("apple-showcase").classList.toggle("hidden", !open);
+  if (open) renderAppleShowcase();
+}
+
 function renderAppleShowcase(){
   const grid = $("apple-grid");
   grid.innerHTML = "";
@@ -732,8 +776,11 @@ function saveHistory(total, name){
 }
 
 /* ---------------- イベント ---------------- */
-renderAppleShowcase();
+setAppleRevealed(false);
 renderQuizRef();
+
+$("apple-reveal").onclick = () => setAppleRevealed(true);
+$("apple-hide").onclick = () => setAppleRevealed(false);
 
 $("go").onclick = () => { scene = 0; $("quiz-ref").open = false; renderScene(); show("s-quiz"); };
 
@@ -751,6 +798,7 @@ $("finish").onclick = renderResult;
 
 $("again").onclick = () => {
   ans.fill(0); bAns.fill(0); scene = 0;
+  setAppleRevealed(false);
   show("s-intro");
 };
 
