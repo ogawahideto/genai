@@ -26,7 +26,10 @@ import UselessProofs
 -- 4. 蛙の子は蛙 / 鳶が鷹を生む
 #print axioms kaeru_no_ko_wa_kaeru
 #print axioms tobi_ga_taka_wo_umu
+#print axioms taka_no_ko_wa_taka
 #print axioms eien_ni_kaeru
+#print axioms tobi_no_shison_wa_taka
+#print axioms tobi_no_kakei_ni_tobi_wa_inai
 
 -- 5. 負けるが勝ち
 #print axioms shouhai_wa_kubetsu_dekinai
@@ -36,6 +39,12 @@ import UselessProofs
 
 -- 7. 塵も積もれば山となる
 #print axioms chiri_mo_tsumoreba
+
+-- 8. 瓢箪から駒
+#print axioms hyoutan_kara_koma
+#print axioms oni_ga_deru_ka_ja_ga_deru_ka
+#print axioms kara_hyoutan_kara_nandemo
+#print axioms kara_hyoutan_wa_te_ni_hairanai
 
 -- 参考: 以前の先延ばし定理
 #print axioms baka_yarou

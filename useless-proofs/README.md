@@ -26,11 +26,28 @@ lake build
 | `uso_kara_deta_makoto` | 嘘から出たまこと | 爆発律 (ex falso quodlibet) の日本語表現 |
 | `ochinai_mono_wa_saru_de_nai` | 猿も木から落ちる | 対偶: 一度も木から落ちない者は猿ではない |
 | `kaeru_no_ko_wa_kaeru` | 蛙の子は蛙 | 公理ではなく定理として証明できる |
-| `tobi_ga_taka_wo_umu` | 鳶が鷹を生む | 上と同時に成り立つ。諺体系が救われる稀な例 |
 | `eien_ni_kaeru` | 蛙の子は蛙（帰納） | 百万代後の子孫も蛙である |
+| `tobi_ga_taka_wo_umu` | 鳶が鷹を生む | 上と同時に成り立つ。諺体系が救われる稀な例 |
+| `taka_no_ko_wa_taka` | 鷹の子は鷹 | 例外は一代限り。**例外は遺伝しない** |
+| `tobi_no_shison_wa_taka` | 鳶が鷹を生む（帰納） | 鳶鷹不可逆定理。子孫は一代目以降すべて鷹 |
+| `tobi_no_kakei_ni_tobi_wa_inai` | 同上 | 鳶絶滅定理。鳶の家系に二代目以降の鳶はいない |
 | `shouhai_wa_kubetsu_dekinai` | 負けるが勝ち | 商集合が一点に潰れ、勝敗の概念が消滅する |
 | `tamashii_hirei` | 一寸の虫にも五分の魂 | 魂は体長の 5 倍（分）。一億寸の虫には五億分の魂 |
 | `chiri_mo_tsumoreba` | 塵も積もれば山となる | これは諺が正しい。必要な粒数も取り出せる |
+| `hyoutan_kara_koma` | 瓢箪から駒 | 中身の型を隠した存在型。駒入り瓢箪は実在する |
+| `oni_ga_deru_ka_ja_ga_deru_ka` | 鬼が出るか蛇が出るか | 外側の型だけでは中身を知れない（情報隠蔽） |
+| `kara_hyoutan_wa_te_ni_hairanai` | 瓢箪から駒（成立条件） | 空の瓢箪からは何でも出る。ただしその瓢箪は存在しない |
+
+### [UselessProofs/ExpectedFailures.lean](UselessProofs/ExpectedFailures.lean)
+
+諺の面白い部分は、証明が通ることではなく**通らないこと**にある。`#guard_msgs` で
+「このコードは書けない」ことを回帰テストとして固定している。期待したエラーが
+出なければビルドが失敗する。
+
+| 書けないコード | 諺 | 出るエラー |
+| --- | --- | --- |
+| `(h : Hyoutan) → Koma` | 瓢箪から駒 | `h.mono has type h.nakami but is expected to have type Koma` |
+| `ko .taka = .tobi` | 鷹が鳶を生む | `Tactic decide proved that the proposition ... is false` |
 
 ### [UselessProofs/Basic.lean](UselessProofs/Basic.lean)
 
@@ -61,14 +78,21 @@ lake env lean UselessProofs/Audit.lean
 'ochinai_mono_wa_saru_de_nai' depends on axioms: [saru_mo_ki_kara_ochiru]
 'kaeru_no_ko_wa_kaeru' does not depend on any axioms
 'tobi_ga_taka_wo_umu' does not depend on any axioms
+'taka_no_ko_wa_taka' does not depend on any axioms
 'eien_ni_kaeru' does not depend on any axioms
+'tobi_no_shison_wa_taka' does not depend on any axioms
+'tobi_no_kakei_ni_tobi_wa_inai' does not depend on any axioms
 'shouhai_wa_kubetsu_dekinai' depends on axioms: [Quot.sound]
 'tamashii_hirei' depends on axioms: [propext, Quot.sound]
 'chiri_mo_tsumoreba' depends on axioms: [propext, Quot.sound]
+'hyoutan_kara_koma' does not depend on any axioms
+'oni_ga_deru_ka_ja_ga_deru_ka' does not depend on any axioms
+'kara_hyoutan_kara_nandemo' does not depend on any axioms
+'kara_hyoutan_wa_te_ni_hairanai' does not depend on any axioms
 'baka_yarou' depends on axioms: [Ashita, Yaru, ashita_yarou]
 ```
 
-監査から分かったこと: **「嘘から出たまこと」「蛙の子は蛙」「鳶が鷹を生む」は
-公理ゼロで成り立つ**。つまり日本の諺のうちこの 3 つは、何も仮定せずに
-無条件で正しい。一方「負けるが勝ち」は Lean 自身の公理 `Quot.sound` を
-借りないと主張できない。
+監査から見えてきた法則: **公理を必要としない諺は無矛盾で、公理を要求する諺が
+矛盾を持ち込む。** 鳶・鷹・蛙・瓢箪の一族はすべて公理ゼロで成り立っており、
+何も仮定せずに無条件で正しい。一方「二度あることは三度ある」と「三度目の正直」は
+公理として置くほかなく、その瞬間に体系が爆発する。

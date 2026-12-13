@@ -85,6 +85,10 @@ theorem kaeru_no_ko_wa_kaeru (x : Ikimono) (h : Kaeru x) : Kaeru (ko x) := by
     つまりこの 2 つの諺は矛盾しない（親が違うので）。諺体系が救われる稀な例。 -/
 theorem tobi_ga_taka_wo_umu : ko .tobi = .taka := rfl
 
+/-- 鷹の子は鷹。つまり「鳶が鷹を生む」という例外は一代限りで、
+    翌代からは「蛙の子は蛙」型の法則に回収される。**例外は遺伝しない。** -/
+theorem taka_no_ko_wa_taka : ko .taka = .taka := rfl
+
 /-- `n` 代後の子孫。 -/
 def shison : Nat → Ikimono → Ikimono
   | 0,     x => x
@@ -100,6 +104,22 @@ theorem eien_ni_kaeru (x : Ikimono) (h : Kaeru x) : ∀ n, Kaeru (shison n x) :=
 /-- 系: 百万代後の子孫も蛙である。 -/
 example (x : Ikimono) (h : Kaeru x) : Kaeru (shison 1000000 x) :=
   eien_ni_kaeru x h 1000000
+
+/-- **鳶鷹不可逆定理**: 鳶の子孫は、一代目以降すべて鷹である。
+    「鳶が鷹を生む」は一度起きると取り消せない。 -/
+theorem tobi_no_shison_wa_taka (n : Nat) : shison (n + 1) .tobi = .taka := by
+  induction n with
+  | zero      => rfl
+  | succ k ih =>
+    show ko (shison (k + 1) .tobi) = .taka
+    rw [ih]
+    exact taka_no_ko_wa_taka
+
+/-- **鳶絶滅定理**: 鳶の家系に、二代目以降の鳶は一羽も存在しない。
+    諺は幸運を語っているが、実際には鳶が血統から消える話である。 -/
+theorem tobi_no_kakei_ni_tobi_wa_inai (n : Nat) : shison (n + 1) .tobi ≠ .tobi := by
+  rw [tobi_no_shison_wa_taka]
+  decide
 
 /-! ## 5. 負けるが勝ち
 
@@ -164,3 +184,58 @@ theorem chiri_mo_tsumoreba (yama : Nat) : ∃ n : Nat, n * 1 > yama :=
 
 /-- 系: 構成的な証明なので、必要な粒数が取り出せる。 -/
 example : (1000 + 1) * 1 > 1000 := by omega
+
+/-! ## 8. 瓢箪から駒
+
+  瓢箪の中身の型は、開けるまで分からない。これは型理論でいう存在型
+  （中身の型を隠した構造体）そのものである。
+-/
+
+/-- 将棋の駒。 -/
+inductive Koma where
+  | keima
+  | kyousha
+  deriving DecidableEq
+
+/-- 蛇。 -/
+inductive Ja where
+  | ja
+
+/-- 中身の型が隠された瓢箪。外から見える型は `Hyoutan` だけで、
+    中に何が入っているかは型レベルでは分からない。 -/
+structure Hyoutan where
+  nakami : Type
+  mono   : nakami
+
+/-- 駒が入った瓢箪。 -/
+def komairi : Hyoutan := ⟨Koma, .keima⟩
+
+/-- 蛇が入った瓢箪。 -/
+def jairi : Hyoutan := ⟨Ja, .ja⟩
+
+/-- **瓢箪から駒定理**: 駒が入った瓢箪は実在する。 -/
+theorem hyoutan_kara_koma : ∃ h : Hyoutan, h.nakami = Koma := ⟨komairi, rfl⟩
+
+/-- 諺「鬼が出るか蛇が出るか」。中身の型が異なる瓢箪が同じ `Hyoutan` 型として
+    共存するので、外側の型を見ただけでは中身を知ることができない。
+    これが情報隠蔽であり、`Hyoutan → Koma` という関数が書けない理由でもある
+    （書くと型エラーになる。`ExpectedFailures.lean` 参照）。 -/
+theorem oni_ga_deru_ka_ja_ga_deru_ka :
+    komairi.nakami = Koma ∧ jairi.nakami = Ja := ⟨rfl, rfl⟩
+
+/-! ### 瓢箪から駒が出る条件
+
+  中身が空の瓢箪からは、駒に限らず何でも出てくる。ただしその瓢箪は
+  手に入らない。つまり「瓢箪から駒」が成立する条件は、瓢箪の非存在である。
+-/
+
+/-- 中身が空の瓢箪。 -/
+abbrev KaraHyoutan := Empty
+
+/-- **空瓢箪定理**: 空の瓢箪からは、駒に限らず任意の型のものが出てくる。 -/
+def kara_hyoutan_kara_nandemo (α : Type) (h : KaraHyoutan) : α := h.elim
+
+/-- ただし空の瓢箪は手に入らない。
+    すなわち「瓢箪から駒」が起きる条件は、その瓢箪が存在しないことである。 -/
+theorem kara_hyoutan_wa_te_ni_hairanai : ¬ Nonempty KaraHyoutan :=
+  fun ⟨h⟩ => h.elim
