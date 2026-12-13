@@ -239,3 +239,118 @@ def kara_hyoutan_kara_nandemo (α : Type) (h : KaraHyoutan) : α := h.elim
     すなわち「瓢箪から駒」が起きる条件は、その瓢箪が存在しないことである。 -/
 theorem kara_hyoutan_wa_te_ni_hairanai : ¬ Nonempty KaraHyoutan :=
   fun ⟨h⟩ => h.elim
+
+/-! ## 9. 嘘つきは泥棒の始まり
+
+  「X は Y の始まり」という諺の形は、そのまま一歩の関係を定める。
+  関係を定めたからには推移閉包が取れる。取ると、どこまでも行ける。
+-/
+
+inductive Tsumi where
+  | uso       -- 嘘
+  | dorobou   -- 泥棒
+  | goutou    -- 強盗
+  | satsujin  -- 殺人
+  | shikei    -- 死刑
+  deriving DecidableEq
+
+/-- 「x は y の始まり」の一歩。一行目が諺そのもので、
+    以下は同じ語法を素直に延長しただけのもの。 -/
+inductive Hajimari : Tsumi → Tsumi → Prop where
+  | uso_wa_dorobou      : Hajimari .uso      .dorobou
+  | dorobou_wa_goutou   : Hajimari .dorobou  .goutou
+  | goutou_wa_satsujin  : Hajimari .goutou   .satsujin
+  | satsujin_wa_shikei  : Hajimari .satsujin .shikei
+
+/-- `Hajimari` の推移閉包。「x は何段か経て y の始まり」。 -/
+inductive Tsuzuku : Tsumi → Tsumi → Prop where
+  | base : Hajimari x y → Tsuzuku x y
+  | step : Hajimari x y → Tsuzuku y z → Tsuzuku x z
+
+/-- **嘘つき死刑定理**: 嘘つきは死刑の始まりである。 -/
+theorem usotsuki_wa_shikei_no_hajimari : Tsuzuku .uso .shikei :=
+  .step .uso_wa_dorobou
+    (.step .dorobou_wa_goutou
+      (.step .goutou_wa_satsujin
+        (.base .satsujin_wa_shikei)))
+
+/-- 推移閉包は推移的である。つまり「始まり」の諺はいくらでも連結できる。 -/
+theorem tsuzuku_trans {x y z : Tsumi} (h₁ : Tsuzuku x y) (h₂ : Tsuzuku y z) :
+    Tsuzuku x z := by
+  induction h₁ with
+  | base h      => exact .step h h₂
+  | step h _ ih => exact .step h (ih h₂)
+
+/-! ## 10. 石の上にも三年
+
+  諺は忍耐を説いているが、形式化すると石は不動点であり、
+  何年座っていても何も起こらないことが証明される。
+-/
+
+inductive Mono where
+  | ishi    -- 石
+  | hotoke  -- 悟りを開いた姿
+  deriving DecidableEq
+
+/-- 石の上に一年座る。 -/
+def suwaru (x : Mono) : Mono := x
+
+/-- 座っても何も変わらない。`suwaru` は恒等関数であり、
+    すべての `Mono` がその不動点である。 -/
+theorem suwatte_mo_kawaranai (x : Mono) : suwaru x = x := rfl
+
+/-- 石の上で `n` 年過ごした結果。 -/
+def ishi_no_ue : Nat → Mono
+  | 0     => .ishi
+  | n + 1 => suwaru (ishi_no_ue n)
+
+/-- **石不変定理**: 石の上に何年座っても、石は石のままである。 -/
+theorem ishi_wa_ishi (n : Nat) : ishi_no_ue n = .ishi := by
+  induction n with
+  | zero      => rfl
+  | succ k ih =>
+    show suwaru (ishi_no_ue k) = .ishi
+    rw [suwatte_mo_kawaranai]
+    exact ih
+
+/-- 系: 三年座っても石である。 -/
+example : ishi_no_ue 3 = .ishi := ishi_wa_ishi 3
+
+/-- 系: 一万年座っても石である。三年という数字に特別な意味はない。 -/
+example : ishi_no_ue 10000 = .ishi := ishi_wa_ishi 10000
+
+/-- **悟り不可能定理**: 石の上に何年座っても、悟りを開くことはない。 -/
+theorem satori_wa_hirakenai (n : Nat) : ishi_no_ue n ≠ .hotoke := by
+  rw [ishi_wa_ishi]
+  decide
+
+/-! ## 11. 君子危うきに近寄らず × 虎穴に入らずんば虎子を得ず
+
+  この 2 つは単体では矛盾しない。しかし「立派な人物が成果を上げている」
+  という、誰もが疑わない第三の前提を足すと矛盾する。
+  これが諺体系における第二の爆発である。
+-/
+
+opaque Kunshi : String → Prop   -- 君子である
+opaque Hairu  : String → Prop   -- 虎穴に入る
+opaque Eru    : String → Prop   -- 虎子を得る
+
+/-- 諺「君子危うきに近寄らず」。君子は虎穴に入らない。 -/
+axiom kunshi_ayauki_ni_chikayorazu (x : String) : Kunshi x → ¬ Hairu x
+
+/-- 諺「虎穴に入らずんば虎子を得ず」。入らない者は得られない。 -/
+axiom koketsu_ni_irazunba_koji_wo_ezu (x : String) : ¬ Hairu x → ¬ Eru x
+
+/-- **君子不在定理**: 虎子を得た君子は存在しない。
+    すなわち、成果を上げた立派な人物はこの世にいない。 -/
+theorem eta_kunshi_wa_inai (x : String) (hk : Kunshi x) : ¬ Eru x :=
+  koketsu_ni_irazunba_koji_wo_ezu x (kunshi_ayauki_ni_chikayorazu x hk)
+
+/-- **第二の爆発定理**: 立派な人物が成果を上げていると認めた瞬間、
+    諺体系から任意の命題が導ける。 -/
+theorem kotowaza_bakuhatsu_2 (x : String) (hk : Kunshi x) (he : Eru x) (P : Prop) : P :=
+  absurd he (eta_kunshi_wa_inai x hk)
+
+/-- 系: 成功した君子を一人でも認めると 1 = 2 である。 -/
+example (x : String) (hk : Kunshi x) (he : Eru x) : (1 : Nat) = 2 :=
+  kotowaza_bakuhatsu_2 x hk he _

@@ -37,6 +37,12 @@ lake build
 | `hyoutan_kara_koma` | 瓢箪から駒 | 中身の型を隠した存在型。駒入り瓢箪は実在する |
 | `oni_ga_deru_ka_ja_ga_deru_ka` | 鬼が出るか蛇が出るか | 外側の型だけでは中身を知れない（情報隠蔽） |
 | `kara_hyoutan_wa_te_ni_hairanai` | 瓢箪から駒（成立条件） | 空の瓢箪からは何でも出る。ただしその瓢箪は存在しない |
+| `usotsuki_wa_shikei_no_hajimari` | 嘘つきは泥棒の始まり | 推移閉包で死刑まで到達する |
+| `tsuzuku_trans` | 同上 | 「始まり」の諺はいくらでも連結できる |
+| `ishi_wa_ishi` | 石の上にも三年 | 石不変定理。何年座っても石は石 |
+| `satori_wa_hirakenai` | 同上 | 悟り不可能定理。三年という数字に特別な意味はない |
+| `eta_kunshi_wa_inai` | 君子危うきに近寄らず × 虎穴に入らずんば虎子を得ず | 君子不在定理。成果を上げた立派な人物はいない |
+| `kotowaza_bakuhatsu_2` | 同上 | 第二の爆発。成功した君子を一人認めると `1 = 2` |
 
 ### [UselessProofs/ExpectedFailures.lean](UselessProofs/ExpectedFailures.lean)
 
@@ -54,6 +60,21 @@ lake build
 | 定理 | 内容 |
 | --- | --- |
 | `baka_yarou` | 「明日やろう」と思った人は、以後いかなる日にも実行しない |
+
+## ダウンロード用の単体ファイル
+
+`dist/` には、プロジェクトなしで `lean` 一発にかけられる版を置いてある。
+
+```bash
+python make-standalone.py        # dist/ を再生成
+lean dist/kotowaza-all-in-one.lean
+```
+
+| ファイル | 内容 |
+| --- | --- |
+| `dist/kotowaza-all-in-one.lean` | 全定理 + 公理監査。これ 1 ファイルで完結する |
+| `dist/kotowaza-axioms.lean` | 諺を公理として書き下したものだけ |
+| `dist/audit.txt` | 公理監査の実行結果 |
 
 ## 言い訳監査システム
 
@@ -89,10 +110,22 @@ lake env lean UselessProofs/Audit.lean
 'oni_ga_deru_ka_ja_ga_deru_ka' does not depend on any axioms
 'kara_hyoutan_kara_nandemo' does not depend on any axioms
 'kara_hyoutan_wa_te_ni_hairanai' does not depend on any axioms
+'usotsuki_wa_shikei_no_hajimari' does not depend on any axioms
+'tsuzuku_trans' does not depend on any axioms
+'suwatte_mo_kawaranai' does not depend on any axioms
+'ishi_wa_ishi' does not depend on any axioms
+'satori_wa_hirakenai' does not depend on any axioms
+'eta_kunshi_wa_inai' depends on axioms: [koketsu_ni_irazunba_koji_wo_ezu, kunshi_ayauki_ni_chikayorazu]
+'kotowaza_bakuhatsu_2' depends on axioms: [koketsu_ni_irazunba_koji_wo_ezu, kunshi_ayauki_ni_chikayorazu]
 'baka_yarou' depends on axioms: [Ashita, Yaru, ashita_yarou]
 ```
 
 監査から見えてきた法則: **公理を必要としない諺は無矛盾で、公理を要求する諺が
-矛盾を持ち込む。** 鳶・鷹・蛙・瓢箪の一族はすべて公理ゼロで成り立っており、
-何も仮定せずに無条件で正しい。一方「二度あることは三度ある」と「三度目の正直」は
-公理として置くほかなく、その瞬間に体系が爆発する。
+矛盾を持ち込む。** 鳶・鷹・蛙・瓢箪・石・嘘つきの一族はすべて公理ゼロで成立して
+おり、何も仮定せずに無条件で正しい。一方、体系を爆発させる 2 つの矛盾ペアは
+どちらも公理として置くほかなく、置いた瞬間に任意の命題が導ける。
+
+爆発ペアは現在 2 組:
+
+1. 「二度あることは三度ある」× 「三度目の正直」 — 二度失敗すると爆発
+2. 「君子危うきに近寄らず」× 「虎穴に入らずんば虎子を得ず」 — 成功した君子を認めると爆発

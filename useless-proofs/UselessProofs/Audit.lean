@@ -46,5 +46,18 @@ import UselessProofs
 #print axioms kara_hyoutan_kara_nandemo
 #print axioms kara_hyoutan_wa_te_ni_hairanai
 
+-- 9. 嘘つきは泥棒の始まり
+#print axioms usotsuki_wa_shikei_no_hajimari
+#print axioms tsuzuku_trans
+
+-- 10. 石の上にも三年
+#print axioms suwatte_mo_kawaranai
+#print axioms ishi_wa_ishi
+#print axioms satori_wa_hirakenai
+
+-- 11. 君子危うきに近寄らず × 虎穴に入らずんば虎子を得ず
+#print axioms eta_kunshi_wa_inai
+#print axioms kotowaza_bakuhatsu_2
+
 -- 参考: 以前の先延ばし定理
 #print axioms baka_yarou
