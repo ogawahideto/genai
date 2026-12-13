@@ -158,9 +158,6 @@ This repository contains a collection of small, self-contained web applications 
 #### [世界三大〇〇クイズ - 3番目を当てよう！](world3/) (2025-09-05)
 クイズ・学習アプリケーション
 
-#### [諺とくだらない理論は無矛盾でない — Lean 4 による厳密な検証](useless-proofs/) (2026-12-13)
-日本の諺と「ドーナツはカロリーゼロ」級の理屈を定理証明支援系 Lean 4 で形式化。諺を全部信じると 1 = 2 が証明でき、ドーナツがカロリーゼロなら人体もカロリーゼロになることを厳密に示す。公理と証明はすべてダウンロード可能
-
 ### 🎵 音楽・エンターテイメント (Music & Entertainment)
 
 #### [おとモデム - 音でファイル転送](audio-modem/) (2026-09-27)
@@ -473,6 +470,9 @@ AI・チャットアプリケーション
 実験的アプリケーション
 
 #### [役に立たないアドベントカレンダー 2025](useless-advent-calendar/) (2025-12-01)
+実験的アプリケーション
+
+#### [桃太郎は強盗である — 諺・くだらない理論・昔話の Lean 4 による検証](useless-proofs/) (2026-12-13)
 実験的アプリケーション
 
 #### [GLOBE CUP 2026 — World Football Championship](world-football-2026/) (2026-06-27)
