@@ -109,3 +109,24 @@ import UselessProofs
 
 -- 9. 明日から本気出す理論
 #print axioms honki_wo_dasu_hi_wa_konai
+
+/-! ### 昔話の部 -/
+
+-- 1. 桃太郎 — 昔話の完全検証
+#print axioms ba_goukei_hozon
+#print axioms ba_keraibun_hozon
+#print axioms ba_dango_hozon
+#print axioms ba_akuji_hozon
+#print axioms ba_kerai_doubutsu
+#print axioms goukei_hozon
+#print axioms keraibun_hozon
+#print axioms dango_hozon
+#print axioms akuji_hozon
+#print axioms kerai_doubutsu
+#print axioms momotaro_kanzen_kenshou
+#print axioms seigi_no_mikata_wa_goutou
+#print axioms monogatari
+#print axioms medetashi_no_naiyou
+#print axioms goutou_kakutei
+#print axioms akuji_wa_katarite_ga_motekomu
+#print axioms kuwashii_katari_demo_goukei_wa_fuhen

@@ -1,12 +1,15 @@
 <!DOCTYPE html>
 <!--
 AI Model: Claude Opus 5 (Claude Code)
-User Prompt: Leanを使った、本当に役に立たない、くだらない証明をしたい / 日本の諺とか言い伝えとかを題材にできないか / すべてをGitHub Pagesで表示でき、公理と証明をダウンロードできるよう整理してください / 諺に限定してほしくなかった。ドーナツはカロリーゼロ理論、カレーは飲み物理論など、くだらない理論も証明してほしい
+User Prompt: Leanを使った、本当に役に立たない、くだらない証明をしたい / 日本の諺とか言い伝えとかを題材にできないか / すべてをGitHub Pagesで表示でき、公理と証明をダウンロードできるよう整理してください / 諺に限定してほしくなかった。ドーナツはカロリーゼロ理論、カレーは飲み物理論など、くだらない理論も証明してほしい / １つ長めの証明が必要な複雑な例を作ってください。たとえば昔話を検証するとか
 AI Approach: 日本の諺と、世に流布するくだらない理論を Lean 4 の定理として形式化する。
   諺については互いに矛盾することを爆発律で示し、理論については主張者本人が困る定理を導く。
   ページは index.template.html に .lean ソースを make-standalone.py が機械的に埋め込んで生成するため、
   表示されるコードと実際にコンパイルされるコードが原理的に一致する。シンタックスハイライト、
   セクション分割、公理監査表、ZIP 生成はすべて外部ライブラリなしの素の JavaScript で実装。
+  第三部だけは趣向を変え、昔話「桃太郎」を状態遷移系（操作的意味論）として書き下し、
+  冒頭から到達可能な全状態について成り立つ不変条件を、導出に関する帰納法で証明する。
+  実際のソフトウェア検証と同じ手口を、検証対象だけ桃太郎に差し替えたもの。
 Implementation Intent: 定理証明支援系という人類の知性の結晶を、諺の揚げ足取りだけに浪費する。
   ただし証明そのものは本物で、sorry は一つも使っていない。
 -->
@@ -14,8 +17,8 @@ Implementation Intent: 定理証明支援系という人類の知性の結晶を
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
-<title>諺とくだらない理論は無矛盾でない — Lean 4 による厳密な検証</title>
-<meta name="description" content="日本の諺と、ドーナツはカロリーゼロ理論・カレーは飲み物理論などのくだらない理屈を Lean 4 で形式化した。公理と証明はすべてダウンロードできる。">
+<title>桃太郎は強盗である — 諺・くだらない理論・昔話の Lean 4 による検証</title>
+<meta name="description" content="日本の諺、ドーナツはカロリーゼロ理論などのくだらない理屈、そして昔話「桃太郎」を Lean 4 で形式化した。桃太郎が強盗であることは公理を一つも足さずに証明できる。">
 <style>
 :root{
   --washi:#f2efe6; --washi-2:#fbf9f4; --sumi:#1f1c1a; --sumi-2:#4a443e;
@@ -185,12 +188,13 @@ code.inl{font-family:var(--mono);font-size:.9em;background:#ece7da;padding:1px 5
 <header>
   <div class="hanko"><span>証明済</span></div>
   <p class="eyebrow">LEAN 4 / 形式化された揚げ足取り</p>
-  <h1>諺とくだらない理論は<br>無矛盾でない
+  <h1>諺は無矛盾でなく<br>桃太郎は強盗である
     <span class="sub">— 定理証明支援系による厳密な検証 —</span></h1>
   <p class="lede">
     航空機の制御系や暗号の正しさを証明するために作られた定理証明支援系 Lean 4 を、
     日本の諺と「ドーナツはカロリーゼロ」級の理屈の検証だけに使った記録です。結論から言うと、
-    <strong>日本の諺を全部信じると 1 = 2 が証明でき、ドーナツがカロリーゼロなら人体もカロリーゼロになります。</strong>
+    <strong>日本の諺を全部信じると 1 = 2 が証明でき、ドーナツがカロリーゼロなら人体もカロリーゼロになり、
+    桃太郎は公理を一つも足さずに強盗だと証明できます。</strong>
     公理が馬鹿げているだけで、証明そのものは本物です。<code class="inl">sorry</code> は一つも使っていません。
   </p>
   <ul class="stats" id="stats"></ul>
@@ -206,6 +210,12 @@ code.inl{font-family:var(--mono);font-size:.9em;background:#ece7da;padding:1px 5
   形式化しても矛盾しないものが多く、代わりに<b>言い張っている本人が困る定理</b>が出てきます。
   ドーナツがカロリーゼロなら人体もカロリーゼロであり、後出しじゃんけんの必勝法を証明すると
   じゃんけんという遊びが消滅し、「お前ん中ではな」を認めると真理という概念が無内容になります。</p>
+  <p>第三部は趣向が違います。短い証明を並べるのをやめ、<b>長い証明を一つだけ</b>置きました。
+  昔話「桃太郎」を 5 つの場面規則からなる状態遷移系として書き下し、冒頭から到達できる
+  <b>すべての状態</b>について成り立つ性質を、導出に関する帰納法で証明します。
+  航空機の制御系やコンパイラを検証するときと同じ手口で、検証対象だけを桃太郎に差し替えたものです。
+  ここには<b>自作の公理が一つもありません</b>。結論は物語の規則だけから出てきます。</p>
+
   <p>このページに載っている Lean コードは、すべて Lean 4.36.0 で実際にコンパイルを通したものです。
   <b>ページ本文のコードは、ビルドされる <code class="inl">.lean</code> ファイルから機械的に埋め込まれています。</b>
   手で書き写したものではないので、表示と実物が食い違うことは原理的にありません。</p>
@@ -233,6 +243,14 @@ code.inl{font-family:var(--mono);font-size:.9em;background:#ece7da;padding:1px 5
   形式化して何が導けるかを確かめる義務があります。</p>
 </div>
 <div id="cards-r"></div>
+
+<div class="part" id="part-m">
+  <span class="pnum">第三部</span>
+  <h2 class="ph">昔話</h2>
+  <p>ここだけは長い証明が一本だけです。物語を状態遷移系として定義し、
+  不変条件を帰納法で証明します。公理は一つも足していません。</p>
+</div>
+<div id="cards-m"></div>
 
 <section id="kakenai">
   <h2><span class="num">補遺 1</span>書けないコード</h2>
@@ -311,6 +329,16 @@ code.inl{font-family:var(--mono);font-size:.9em;background:#ece7da;padding:1px 5
   but is expected to have type
     Koma</pre>
   </div>
+  <h3>四匹目の家来を雇おうとすると</h3>
+  <div class="term">
+    <div class="term-bar">$ lake build</div>
+    <pre><span class="err">error: Tactic `decide` proved that the proposition</span>
+  1 &#8804; owari.dango
+<span class="err">is false</span></pre>
+  </div>
+  <p class="note">家来にする場面には「きびだんごが一つ以上残っていること」という前提条件が付いています。
+  語り終えた時点でだんごは尽きているので、四匹目を雇う場面はそもそも構成できません。
+  不変条件 <code class="inl">kerai.length + dango = 3</code> を、型の側から言い直したものです。</p>
 </section>
 
 <section id="kansa">
@@ -354,7 +382,7 @@ lake env lean UselessProofs/Audit.lean</code></pre>
 </section>
 
 <footer>
-  <p><b>useless-proofs</b> — 日本の諺と、くだらない理論を Lean 4 で厳密に形式化するプロジェクト。<br>
+  <p><b>useless-proofs</b> — 日本の諺、くだらない理論、そして昔話を Lean 4 で厳密に形式化するプロジェクト。<br>
   Lean 4.36.0 / mathlib 不要 / <code class="inl">sorry</code> 0 件 /
   <a href="https://github.com/ogawahideto/genai/tree/main/useless-proofs">ソースコード</a></p>
   <p style="margin-top:18px;font-size:12px;opacity:.75">
@@ -362,7 +390,8 @@ lake env lean UselessProofs/Audit.lean</code></pre>
   公理が馬鹿げていることについては弁解の余地がありませんが、
   証明が本物であることは <code class="inl">#print axioms</code> が保証しています。
   ドーナツの穴から人体のカロリーまで議論が及んだのは、公理がそう言っているからであって、
-  私が言い出したことではありません。</p>
+  私が言い出したことではありません。第三部に至っては公理を一つも足していないので、
+  桃太郎が強盗である件についても、私の責任ではありません。</p>
 </footer>
 
 </div>
@@ -370,6 +399,7 @@ lake env lean UselessProofs/Audit.lean</code></pre>
 <!-- ===== 埋め込みソース（make-standalone.py が注入する） ===== -->
 <script type="text/lean" id="src-kotowaza"><!--{{FILE:UselessProofs/Kotowaza.lean}}--></script>
 <script type="text/lean" id="src-riron"><!--{{FILE:UselessProofs/Riron.lean}}--></script>
+<script type="text/lean" id="src-mukashi"><!--{{FILE:UselessProofs/Mukashibanashi.lean}}--></script>
 <script type="text/lean" id="src-failures"><!--{{FILE:UselessProofs/ExpectedFailures.lean}}--></script>
 <script type="text/lean" id="src-audit"><!--{{FILE:UselessProofs/Audit.lean}}--></script>
 <script type="text/lean" id="src-root"><!--{{FILE:UselessProofs.lean}}--></script>
@@ -554,6 +584,20 @@ const RMETA = {
     thms:["honki_wo_dasu_hi_wa_konai"]}
 };
 
+/* ---------- 昔話のメタ情報 ---------- */
+const MMETA = {
+ 1:{kotowaza:"桃太郎",
+    tsuusetsu:"鬼ヶ島へ渡り、鬼を退治して財宝を持ち帰り、おじいさんとおばあさんと幸せに暮らしましたとさ。めでたしめでたし。",
+    keishiki:"物語を 5 つの場面規則からなる状態遷移系として定義する。「家来にする」はきびだんごを 1 つ消費し、「奪う」は鬼の残高を上限とする、というように各場面に前提条件を付ける。あとは冒頭から到達できる<b>すべての状態</b>について、場面を何回どの順に繰り返しても壊れない性質（不変条件）を、導出に関する帰納法で証明する。航空機の制御系を検証するのと同じ手口で、自作の公理は一つも使っていない。",
+    punch:"「めでたしめでたし」の中身は、鬼の財産 100 両がそっくり桃太郎一家へ移り、家来三匹の報酬はきびだんご 1 個ずつで打ち止め、そして鬼の悪事は一件も語られていない、という収支である。これは強盗の定義をそのまま満たす。しかも「鬼は悪者だ」が成り立つのは、語り手が <code class='inl'>arasu</code> の場面を足したときだけである。鬼の罪状は物語の中にではなく、語り手の側にある。",
+    thms:["ba_goukei_hozon","ba_keraibun_hozon","ba_dango_hozon","ba_akuji_hozon",
+          "ba_kerai_doubutsu","goukei_hozon","keraibun_hozon","dango_hozon","akuji_hozon",
+          "kerai_doubutsu","momotaro_kanzen_kenshou","monogatari","medetashi_no_naiyou",
+          "seigi_no_mikata_wa_goutou","goutou_kakutei","akuji_wa_katarite_ga_motekomu",
+          "kuwashii_katari_demo_goukei_wa_fuhen"],
+    widget:"momotaro"}
+};
+
 /* ---------- セクション分割 ---------- */
 function parseSections(text) {
   const re = /^\/-! ## (\d+)\. ([^\n]*)\n([\s\S]*?)^-\/\n/gm;
@@ -571,6 +615,8 @@ const kotowazaSrc = src("src-kotowaza");
 const rironSrc = src("src-riron");
 const kSections = parseSections(kotowazaSrc);
 const rSections = parseSections(rironSrc);
+const mukashiSrc = src("src-mukashi");
+const mSections = parseSections(mukashiSrc);
 
 /* ---------- カード描画 ---------- */
 const tocEl = $("#toc");
@@ -614,6 +660,7 @@ function renderCards(sections, meta, prefix, container, file, dtLabel, tocLabel)
 }
 renderCards(kSections, KMETA, "k", "#cards-k", "UselessProofs/Kotowaza.lean", "通説", "第一部 諺");
 renderCards(rSections, RMETA, "r", "#cards-r", "UselessProofs/Riron.lean", "言い分", "第二部 理論");
+renderCards(mSections, MMETA, "m", "#cards-m", "UselessProofs/Mukashibanashi.lean", "語り", "第三部 昔話");
 
 ["kakenai","kansa","download","saigen"].forEach((h, i) =>
   tocEl.insertAdjacentHTML("beforeend",
@@ -624,13 +671,13 @@ paint($("#code-audit"), src("src-audit"));
 
 /* ---------- 統計 ---------- */
 {
-  const all = kotowazaSrc + rironSrc;
+  const all = kotowazaSrc + rironSrc + mukashiSrc;
   const count = re => (all.match(re) || []).length;
   const names = Object.keys(AUDIT);
   const free = names.filter(n => AUDIT[n].length === 0).length;
   const stats = [
     ["Lean", "4.36.0"], ["諺", kSections.length + " 件"],
-    ["くだらない理論", rSections.length + " 件"],
+    ["くだらない理論", rSections.length + " 件"], ["昔話", "桃太郎"],
     ["定理", count(/^theorem /gm) + " 件"], ["公理", count(/^axiom /gm) + " 件"],
     ["公理ゼロで成立", free + " 件"], ["sorry", "0 件"], ["mathlib", "不要"]
   ];
@@ -1041,6 +1088,90 @@ W.kutsushita = el => {
   draw();
 };
 
+W.momotaro = el => {
+  const JA = { momotaro:"桃太郎", inu:"犬", saru:"猿", kiji:"雉", oni:"鬼", jii:"じい", baa:"ばあ" };
+  let z, dango, kerai, akuji, kuwashii = false;
+  const reset = () => {
+    z = { momotaro:0, inu:0, saru:0, kiji:0, oni:100, jii:10, baa:10 };
+    dango = 3; kerai = []; akuji = 0;
+  };
+  reset();
+  const scout = (t, ja) => ({
+    ja: ja + "を家来に",
+    lean: "Susumu.kerai_ni_suru s ." + t + " rfl (by decide)",
+    ok: () => dango >= 1,
+    why: () => "1 ≤ s.dango が示せない。きびだんごが尽きている",
+    run: () => { dango -= 1; kerai.unshift(t); }
+  });
+  const rules = [
+    scout("inu", "犬"), scout("saru", "猿"), scout("kiji", "雉"),
+    { ja:"鬼ヶ島へ渡る", lean:"Susumu.wataru s", ok:()=>true, why:()=>"", run:()=>{} },
+    { ja:"鬼から百両奪う", lean:"Susumu.ubau s 100 (by decide)",
+      ok:()=>z.oni >= 100, why:()=>"100 ≤ s.zaisan.oni が示せない。鬼はもう持っていない",
+      run:()=>{ z.oni -= 100; z.momotaro += 100; } },
+    { ja:"じいさんに全額渡す", lean:"Susumu.koukou s s.zaisan.momotaro (Nat.le_refl _)",
+      ok:()=>true, why:()=>"", run:()=>{ z.jii += z.momotaro; z.momotaro = 0; } },
+    { ja:"鬼が村を荒らす", lean:"Susumu.arasu s rfl 5 (by decide)",
+      ok:()=>kuwashii && z.jii >= 5,
+      why:()=> kuwashii ? "5 ≤ s.zaisan.jii が示せない"
+                        : "rfl : false = true が作れない。素朴な語りにこの場面は無い",
+      run:()=>{ z.jii -= 5; z.oni += 5; akuji += 1; } }
+  ];
+  el.innerHTML = "<h4>物語を一場面ずつ進める</h4>" +
+    "<p style='margin:0 0 12px;font-size:14px'>Lean の 5 つの場面規則をそのまま動かします。" +
+    "前提条件を満たさない場面は適用できません。下の不変条件は証明済みなので、" +
+    "どのボタンを何回どの順に押しても崩れません。</p>" +
+    '<div class="row" data-g="k"></div>' +
+    '<div class="row">' + rules.map((r, i) =>
+      '<button data-i="' + i + '">' + r.ja + "</button>").join("") + "</div>" +
+    '<div class="row"><button class="ghost" data-reset>冒頭に戻す</button></div>' +
+    '<div class="out"></div>';
+  const out = el.querySelector(".out");
+  const ok = b => b ? "<span class='hit'>✓</span>" : "✗";
+  const pad = (t, n) => t + " ".repeat(Math.max(0, n - t.length));
+  const verdict = () => {
+    if (akuji > 0)
+      return "鬼の悪事が " + akuji + " 件ある。ただしこれは語り手が詳しい語りを選んだ結果であって、\n" +
+             "物語から導かれた定理ではない。akuji_wa_katarite_ga_motekomu を参照。";
+    if (z.oni < 100)
+      return "<span class='hit'>seigi_no_mikata_wa_goutou s h (by decide) : Goutou hajimari s</span>\n" +
+             "-- 鬼の財産は減り、桃太郎一家の取り分は増え、鬼の悪事は 0 件。\n" +
+             "-- 強盗の三条件がそろった。";
+    return "鬼の財産はまだ減っていない。強盗の定義を満たさない。";
+  };
+  const render = msg => {
+    const goukei = z.momotaro + z.inu + z.saru + z.kiji + z.oni + z.jii + z.baa;
+    const ikka = z.momotaro + z.jii + z.baa;
+    const keraibun = z.inu + z.saru + z.kiji;
+    el.querySelector('[data-g="k"]').innerHTML =
+      '<button' + (kuwashii ? ' class="ghost"' : "") + ' data-k="0">素朴な語り</button>' +
+      '<button' + (kuwashii ? "" : ' class="ghost"') + ' data-k="1">詳しい語り</button>';
+    el.querySelector('[data-g="k"]').querySelectorAll("button").forEach(b =>
+      b.onclick = () => { kuwashii = b.dataset.k === "1"; reset();
+        render("語り口を " + (kuwashii ? "Katari true" : "Katari false") + " に変え、冒頭に戻した。"); });
+    out.innerHTML =
+      (msg ? msg + "\n\n" : "") +
+      "s.zaisan = { " + Object.keys(JA).map(k => JA[k] + " " + z[k]).join(", ") + " }\n" +
+      "s.dango  = " + dango + "    s.kerai = [" + kerai.map(k => JA[k]).join(", ") + "]" +
+      "    s.akuji = " + akuji + "\n\n" +
+      "―― 証明済みの不変条件 ――\n" +
+      pad("goukei", 21) + "= " + goukei + "  " + ok(goukei === 120) + "\n" +
+      pad("kerai.length + dango", 21) + "= " + (kerai.length + dango) + "  " + ok(kerai.length + dango === 3) + "\n" +
+      pad("keraibun", 21) + "= " + keraibun + "  " + ok(keraibun === 0) + "\n" +
+      pad("ikka + oni", 21) + "= " + (ikka + z.oni) + "  " + ok(ikka + z.oni === 120) + "\n" +
+      pad("akuji", 21) + "= " + akuji + (kuwashii ? "" : "  " + ok(akuji === 0)) + "\n\n" +
+      verdict();
+  };
+  el.querySelectorAll("[data-i]").forEach(b => b.onclick = () => {
+    const r = rules[+b.dataset.i];
+    if (!r.ok()) { render(r.lean + "\n<span class='hit'>error:</span> " + r.why()); return; }
+    r.run();
+    render(r.lean + "  ✓");
+  });
+  el.querySelector("[data-reset]").onclick = () => { reset(); render("hajimari に戻した。"); };
+  render("");
+};
+
 document.querySelectorAll("[data-w]").forEach(el => {
   const f = W[el.dataset.w];
   if (f) f(el);
@@ -1137,6 +1268,7 @@ function zipFiles() {
     { name: "useless-proofs/UselessProofs.lean", text: src("src-root") },
     { name: "useless-proofs/UselessProofs/Kotowaza.lean", text: kotowazaSrc },
     { name: "useless-proofs/UselessProofs/Riron.lean", text: rironSrc },
+    { name: "useless-proofs/UselessProofs/Mukashibanashi.lean", text: mukashiSrc },
     { name: "useless-proofs/UselessProofs/ExpectedFailures.lean", text: src("src-failures") },
     { name: "useless-proofs/UselessProofs/Audit.lean", text: src("src-audit") },
     { name: "useless-proofs/dist/useless-proofs-all-in-one.lean", text: src("src-allinone") },
@@ -1161,6 +1293,9 @@ window.__zip = { makeZip, zipFiles, crc32 };   /* 検証用 */
     ["第二部 理論の証明",
      "くだらない理論 " + rSections.length + " 件ぶん、定理 " + nThm(rironSrc) + " 件。",
      "Riron.lean", () => dl("Riron.lean", rironSrc)],
+    ["第三部 昔話の証明",
+     "桃太郎の完全検証。定理 " + nThm(mukashiSrc) + " 件、自作の公理は 0 件。",
+     "Mukashibanashi.lean", () => dl("Mukashibanashi.lean", mukashiSrc)],
     ["書けないコードのテスト",
      "#guard_msgs で型エラーと停止性エラーを回帰テスト化したもの。",
      "ExpectedFailures.lean", () => dl("ExpectedFailures.lean", src("src-failures"))],
@@ -1168,7 +1303,7 @@ window.__zip = { makeZip, zipFiles, crc32 };   /* 検証用 */
      "#print axioms の出力そのまま。sorryAx が無いことの証拠です。",
      "audit.txt", () => dl("audit.txt", src("src-audittxt"))],
     ["プロジェクト一式 (ZIP)",
-     "lake build がそのまま通る完全なプロジェクト。10 ファイル入り。",
+     "lake build がそのまま通る完全なプロジェクト。11 ファイル入り。",
      "useless-proofs.zip", () => saveBlob("useless-proofs.zip", makeZip(zipFiles()))]
   ];
   $("#dl").innerHTML = items.map(([t, d, f], i) =>

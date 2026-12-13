@@ -9,6 +9,7 @@
 -/
 import UselessProofs.Kotowaza
 import UselessProofs.Riron
+import UselessProofs.Mukashibanashi
 
 /-! ## 瓢箪を開けずに中身を取り出すことはできない
 
@@ -88,3 +89,21 @@ t : Nat
 -/
 #guard_msgs in
 def ato_go_fun_partial_nashi (t : Nat) : Nat := ato_go_fun_partial_nashi (t + 5)
+
+/-! ## 四匹目の家来は雇えない
+
+  家来にする場面には「きびだんごが一つ以上残っていること」という前提条件が
+  付いている。語り終えた時点でだんごは尽きているので、四匹目を雇う場面は
+  そもそも構成できない。不変条件「家来の人数 + 残りだんご = 3」を、
+  型の側から言い直したものである。Lean は前提条件が偽であることまで計算する。
+-/
+
+/--
+error: Tactic `decide` proved that the proposition
+  1 ≤ owari.dango
+is false
+-/
+#guard_msgs in
+theorem yonhiki_me_no_kerai :
+    Susumu false owari { owari with dango := owari.dango - 1, kerai := Tojo.inu :: owari.kerai } :=
+  Susumu.kerai_ni_suru owari .inu rfl (by decide)

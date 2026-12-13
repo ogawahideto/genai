@@ -17,7 +17,7 @@ DIST = os.path.join(HERE, "dist")
 
 HEADER = """/-
   ============================================================
-   日本の諺とくだらない理論を Lean 4 で厳密に証明する  —  全部入り 1 ファイル版
+   日本の諺・くだらない理論・昔話を Lean 4 で厳密に証明する  —  全部入り 1 ファイル版
   ============================================================
 
   https://ogawahideto.github.io/genai/useless-proofs/
@@ -142,14 +142,15 @@ def render_page():
 def main():
     kotowaza = read("Kotowaza.lean")
     riron = strip_imports(read("Riron.lean"))
+    mukashi = strip_imports(read("Mukashibanashi.lean"))
     failures = strip_imports(read("ExpectedFailures.lean"))
 
     os.makedirs(DIST, exist_ok=True)
 
-    parts = [kotowaza, riron, failures]
+    parts = [kotowaza, riron, mukashi, failures]
     # 監査対象は本物の定理だけ。ExpectedFailures の宣言はわざと
     # 失敗させているので sorryAx を持つ。混ぜると誤解を招く。
-    allinone = HEADER + "\n\n".join(parts) + audit_section([kotowaza, riron])
+    allinone = HEADER + "\n\n".join(parts) + audit_section([kotowaza, riron, mukashi])
     with io.open(os.path.join(DIST, "useless-proofs-all-in-one.lean"), "w",
                  encoding="utf-8", newline="\n") as f:
         f.write(allinone)
@@ -159,6 +160,7 @@ def main():
           "  「三度目の正直」が同じ 3 回目について正反対を主張するため、\n"
           "  両方を認めると爆発律により任意の命題が証明できる。\n"
           "  証明は useless-proofs-all-in-one.lean を参照。\n-/\n\n")
+    # 第三部（昔話）は公理を一つも使っていないので、抜き出すものが無い。
     ax += axioms_only(kotowaza) + "\n" + axioms_only(riron)
     with io.open(os.path.join(DIST, "useless-proofs-axioms.lean"), "w",
                  encoding="utf-8", newline="\n") as f:

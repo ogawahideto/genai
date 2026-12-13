@@ -1,12 +1,15 @@
 <!DOCTYPE html>
 <!--
 AI Model: Claude Opus 5 (Claude Code)
-User Prompt: Leanを使った、本当に役に立たない、くだらない証明をしたい / 日本の諺とか言い伝えとかを題材にできないか / すべてをGitHub Pagesで表示でき、公理と証明をダウンロードできるよう整理してください / 諺に限定してほしくなかった。ドーナツはカロリーゼロ理論、カレーは飲み物理論など、くだらない理論も証明してほしい
+User Prompt: Leanを使った、本当に役に立たない、くだらない証明をしたい / 日本の諺とか言い伝えとかを題材にできないか / すべてをGitHub Pagesで表示でき、公理と証明をダウンロードできるよう整理してください / 諺に限定してほしくなかった。ドーナツはカロリーゼロ理論、カレーは飲み物理論など、くだらない理論も証明してほしい / １つ長めの証明が必要な複雑な例を作ってください。たとえば昔話を検証するとか
 AI Approach: 日本の諺と、世に流布するくだらない理論を Lean 4 の定理として形式化する。
   諺については互いに矛盾することを爆発律で示し、理論については主張者本人が困る定理を導く。
   ページは index.template.html に .lean ソースを make-standalone.py が機械的に埋め込んで生成するため、
   表示されるコードと実際にコンパイルされるコードが原理的に一致する。シンタックスハイライト、
   セクション分割、公理監査表、ZIP 生成はすべて外部ライブラリなしの素の JavaScript で実装。
+  第三部だけは趣向を変え、昔話「桃太郎」を状態遷移系（操作的意味論）として書き下し、
+  冒頭から到達可能な全状態について成り立つ不変条件を、導出に関する帰納法で証明する。
+  実際のソフトウェア検証と同じ手口を、検証対象だけ桃太郎に差し替えたもの。
 Implementation Intent: 定理証明支援系という人類の知性の結晶を、諺の揚げ足取りだけに浪費する。
   ただし証明そのものは本物で、sorry は一つも使っていない。
 -->
@@ -14,8 +17,8 @@ Implementation Intent: 定理証明支援系という人類の知性の結晶を
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
-<title>諺とくだらない理論は無矛盾でない — Lean 4 による厳密な検証</title>
-<meta name="description" content="日本の諺と、ドーナツはカロリーゼロ理論・カレーは飲み物理論などのくだらない理屈を Lean 4 で形式化した。公理と証明はすべてダウンロードできる。">
+<title>桃太郎は強盗である — 諺・くだらない理論・昔話の Lean 4 による検証</title>
+<meta name="description" content="日本の諺、ドーナツはカロリーゼロ理論などのくだらない理屈、そして昔話「桃太郎」を Lean 4 で形式化した。桃太郎が強盗であることは公理を一つも足さずに証明できる。">
 <style>
 :root{
   --washi:#f2efe6; --washi-2:#fbf9f4; --sumi:#1f1c1a; --sumi-2:#4a443e;
@@ -185,12 +188,13 @@ code.inl{font-family:var(--mono);font-size:.9em;background:#ece7da;padding:1px 5
 <header>
   <div class="hanko"><span>証明済</span></div>
   <p class="eyebrow">LEAN 4 / 形式化された揚げ足取り</p>
-  <h1>諺とくだらない理論は<br>無矛盾でない
+  <h1>諺は無矛盾でなく<br>桃太郎は強盗である
     <span class="sub">— 定理証明支援系による厳密な検証 —</span></h1>
   <p class="lede">
     航空機の制御系や暗号の正しさを証明するために作られた定理証明支援系 Lean 4 を、
     日本の諺と「ドーナツはカロリーゼロ」級の理屈の検証だけに使った記録です。結論から言うと、
-    <strong>日本の諺を全部信じると 1 = 2 が証明でき、ドーナツがカロリーゼロなら人体もカロリーゼロになります。</strong>
+    <strong>日本の諺を全部信じると 1 = 2 が証明でき、ドーナツがカロリーゼロなら人体もカロリーゼロになり、
+    桃太郎は公理を一つも足さずに強盗だと証明できます。</strong>
     公理が馬鹿げているだけで、証明そのものは本物です。<code class="inl">sorry</code> は一つも使っていません。
   </p>
   <ul class="stats" id="stats"></ul>
@@ -206,6 +210,12 @@ code.inl{font-family:var(--mono);font-size:.9em;background:#ece7da;padding:1px 5
   形式化しても矛盾しないものが多く、代わりに<b>言い張っている本人が困る定理</b>が出てきます。
   ドーナツがカロリーゼロなら人体もカロリーゼロであり、後出しじゃんけんの必勝法を証明すると
   じゃんけんという遊びが消滅し、「お前ん中ではな」を認めると真理という概念が無内容になります。</p>
+  <p>第三部は趣向が違います。短い証明を並べるのをやめ、<b>長い証明を一つだけ</b>置きました。
+  昔話「桃太郎」を 5 つの場面規則からなる状態遷移系として書き下し、冒頭から到達できる
+  <b>すべての状態</b>について成り立つ性質を、導出に関する帰納法で証明します。
+  航空機の制御系やコンパイラを検証するときと同じ手口で、検証対象だけを桃太郎に差し替えたものです。
+  ここには<b>自作の公理が一つもありません</b>。結論は物語の規則だけから出てきます。</p>
+
   <p>このページに載っている Lean コードは、すべて Lean 4.36.0 で実際にコンパイルを通したものです。
   <b>ページ本文のコードは、ビルドされる <code class="inl">.lean</code> ファイルから機械的に埋め込まれています。</b>
   手で書き写したものではないので、表示と実物が食い違うことは原理的にありません。</p>
@@ -233,6 +243,14 @@ code.inl{font-family:var(--mono);font-size:.9em;background:#ece7da;padding:1px 5
   形式化して何が導けるかを確かめる義務があります。</p>
 </div>
 <div id="cards-r"></div>
+
+<div class="part" id="part-m">
+  <span class="pnum">第三部</span>
+  <h2 class="ph">昔話</h2>
+  <p>ここだけは長い証明が一本だけです。物語を状態遷移系として定義し、
+  不変条件を帰納法で証明します。公理は一つも足していません。</p>
+</div>
+<div id="cards-m"></div>
 
 <section id="kakenai">
   <h2><span class="num">補遺 1</span>書けないコード</h2>
@@ -311,6 +329,16 @@ code.inl{font-family:var(--mono);font-size:.9em;background:#ece7da;padding:1px 5
   but is expected to have type
     Koma</pre>
   </div>
+  <h3>四匹目の家来を雇おうとすると</h3>
+  <div class="term">
+    <div class="term-bar">$ lake build</div>
+    <pre><span class="err">error: Tactic `decide` proved that the proposition</span>
+  1 &#8804; owari.dango
+<span class="err">is false</span></pre>
+  </div>
+  <p class="note">家来にする場面には「きびだんごが一つ以上残っていること」という前提条件が付いています。
+  語り終えた時点でだんごは尽きているので、四匹目を雇う場面はそもそも構成できません。
+  不変条件 <code class="inl">kerai.length + dango = 3</code> を、型の側から言い直したものです。</p>
 </section>
 
 <section id="kansa">
@@ -354,7 +382,7 @@ lake env lean UselessProofs/Audit.lean</code></pre>
 </section>
 
 <footer>
-  <p><b>useless-proofs</b> — 日本の諺と、くだらない理論を Lean 4 で厳密に形式化するプロジェクト。<br>
+  <p><b>useless-proofs</b> — 日本の諺、くだらない理論、そして昔話を Lean 4 で厳密に形式化するプロジェクト。<br>
   Lean 4.36.0 / mathlib 不要 / <code class="inl">sorry</code> 0 件 /
   <a href="https://github.com/ogawahideto/genai/tree/main/useless-proofs">ソースコード</a></p>
   <p style="margin-top:18px;font-size:12px;opacity:.75">
@@ -362,7 +390,8 @@ lake env lean UselessProofs/Audit.lean</code></pre>
   公理が馬鹿げていることについては弁解の余地がありませんが、
   証明が本物であることは <code class="inl">#print axioms</code> が保証しています。
   ドーナツの穴から人体のカロリーまで議論が及んだのは、公理がそう言っているからであって、
-  私が言い出したことではありません。</p>
+  私が言い出したことではありません。第三部に至っては公理を一つも足していないので、
+  桃太郎が強盗である件についても、私の責任ではありません。</p>
 </footer>
 
 </div>
@@ -1118,6 +1147,332 @@ example (h : Ashita 0) : ¬ Yaru 31 := honki_wo_dasu_hi_wa_konai h 31
 /-- 系: 一万日後にも本気は出ない。 -/
 example (h : Ashita 0) : ¬ Yaru 10000 := honki_wo_dasu_hi_wa_konai h 10000
 </script>
+<script type="text/lean" id="src-mukashi">
+/-
+  昔話を形式検証する。
+
+  第一部と第二部は、公理を一つ書いた瞬間に一行で馬鹿げた結論が出る、
+  短い証明ばかりだった。ここには逆に、長い証明を一つだけ置く。
+
+  物語を状態遷移系（操作的意味論）として書き下し、「語りのどの場面を、
+  何回、どの順に適用しても壊れない性質」を、導出に関する帰納法で証明する。
+  これは実際のソフトウェア検証でやっていることと同じ手口である。
+  違うのは、検証対象が決済システムではなく桃太郎だという点だけ。
+
+  結論は物語の規則そのものから出てくる。誰も余計な公理を足していない。
+-/
+
+/-! ## 1. 桃太郎 — 昔話の完全検証
+
+  桃太郎は鬼ヶ島へ渡り、鬼を退治して財宝を持ち帰り、おじいさんとおばあさんと
+  幸せに暮らしましたとさ。めでたしめでたし。
+
+  この「めでたしめでたし」の中身を、最後まで計算する。物語を 5 つの場面規則
+  からなる状態遷移系として定義し、冒頭から到達できる **すべての** 状態に
+  ついて成り立つ性質（不変条件）を証明する。語りの順番を入れ替えても、
+  場面を何度繰り返しても、結論は変わらない。
+-/
+
+/-- 登場人物。村人は数えない。語りに出てこないので。 -/
+inductive Tojo where
+  | momotaro
+  | inu
+  | saru
+  | kiji
+  | oni
+  | jii
+  | baa
+  deriving DecidableEq, Repr
+
+/-- ある瞬間の財産の分布。単位は両。 -/
+structure Zaisan where
+  momotaro : Nat
+  inu : Nat
+  saru : Nat
+  kiji : Nat
+  oni : Nat
+  jii : Nat
+  baa : Nat
+  deriving DecidableEq, Repr
+
+/-- 世界全体の富。物語の中に銀行も中央銀行も出てこないので、
+    これが増えることは物語の中では起こりえない。 -/
+def Zaisan.goukei (z : Zaisan) : Nat :=
+  z.momotaro + z.inu + z.saru + z.kiji + z.oni + z.jii + z.baa
+
+/-- 桃太郎一家（桃太郎・じいさん・ばあさん）の取り分。 -/
+def Zaisan.ikka (z : Zaisan) : Nat :=
+  z.momotaro + z.jii + z.baa
+
+/-- 家来三匹の報酬の合計。きびだんごは財産に数えていない。 -/
+def Zaisan.keraibun (z : Zaisan) : Nat :=
+  z.inu + z.saru + z.kiji
+
+/-- 物語のある瞬間の状態。 -/
+structure Jotai where
+  /-- 財産の分布。 -/
+  zaisan : Zaisan
+  /-- 桃太郎の腰にぶら下がっている、きびだんごの残り。 -/
+  dango : Nat
+  /-- 家来になった順（新しい順）。 -/
+  kerai : List Tojo
+  /-- ここまでに語られた、鬼の悪事の件数。 -/
+  akuji : Nat
+  deriving Repr
+
+/-- 物語の冒頭。桃から生まれ、きびだんごを三つ持たされ、まだ誰も何もしていない。
+    鬼は鬼ヶ島で財宝百両とともに暮らしており、この時点で悪事の件数は 0 である。 -/
+def hajimari : Jotai :=
+  { zaisan := { momotaro := 0, inu := 0, saru := 0, kiji := 0, oni := 100, jii := 10, baa := 10 }
+    dango := 3
+    kerai := []
+    akuji := 0 }
+
+/-- 家来になれるのは犬・猿・雉の三種だけ。人間は一人も付いてこない。 -/
+def kerai_kahi : Tojo → Bool
+  | .inu => true
+  | .saru => true
+  | .kiji => true
+  | _ => false
+
+/-- 物語が一場面進む。語りに実際に現れる場面だけを規則にしてある。
+
+    `kuwashii` は語り口の指定である。`true` の詳しい語りだけが
+    「鬼が村を荒らす」場面を含む。素朴な語りにこの場面は無い。 -/
+inductive Susumu (kuwashii : Bool) : Jotai → Jotai → Prop where
+  /-- 鬼が村を荒らし、じいさんから財産を奪う。悪事の件数が 1 増える。
+      この場面は詳しい語りにしか存在しない。 -/
+  | arasu (s : Jotai) (hk : kuwashii = true) (n : Nat) (hn : n ≤ s.zaisan.jii) :
+      Susumu kuwashii s
+        { s with akuji := s.akuji + 1,
+                 zaisan := { s.zaisan with jii := s.zaisan.jii - n,
+                                           oni := s.zaisan.oni + n } }
+  /-- きびだんご一つと引き換えに家来にする。だんごが尽きれば雇えない。 -/
+  | kerai_ni_suru (s : Jotai) (t : Tojo) (ht : kerai_kahi t = true) (hd : 1 ≤ s.dango) :
+      Susumu kuwashii s
+        { s with dango := s.dango - 1, kerai := t :: s.kerai }
+  /-- 鬼ヶ島へ渡る。移動しただけなので、何も変わらない。 -/
+  | wataru (s : Jotai) :
+      Susumu kuwashii s s
+  /-- 鬼を退治して財宝を奪う。持っていない分は奪えない。 -/
+  | ubau (s : Jotai) (n : Nat) (hn : n ≤ s.zaisan.oni) :
+      Susumu kuwashii s
+        { s with zaisan := { s.zaisan with oni := s.zaisan.oni - n,
+                                           momotaro := s.zaisan.momotaro + n } }
+  /-- 持ち帰った財宝をじいさんに渡す。親孝行である。 -/
+  | koukou (s : Jotai) (n : Nat) (hn : n ≤ s.zaisan.momotaro) :
+      Susumu kuwashii s
+        { s with zaisan := { s.zaisan with momotaro := s.zaisan.momotaro - n,
+                                           jii := s.zaisan.jii + n } }
+
+/-- 語り。場面を何回でも繰り返してよい（場面遷移の反射推移閉包）。 -/
+inductive Katari (kuwashii : Bool) : Jotai → Jotai → Prop where
+  /-- めでたしめでたし。ここで語り終える。 -/
+  | owari (s : Jotai) : Katari kuwashii s s
+  /-- 一場面進んで、続きを語る。 -/
+  | tsugi {a b c : Jotai} (h : Susumu kuwashii a b) (t : Katari kuwashii b c) :
+      Katari kuwashii a c
+
+/-! ### 一場面ぶんの補題
+
+  まず「一場面進んでも壊れない」ことを、規則ごとの総当たりで確かめる。
+  規則は 5 つしかないので、ここは機械的に片付く。 -/
+
+/-- 一場面では富は増えも減りもしない。どの規則も移動しかしていない。 -/
+theorem ba_goukei_hozon {k : Bool} {a b : Jotai} (h : Susumu k a b) :
+    b.zaisan.goukei = a.zaisan.goukei := by
+  cases h <;> simp only [Zaisan.goukei] <;> omega
+
+/-- 一場面では家来の報酬は変わらない。報酬を払う規則が存在しない。 -/
+theorem ba_keraibun_hozon {k : Bool} {a b : Jotai} (h : Susumu k a b) :
+    b.zaisan.keraibun = a.zaisan.keraibun := by
+  cases h <;> simp only [Zaisan.keraibun] <;> omega
+
+/-- 一場面では「家来の人数 + 残りだんご」が変わらない。
+    家来を増やす唯一の規則が、だんごをちょうど一つ減らすため。 -/
+theorem ba_dango_hozon {k : Bool} {a b : Jotai} (h : Susumu k a b) :
+    b.kerai.length + b.dango = a.kerai.length + a.dango := by
+  cases h <;> simp only [List.length_cons] <;> omega
+
+/-- 素朴な語りでは、一場面進んでも鬼の悪事は増えない。
+    増やす規則は `arasu` だけで、それには `kuwashii = true` が要る。 -/
+theorem ba_akuji_hozon {a b : Jotai} (h : Susumu false a b) : b.akuji = a.akuji := by
+  cases h with
+  | arasu hk n hn => exact Bool.noConfusion hk
+  | kerai_ni_suru t ht hd => rfl
+  | wataru => rfl
+  | ubau n hn => rfl
+  | koukou n hn => rfl
+
+/-- 一場面進んでも、家来の顔ぶれは犬・猿・雉のままである。 -/
+theorem ba_kerai_doubutsu {k : Bool} {a b : Jotai} (h : Susumu k a b) :
+    (∀ t ∈ a.kerai, kerai_kahi t = true) → ∀ t ∈ b.kerai, kerai_kahi t = true := by
+  cases h with
+  | arasu hk n hn => exact id
+  | kerai_ni_suru t ht hd =>
+      intro ha u hu
+      rcases List.mem_cons.mp hu with h1 | h2
+      · subst h1; exact ht
+      · exact ha u h2
+  | wataru => exact id
+  | ubau n hn => exact id
+  | koukou n hn => exact id
+
+/-! ### 語り全体への持ち上げ
+
+  一場面ぶんの補題を、語り全体（反射推移閉包）へ持ち上げる。
+  導出の形に関する帰納法で、場面を何回繰り返しても壊れないことが従う。 -/
+
+/-- 語りをどれだけ続けても、富は一円も生まれない。 -/
+theorem goukei_hozon {k : Bool} {a b : Jotai} (h : Katari k a b) :
+    b.zaisan.goukei = a.zaisan.goukei := by
+  induction h with
+  | owari s => rfl
+  | @tsugi x y z hs _ ih => exact ih.trans (ba_goukei_hozon hs)
+
+/-- 語りをどれだけ続けても、家来の報酬は変わらない。 -/
+theorem keraibun_hozon {k : Bool} {a b : Jotai} (h : Katari k a b) :
+    b.zaisan.keraibun = a.zaisan.keraibun := by
+  induction h with
+  | owari s => rfl
+  | @tsugi x y z hs _ ih => exact ih.trans (ba_keraibun_hozon hs)
+
+/-- 語りをどれだけ続けても、「家来の人数 + 残りだんご」は保存される。 -/
+theorem dango_hozon {k : Bool} {a b : Jotai} (h : Katari k a b) :
+    b.kerai.length + b.dango = a.kerai.length + a.dango := by
+  induction h with
+  | owari s => rfl
+  | @tsugi x y z hs _ ih => exact ih.trans (ba_dango_hozon hs)
+
+/-- 素朴な語りでは、どれだけ語っても鬼の悪事は増えない。 -/
+theorem akuji_hozon {a b : Jotai} (h : Katari false a b) : b.akuji = a.akuji := by
+  induction h with
+  | owari s => rfl
+  | @tsugi x y z hs _ ih => exact ih.trans (ba_akuji_hozon hs)
+
+/-- 語りをどれだけ続けても、家来は犬・猿・雉のままである。 -/
+theorem kerai_doubutsu {k : Bool} {a b : Jotai} (h : Katari k a b) :
+    (∀ t ∈ a.kerai, kerai_kahi t = true) → ∀ t ∈ b.kerai, kerai_kahi t = true := by
+  induction h with
+  | owari s => exact id
+  | @tsugi x y z hs _ ih => exact fun ha => ih (ba_kerai_doubutsu hs ha)
+
+/-! ### 本体の定理
+
+  冒頭から到達できるすべての状態について、六つの性質が同時に成り立つ。
+  語りの長さにも順番にも依存しない。 -/
+
+/-- **桃太郎完全検証。**
+
+  冒頭 `hajimari` から到達できる任意の状態 `s` について、次が成り立つ。
+
+  1. 世界の富は 120 両のまま。経済成長はゼロ。
+  2. 家来三匹の報酬は最後までゼロ両。現物支給のきびだんご一個で終わり。
+  3. 家来は高々三匹。きびだんごの数が雇用の上限になっている。
+  4. 家来は犬・猿・雉のいずれか。人間の協力者は一人もいない。
+  5. 鬼の悪事は一件も語られていない。
+  6. 桃太郎一家の取り分と鬼の残高の和は 120。すなわち一家の増えた分は、
+     ちょうど鬼の減った分である。 -/
+theorem momotaro_kanzen_kenshou (s : Jotai) (h : Katari false hajimari s) :
+    s.zaisan.goukei = 120
+    ∧ s.zaisan.keraibun = 0
+    ∧ s.kerai.length ≤ 3
+    ∧ (∀ t ∈ s.kerai, kerai_kahi t = true)
+    ∧ s.akuji = 0
+    ∧ s.zaisan.ikka + s.zaisan.oni = 120 := by
+  have hg := goukei_hozon h
+  have hb := keraibun_hozon h
+  have hd := dango_hozon h
+  have ha := akuji_hozon h
+  have hk := kerai_doubutsu h (by simp [hajimari])
+  simp only [hajimari, Zaisan.goukei, Zaisan.keraibun, Zaisan.ikka,
+    List.length_nil] at hg hb hd ha ⊢
+  exact ⟨by omega, by omega, by omega, hk, by omega, by omega⟩
+
+/-- 強盗の定義。(1) 相手の財産が減り、(2) 自分側の取り分が増え、
+    (3) それでいて相手には落ち度が一件も無い。 -/
+structure Goutou (a b : Jotai) : Prop where
+  /-- 相手の財産が減っている。 -/
+  ubatta : b.zaisan.oni < a.zaisan.oni
+  /-- 自分側の取り分が増えている。 -/
+  moukatta : a.zaisan.ikka < b.zaisan.ikka
+  /-- 相手は無実である。 -/
+  aite_wa_mujitsu : b.akuji = 0
+
+/-- **鬼の財産が一両でも減っていれば、それは強盗である。**
+
+  素朴な語りには鬼の悪事を語る場面が無い。悪事が 0 件のまま鬼の残高だけが
+  減り、減った分がそっくり桃太郎一家に移っている。これは強盗の定義そのもの
+  であって、「正義の味方」という追加の前提は、物語のどこからも出てこない。 -/
+theorem seigi_no_mikata_wa_goutou (s : Jotai) (h : Katari false hajimari s)
+    (hs : s.zaisan.oni < 100) : Goutou hajimari s := by
+  obtain ⟨hg, hb, hl, hk, hak, hi⟩ := momotaro_kanzen_kenshou s h
+  refine ⟨hs, ?_, hak⟩
+  simp only [hajimari, Zaisan.ikka] at hi ⊢
+  omega
+
+/-! ### 実際の語り
+
+  上の定理は「到達できるすべての状態」についての主張なので、具体的な語りを
+  一本通してみる。犬・猿・雉を順に家来にし、鬼ヶ島へ渡り、財宝百両を奪い、
+  じいさんに全額渡して、めでたしめでたし。全六場面。 -/
+
+/-- 語り終えた状態。桃太郎の手元は空だが、じいさんの蔵には 110 両ある。 -/
+def owari : Jotai :=
+  { zaisan := { momotaro := 0, inu := 0, saru := 0, kiji := 0, oni := 0, jii := 110, baa := 10 }
+    dango := 0
+    kerai := [.kiji, .saru, .inu]
+    akuji := 0 }
+
+/-- 物語そのもの。これが `hajimari` から `owari` への正しい導出であることを、
+    Lean が型検査で確認する。場面の前提条件（だんごの残り、鬼の残高）も
+    すべてここで検査される。 -/
+theorem monogatari : Katari false hajimari owari :=
+  .tsugi (.kerai_ni_suru _ .inu rfl (by decide)) <|
+  .tsugi (.kerai_ni_suru _ .saru rfl (by decide)) <|
+  .tsugi (.kerai_ni_suru _ .kiji rfl (by decide)) <|
+  .tsugi (.wataru _) <|
+  .tsugi (.ubau _ 100 (by decide)) <|
+  .tsugi (.koukou _ 100 (by decide)) <|
+  .owari _
+
+/-- 「めでたしめでたし」の内訳。一家 120 両、鬼 0 両、家来の報酬 0 両、
+    家来三匹、鬼の悪事 0 件。ここだけは計算で確認できる。 -/
+theorem medetashi_no_naiyou :
+    owari.zaisan.ikka = 120 ∧ owari.zaisan.oni = 0
+    ∧ owari.zaisan.keraibun = 0 ∧ owari.kerai.length = 3 ∧ owari.akuji = 0 := by
+  decide
+
+/-- **桃太郎は強盗である。** 物語を最後まで語った状態に、強盗の定義を適用した結果。 -/
+theorem goutou_kakutei : Goutou hajimari owari :=
+  seigi_no_mikata_wa_goutou owari monogatari (by decide)
+
+/-! ### 鬼の罪状はどこから来たのか
+
+  ここまでの結論は「素朴な語り」についてのものである。鬼を悪者にするには、
+  語りに `arasu` の場面を足すしかない。足せば悪事の件数は増える。
+  足さなければ 0 のままである。つまり鬼の罪状は物語にではなく、
+  語り手の側にある。 -/
+
+/-- **鬼の悪事は語り手が持ち込んでいる。**
+
+  素朴な語りでは、どう語っても悪事は 0 件のまま。`arasu` の場面を入れた
+  詳しい語りでは 1 件にできる。同じ「桃太郎」という題名のもとで両方が
+  成り立つので、鬼の罪状は物語から導かれる定理ではない。 -/
+theorem akuji_wa_katarite_ga_motekomu :
+    (∀ s, Katari false hajimari s → s.akuji = 0)
+    ∧ (∃ s, Katari true hajimari s ∧ s.akuji = 1) :=
+  ⟨fun _ h => akuji_hozon h,
+   ⟨_, .tsugi (.arasu hajimari rfl 5 (by decide)) (.owari _), rfl⟩⟩
+
+/-- 詳しい語りを採用しても、富が生まれないことは変わらない。
+    鬼が村を荒らした分は、村の誰かが失っている。 -/
+theorem kuwashii_katari_demo_goukei_wa_fuhen (s : Jotai) (h : Katari true hajimari s) :
+    s.zaisan.goukei = 120 := by
+  have hg := goukei_hozon h
+  simp only [hajimari, Zaisan.goukei] at hg ⊢
+  omega
+</script>
 <script type="text/lean" id="src-failures">
 /-
   コンパイルが通らないことを、テストとして固定する。
@@ -1130,6 +1485,7 @@ example (h : Ashita 0) : ¬ Yaru 10000 := honki_wo_dasu_hi_wa_konai h 10000
 -/
 import UselessProofs.Kotowaza
 import UselessProofs.Riron
+import UselessProofs.Mukashibanashi
 
 /-! ## 瓢箪を開けずに中身を取り出すことはできない
 
@@ -1209,6 +1565,24 @@ t : Nat
 -/
 #guard_msgs in
 def ato_go_fun_partial_nashi (t : Nat) : Nat := ato_go_fun_partial_nashi (t + 5)
+
+/-! ## 四匹目の家来は雇えない
+
+  家来にする場面には「きびだんごが一つ以上残っていること」という前提条件が
+  付いている。語り終えた時点でだんごは尽きているので、四匹目を雇う場面は
+  そもそも構成できない。不変条件「家来の人数 + 残りだんご = 3」を、
+  型の側から言い直したものである。Lean は前提条件が偽であることまで計算する。
+-/
+
+/--
+error: Tactic `decide` proved that the proposition
+  1 ≤ owari.dango
+is false
+-/
+#guard_msgs in
+theorem yonhiki_me_no_kerai :
+    Susumu false owari { owari with dango := owari.dango - 1, kerai := Tojo.inu :: owari.kerai } :=
+  Susumu.kerai_ni_suru owari .inu rfl (by decide)
 </script>
 <script type="text/lean" id="src-audit">
 /-
@@ -1322,12 +1696,34 @@ import UselessProofs
 
 -- 9. 明日から本気出す理論
 #print axioms honki_wo_dasu_hi_wa_konai
+
+/-! ### 昔話の部 -/
+
+-- 1. 桃太郎 — 昔話の完全検証
+#print axioms ba_goukei_hozon
+#print axioms ba_keraibun_hozon
+#print axioms ba_dango_hozon
+#print axioms ba_akuji_hozon
+#print axioms ba_kerai_doubutsu
+#print axioms goukei_hozon
+#print axioms keraibun_hozon
+#print axioms dango_hozon
+#print axioms akuji_hozon
+#print axioms kerai_doubutsu
+#print axioms momotaro_kanzen_kenshou
+#print axioms seigi_no_mikata_wa_goutou
+#print axioms monogatari
+#print axioms medetashi_no_naiyou
+#print axioms goutou_kakutei
+#print axioms akuji_wa_katarite_ga_motekomu
+#print axioms kuwashii_katari_demo_goukei_wa_fuhen
 </script>
 <script type="text/lean" id="src-root">
 -- This module serves as the root of the `UselessProofs` library.
 -- Import modules here that should be built as part of the library.
 import UselessProofs.Kotowaza
 import UselessProofs.Riron
+import UselessProofs.Mukashibanashi
 import UselessProofs.ExpectedFailures
 </script>
 <script type="text/plain" id="src-lakefile">
@@ -1394,11 +1790,28 @@ leanprover/lean4:v4.36.0
 'juukkai_de_zero' does not depend on any axioms
 'nido_to_fuenai' depends on axioms: [propext, Quot.sound]
 'honki_wo_dasu_hi_wa_konai' depends on axioms: [Ashita, Yaru, ashita_kara_honki]
+'ba_goukei_hozon' depends on axioms: [propext, Quot.sound]
+'ba_keraibun_hozon' depends on axioms: [propext]
+'ba_dango_hozon' depends on axioms: [propext, Quot.sound]
+'ba_akuji_hozon' depends on axioms: [propext]
+'ba_kerai_doubutsu' depends on axioms: [propext]
+'goukei_hozon' depends on axioms: [propext, Quot.sound]
+'keraibun_hozon' depends on axioms: [propext]
+'dango_hozon' depends on axioms: [propext, Quot.sound]
+'akuji_hozon' depends on axioms: [propext]
+'kerai_doubutsu' depends on axioms: [propext]
+'momotaro_kanzen_kenshou' depends on axioms: [propext, Quot.sound]
+'seigi_no_mikata_wa_goutou' depends on axioms: [propext, Quot.sound]
+'monogatari' depends on axioms: [propext]
+'medetashi_no_naiyou' does not depend on any axioms
+'goutou_kakutei' depends on axioms: [propext, Quot.sound]
+'akuji_wa_katarite_ga_motekomu' depends on axioms: [propext]
+'kuwashii_katari_demo_goukei_wa_fuhen' depends on axioms: [propext, Quot.sound]
 </script>
 <script type="text/plain" id="src-allinone">
 /-
   ============================================================
-   日本の諺とくだらない理論を Lean 4 で厳密に証明する  —  全部入り 1 ファイル版
+   日本の諺・くだらない理論・昔話を Lean 4 で厳密に証明する  —  全部入り 1 ファイル版
   ============================================================
 
   https://ogawahideto.github.io/genai/useless-proofs/
@@ -2167,6 +2580,331 @@ example (h : Ashita 0) : ¬ Yaru 31 := honki_wo_dasu_hi_wa_konai h 31
 example (h : Ashita 0) : ¬ Yaru 10000 := honki_wo_dasu_hi_wa_konai h 10000
 
 /-
+  昔話を形式検証する。
+
+  第一部と第二部は、公理を一つ書いた瞬間に一行で馬鹿げた結論が出る、
+  短い証明ばかりだった。ここには逆に、長い証明を一つだけ置く。
+
+  物語を状態遷移系（操作的意味論）として書き下し、「語りのどの場面を、
+  何回、どの順に適用しても壊れない性質」を、導出に関する帰納法で証明する。
+  これは実際のソフトウェア検証でやっていることと同じ手口である。
+  違うのは、検証対象が決済システムではなく桃太郎だという点だけ。
+
+  結論は物語の規則そのものから出てくる。誰も余計な公理を足していない。
+-/
+
+/-! ## 1. 桃太郎 — 昔話の完全検証
+
+  桃太郎は鬼ヶ島へ渡り、鬼を退治して財宝を持ち帰り、おじいさんとおばあさんと
+  幸せに暮らしましたとさ。めでたしめでたし。
+
+  この「めでたしめでたし」の中身を、最後まで計算する。物語を 5 つの場面規則
+  からなる状態遷移系として定義し、冒頭から到達できる **すべての** 状態に
+  ついて成り立つ性質（不変条件）を証明する。語りの順番を入れ替えても、
+  場面を何度繰り返しても、結論は変わらない。
+-/
+
+/-- 登場人物。村人は数えない。語りに出てこないので。 -/
+inductive Tojo where
+  | momotaro
+  | inu
+  | saru
+  | kiji
+  | oni
+  | jii
+  | baa
+  deriving DecidableEq, Repr
+
+/-- ある瞬間の財産の分布。単位は両。 -/
+structure Zaisan where
+  momotaro : Nat
+  inu : Nat
+  saru : Nat
+  kiji : Nat
+  oni : Nat
+  jii : Nat
+  baa : Nat
+  deriving DecidableEq, Repr
+
+/-- 世界全体の富。物語の中に銀行も中央銀行も出てこないので、
+    これが増えることは物語の中では起こりえない。 -/
+def Zaisan.goukei (z : Zaisan) : Nat :=
+  z.momotaro + z.inu + z.saru + z.kiji + z.oni + z.jii + z.baa
+
+/-- 桃太郎一家（桃太郎・じいさん・ばあさん）の取り分。 -/
+def Zaisan.ikka (z : Zaisan) : Nat :=
+  z.momotaro + z.jii + z.baa
+
+/-- 家来三匹の報酬の合計。きびだんごは財産に数えていない。 -/
+def Zaisan.keraibun (z : Zaisan) : Nat :=
+  z.inu + z.saru + z.kiji
+
+/-- 物語のある瞬間の状態。 -/
+structure Jotai where
+  /-- 財産の分布。 -/
+  zaisan : Zaisan
+  /-- 桃太郎の腰にぶら下がっている、きびだんごの残り。 -/
+  dango : Nat
+  /-- 家来になった順（新しい順）。 -/
+  kerai : List Tojo
+  /-- ここまでに語られた、鬼の悪事の件数。 -/
+  akuji : Nat
+  deriving Repr
+
+/-- 物語の冒頭。桃から生まれ、きびだんごを三つ持たされ、まだ誰も何もしていない。
+    鬼は鬼ヶ島で財宝百両とともに暮らしており、この時点で悪事の件数は 0 である。 -/
+def hajimari : Jotai :=
+  { zaisan := { momotaro := 0, inu := 0, saru := 0, kiji := 0, oni := 100, jii := 10, baa := 10 }
+    dango := 3
+    kerai := []
+    akuji := 0 }
+
+/-- 家来になれるのは犬・猿・雉の三種だけ。人間は一人も付いてこない。 -/
+def kerai_kahi : Tojo → Bool
+  | .inu => true
+  | .saru => true
+  | .kiji => true
+  | _ => false
+
+/-- 物語が一場面進む。語りに実際に現れる場面だけを規則にしてある。
+
+    `kuwashii` は語り口の指定である。`true` の詳しい語りだけが
+    「鬼が村を荒らす」場面を含む。素朴な語りにこの場面は無い。 -/
+inductive Susumu (kuwashii : Bool) : Jotai → Jotai → Prop where
+  /-- 鬼が村を荒らし、じいさんから財産を奪う。悪事の件数が 1 増える。
+      この場面は詳しい語りにしか存在しない。 -/
+  | arasu (s : Jotai) (hk : kuwashii = true) (n : Nat) (hn : n ≤ s.zaisan.jii) :
+      Susumu kuwashii s
+        { s with akuji := s.akuji + 1,
+                 zaisan := { s.zaisan with jii := s.zaisan.jii - n,
+                                           oni := s.zaisan.oni + n } }
+  /-- きびだんご一つと引き換えに家来にする。だんごが尽きれば雇えない。 -/
+  | kerai_ni_suru (s : Jotai) (t : Tojo) (ht : kerai_kahi t = true) (hd : 1 ≤ s.dango) :
+      Susumu kuwashii s
+        { s with dango := s.dango - 1, kerai := t :: s.kerai }
+  /-- 鬼ヶ島へ渡る。移動しただけなので、何も変わらない。 -/
+  | wataru (s : Jotai) :
+      Susumu kuwashii s s
+  /-- 鬼を退治して財宝を奪う。持っていない分は奪えない。 -/
+  | ubau (s : Jotai) (n : Nat) (hn : n ≤ s.zaisan.oni) :
+      Susumu kuwashii s
+        { s with zaisan := { s.zaisan with oni := s.zaisan.oni - n,
+                                           momotaro := s.zaisan.momotaro + n } }
+  /-- 持ち帰った財宝をじいさんに渡す。親孝行である。 -/
+  | koukou (s : Jotai) (n : Nat) (hn : n ≤ s.zaisan.momotaro) :
+      Susumu kuwashii s
+        { s with zaisan := { s.zaisan with momotaro := s.zaisan.momotaro - n,
+                                           jii := s.zaisan.jii + n } }
+
+/-- 語り。場面を何回でも繰り返してよい（場面遷移の反射推移閉包）。 -/
+inductive Katari (kuwashii : Bool) : Jotai → Jotai → Prop where
+  /-- めでたしめでたし。ここで語り終える。 -/
+  | owari (s : Jotai) : Katari kuwashii s s
+  /-- 一場面進んで、続きを語る。 -/
+  | tsugi {a b c : Jotai} (h : Susumu kuwashii a b) (t : Katari kuwashii b c) :
+      Katari kuwashii a c
+
+/-! ### 一場面ぶんの補題
+
+  まず「一場面進んでも壊れない」ことを、規則ごとの総当たりで確かめる。
+  規則は 5 つしかないので、ここは機械的に片付く。 -/
+
+/-- 一場面では富は増えも減りもしない。どの規則も移動しかしていない。 -/
+theorem ba_goukei_hozon {k : Bool} {a b : Jotai} (h : Susumu k a b) :
+    b.zaisan.goukei = a.zaisan.goukei := by
+  cases h <;> simp only [Zaisan.goukei] <;> omega
+
+/-- 一場面では家来の報酬は変わらない。報酬を払う規則が存在しない。 -/
+theorem ba_keraibun_hozon {k : Bool} {a b : Jotai} (h : Susumu k a b) :
+    b.zaisan.keraibun = a.zaisan.keraibun := by
+  cases h <;> simp only [Zaisan.keraibun] <;> omega
+
+/-- 一場面では「家来の人数 + 残りだんご」が変わらない。
+    家来を増やす唯一の規則が、だんごをちょうど一つ減らすため。 -/
+theorem ba_dango_hozon {k : Bool} {a b : Jotai} (h : Susumu k a b) :
+    b.kerai.length + b.dango = a.kerai.length + a.dango := by
+  cases h <;> simp only [List.length_cons] <;> omega
+
+/-- 素朴な語りでは、一場面進んでも鬼の悪事は増えない。
+    増やす規則は `arasu` だけで、それには `kuwashii = true` が要る。 -/
+theorem ba_akuji_hozon {a b : Jotai} (h : Susumu false a b) : b.akuji = a.akuji := by
+  cases h with
+  | arasu hk n hn => exact Bool.noConfusion hk
+  | kerai_ni_suru t ht hd => rfl
+  | wataru => rfl
+  | ubau n hn => rfl
+  | koukou n hn => rfl
+
+/-- 一場面進んでも、家来の顔ぶれは犬・猿・雉のままである。 -/
+theorem ba_kerai_doubutsu {k : Bool} {a b : Jotai} (h : Susumu k a b) :
+    (∀ t ∈ a.kerai, kerai_kahi t = true) → ∀ t ∈ b.kerai, kerai_kahi t = true := by
+  cases h with
+  | arasu hk n hn => exact id
+  | kerai_ni_suru t ht hd =>
+      intro ha u hu
+      rcases List.mem_cons.mp hu with h1 | h2
+      · subst h1; exact ht
+      · exact ha u h2
+  | wataru => exact id
+  | ubau n hn => exact id
+  | koukou n hn => exact id
+
+/-! ### 語り全体への持ち上げ
+
+  一場面ぶんの補題を、語り全体（反射推移閉包）へ持ち上げる。
+  導出の形に関する帰納法で、場面を何回繰り返しても壊れないことが従う。 -/
+
+/-- 語りをどれだけ続けても、富は一円も生まれない。 -/
+theorem goukei_hozon {k : Bool} {a b : Jotai} (h : Katari k a b) :
+    b.zaisan.goukei = a.zaisan.goukei := by
+  induction h with
+  | owari s => rfl
+  | @tsugi x y z hs _ ih => exact ih.trans (ba_goukei_hozon hs)
+
+/-- 語りをどれだけ続けても、家来の報酬は変わらない。 -/
+theorem keraibun_hozon {k : Bool} {a b : Jotai} (h : Katari k a b) :
+    b.zaisan.keraibun = a.zaisan.keraibun := by
+  induction h with
+  | owari s => rfl
+  | @tsugi x y z hs _ ih => exact ih.trans (ba_keraibun_hozon hs)
+
+/-- 語りをどれだけ続けても、「家来の人数 + 残りだんご」は保存される。 -/
+theorem dango_hozon {k : Bool} {a b : Jotai} (h : Katari k a b) :
+    b.kerai.length + b.dango = a.kerai.length + a.dango := by
+  induction h with
+  | owari s => rfl
+  | @tsugi x y z hs _ ih => exact ih.trans (ba_dango_hozon hs)
+
+/-- 素朴な語りでは、どれだけ語っても鬼の悪事は増えない。 -/
+theorem akuji_hozon {a b : Jotai} (h : Katari false a b) : b.akuji = a.akuji := by
+  induction h with
+  | owari s => rfl
+  | @tsugi x y z hs _ ih => exact ih.trans (ba_akuji_hozon hs)
+
+/-- 語りをどれだけ続けても、家来は犬・猿・雉のままである。 -/
+theorem kerai_doubutsu {k : Bool} {a b : Jotai} (h : Katari k a b) :
+    (∀ t ∈ a.kerai, kerai_kahi t = true) → ∀ t ∈ b.kerai, kerai_kahi t = true := by
+  induction h with
+  | owari s => exact id
+  | @tsugi x y z hs _ ih => exact fun ha => ih (ba_kerai_doubutsu hs ha)
+
+/-! ### 本体の定理
+
+  冒頭から到達できるすべての状態について、六つの性質が同時に成り立つ。
+  語りの長さにも順番にも依存しない。 -/
+
+/-- **桃太郎完全検証。**
+
+  冒頭 `hajimari` から到達できる任意の状態 `s` について、次が成り立つ。
+
+  1. 世界の富は 120 両のまま。経済成長はゼロ。
+  2. 家来三匹の報酬は最後までゼロ両。現物支給のきびだんご一個で終わり。
+  3. 家来は高々三匹。きびだんごの数が雇用の上限になっている。
+  4. 家来は犬・猿・雉のいずれか。人間の協力者は一人もいない。
+  5. 鬼の悪事は一件も語られていない。
+  6. 桃太郎一家の取り分と鬼の残高の和は 120。すなわち一家の増えた分は、
+     ちょうど鬼の減った分である。 -/
+theorem momotaro_kanzen_kenshou (s : Jotai) (h : Katari false hajimari s) :
+    s.zaisan.goukei = 120
+    ∧ s.zaisan.keraibun = 0
+    ∧ s.kerai.length ≤ 3
+    ∧ (∀ t ∈ s.kerai, kerai_kahi t = true)
+    ∧ s.akuji = 0
+    ∧ s.zaisan.ikka + s.zaisan.oni = 120 := by
+  have hg := goukei_hozon h
+  have hb := keraibun_hozon h
+  have hd := dango_hozon h
+  have ha := akuji_hozon h
+  have hk := kerai_doubutsu h (by simp [hajimari])
+  simp only [hajimari, Zaisan.goukei, Zaisan.keraibun, Zaisan.ikka,
+    List.length_nil] at hg hb hd ha ⊢
+  exact ⟨by omega, by omega, by omega, hk, by omega, by omega⟩
+
+/-- 強盗の定義。(1) 相手の財産が減り、(2) 自分側の取り分が増え、
+    (3) それでいて相手には落ち度が一件も無い。 -/
+structure Goutou (a b : Jotai) : Prop where
+  /-- 相手の財産が減っている。 -/
+  ubatta : b.zaisan.oni < a.zaisan.oni
+  /-- 自分側の取り分が増えている。 -/
+  moukatta : a.zaisan.ikka < b.zaisan.ikka
+  /-- 相手は無実である。 -/
+  aite_wa_mujitsu : b.akuji = 0
+
+/-- **鬼の財産が一両でも減っていれば、それは強盗である。**
+
+  素朴な語りには鬼の悪事を語る場面が無い。悪事が 0 件のまま鬼の残高だけが
+  減り、減った分がそっくり桃太郎一家に移っている。これは強盗の定義そのもの
+  であって、「正義の味方」という追加の前提は、物語のどこからも出てこない。 -/
+theorem seigi_no_mikata_wa_goutou (s : Jotai) (h : Katari false hajimari s)
+    (hs : s.zaisan.oni < 100) : Goutou hajimari s := by
+  obtain ⟨hg, hb, hl, hk, hak, hi⟩ := momotaro_kanzen_kenshou s h
+  refine ⟨hs, ?_, hak⟩
+  simp only [hajimari, Zaisan.ikka] at hi ⊢
+  omega
+
+/-! ### 実際の語り
+
+  上の定理は「到達できるすべての状態」についての主張なので、具体的な語りを
+  一本通してみる。犬・猿・雉を順に家来にし、鬼ヶ島へ渡り、財宝百両を奪い、
+  じいさんに全額渡して、めでたしめでたし。全六場面。 -/
+
+/-- 語り終えた状態。桃太郎の手元は空だが、じいさんの蔵には 110 両ある。 -/
+def owari : Jotai :=
+  { zaisan := { momotaro := 0, inu := 0, saru := 0, kiji := 0, oni := 0, jii := 110, baa := 10 }
+    dango := 0
+    kerai := [.kiji, .saru, .inu]
+    akuji := 0 }
+
+/-- 物語そのもの。これが `hajimari` から `owari` への正しい導出であることを、
+    Lean が型検査で確認する。場面の前提条件（だんごの残り、鬼の残高）も
+    すべてここで検査される。 -/
+theorem monogatari : Katari false hajimari owari :=
+  .tsugi (.kerai_ni_suru _ .inu rfl (by decide)) <|
+  .tsugi (.kerai_ni_suru _ .saru rfl (by decide)) <|
+  .tsugi (.kerai_ni_suru _ .kiji rfl (by decide)) <|
+  .tsugi (.wataru _) <|
+  .tsugi (.ubau _ 100 (by decide)) <|
+  .tsugi (.koukou _ 100 (by decide)) <|
+  .owari _
+
+/-- 「めでたしめでたし」の内訳。一家 120 両、鬼 0 両、家来の報酬 0 両、
+    家来三匹、鬼の悪事 0 件。ここだけは計算で確認できる。 -/
+theorem medetashi_no_naiyou :
+    owari.zaisan.ikka = 120 ∧ owari.zaisan.oni = 0
+    ∧ owari.zaisan.keraibun = 0 ∧ owari.kerai.length = 3 ∧ owari.akuji = 0 := by
+  decide
+
+/-- **桃太郎は強盗である。** 物語を最後まで語った状態に、強盗の定義を適用した結果。 -/
+theorem goutou_kakutei : Goutou hajimari owari :=
+  seigi_no_mikata_wa_goutou owari monogatari (by decide)
+
+/-! ### 鬼の罪状はどこから来たのか
+
+  ここまでの結論は「素朴な語り」についてのものである。鬼を悪者にするには、
+  語りに `arasu` の場面を足すしかない。足せば悪事の件数は増える。
+  足さなければ 0 のままである。つまり鬼の罪状は物語にではなく、
+  語り手の側にある。 -/
+
+/-- **鬼の悪事は語り手が持ち込んでいる。**
+
+  素朴な語りでは、どう語っても悪事は 0 件のまま。`arasu` の場面を入れた
+  詳しい語りでは 1 件にできる。同じ「桃太郎」という題名のもとで両方が
+  成り立つので、鬼の罪状は物語から導かれる定理ではない。 -/
+theorem akuji_wa_katarite_ga_motekomu :
+    (∀ s, Katari false hajimari s → s.akuji = 0)
+    ∧ (∃ s, Katari true hajimari s ∧ s.akuji = 1) :=
+  ⟨fun _ h => akuji_hozon h,
+   ⟨_, .tsugi (.arasu hajimari rfl 5 (by decide)) (.owari _), rfl⟩⟩
+
+/-- 詳しい語りを採用しても、富が生まれないことは変わらない。
+    鬼が村を荒らした分は、村の誰かが失っている。 -/
+theorem kuwashii_katari_demo_goukei_wa_fuhen (s : Jotai) (h : Katari true hajimari s) :
+    s.zaisan.goukei = 120 := by
+  have hg := goukei_hozon h
+  simp only [hajimari, Zaisan.goukei] at hg ⊢
+  omega
+
+/-
   コンパイルが通らないことを、テストとして固定する。
 
   `#guard_msgs` は直後の宣言が出すメッセージを docstring と照合する。
@@ -2254,6 +2992,24 @@ t : Nat
 -/
 #guard_msgs in
 def ato_go_fun_partial_nashi (t : Nat) : Nat := ato_go_fun_partial_nashi (t + 5)
+
+/-! ## 四匹目の家来は雇えない
+
+  家来にする場面には「きびだんごが一つ以上残っていること」という前提条件が
+  付いている。語り終えた時点でだんごは尽きているので、四匹目を雇う場面は
+  そもそも構成できない。不変条件「家来の人数 + 残りだんご = 3」を、
+  型の側から言い直したものである。Lean は前提条件が偽であることまで計算する。
+-/
+
+/--
+error: Tactic `decide` proved that the proposition
+  1 ≤ owari.dango
+is false
+-/
+#guard_msgs in
+theorem yonhiki_me_no_kerai :
+    Susumu false owari { owari with dango := owari.dango - 1, kerai := Tojo.inu :: owari.kerai } :=
+  Susumu.kerai_ni_suru owari .inu rfl (by decide)
 /-! ## 公理監査
 
   各定理が依存している公理の一覧。
@@ -2333,6 +3089,29 @@ def ato_go_fun_partial_nashi (t : Nat) : Nat := ato_go_fun_partial_nashi (t + 5)
 #print axioms juukkai_de_zero
 #print axioms nido_to_fuenai
 #print axioms honki_wo_dasu_hi_wa_konai
+#print axioms Zaisan
+#print axioms Zaisan
+#print axioms Zaisan
+#print axioms hajimari
+#print axioms kerai_kahi
+#print axioms ba_goukei_hozon
+#print axioms ba_keraibun_hozon
+#print axioms ba_dango_hozon
+#print axioms ba_akuji_hozon
+#print axioms ba_kerai_doubutsu
+#print axioms goukei_hozon
+#print axioms keraibun_hozon
+#print axioms dango_hozon
+#print axioms akuji_hozon
+#print axioms kerai_doubutsu
+#print axioms momotaro_kanzen_kenshou
+#print axioms seigi_no_mikata_wa_goutou
+#print axioms owari
+#print axioms monogatari
+#print axioms medetashi_no_naiyou
+#print axioms goutou_kakutei
+#print axioms akuji_wa_katarite_ga_motekomu
+#print axioms kuwashii_katari_demo_goukei_wa_fuhen
 </script>
 <script type="text/plain" id="src-axioms">
 /-
@@ -2589,6 +3368,20 @@ const RMETA = {
     thms:["honki_wo_dasu_hi_wa_konai"]}
 };
 
+/* ---------- 昔話のメタ情報 ---------- */
+const MMETA = {
+ 1:{kotowaza:"桃太郎",
+    tsuusetsu:"鬼ヶ島へ渡り、鬼を退治して財宝を持ち帰り、おじいさんとおばあさんと幸せに暮らしましたとさ。めでたしめでたし。",
+    keishiki:"物語を 5 つの場面規則からなる状態遷移系として定義する。「家来にする」はきびだんごを 1 つ消費し、「奪う」は鬼の残高を上限とする、というように各場面に前提条件を付ける。あとは冒頭から到達できる<b>すべての状態</b>について、場面を何回どの順に繰り返しても壊れない性質（不変条件）を、導出に関する帰納法で証明する。航空機の制御系を検証するのと同じ手口で、自作の公理は一つも使っていない。",
+    punch:"「めでたしめでたし」の中身は、鬼の財産 100 両がそっくり桃太郎一家へ移り、家来三匹の報酬はきびだんご 1 個ずつで打ち止め、そして鬼の悪事は一件も語られていない、という収支である。これは強盗の定義をそのまま満たす。しかも「鬼は悪者だ」が成り立つのは、語り手が <code class='inl'>arasu</code> の場面を足したときだけである。鬼の罪状は物語の中にではなく、語り手の側にある。",
+    thms:["ba_goukei_hozon","ba_keraibun_hozon","ba_dango_hozon","ba_akuji_hozon",
+          "ba_kerai_doubutsu","goukei_hozon","keraibun_hozon","dango_hozon","akuji_hozon",
+          "kerai_doubutsu","momotaro_kanzen_kenshou","monogatari","medetashi_no_naiyou",
+          "seigi_no_mikata_wa_goutou","goutou_kakutei","akuji_wa_katarite_ga_motekomu",
+          "kuwashii_katari_demo_goukei_wa_fuhen"],
+    widget:"momotaro"}
+};
+
 /* ---------- セクション分割 ---------- */
 function parseSections(text) {
   const re = /^\/-! ## (\d+)\. ([^\n]*)\n([\s\S]*?)^-\/\n/gm;
@@ -2606,6 +3399,8 @@ const kotowazaSrc = src("src-kotowaza");
 const rironSrc = src("src-riron");
 const kSections = parseSections(kotowazaSrc);
 const rSections = parseSections(rironSrc);
+const mukashiSrc = src("src-mukashi");
+const mSections = parseSections(mukashiSrc);
 
 /* ---------- カード描画 ---------- */
 const tocEl = $("#toc");
@@ -2649,6 +3444,7 @@ function renderCards(sections, meta, prefix, container, file, dtLabel, tocLabel)
 }
 renderCards(kSections, KMETA, "k", "#cards-k", "UselessProofs/Kotowaza.lean", "通説", "第一部 諺");
 renderCards(rSections, RMETA, "r", "#cards-r", "UselessProofs/Riron.lean", "言い分", "第二部 理論");
+renderCards(mSections, MMETA, "m", "#cards-m", "UselessProofs/Mukashibanashi.lean", "語り", "第三部 昔話");
 
 ["kakenai","kansa","download","saigen"].forEach((h, i) =>
   tocEl.insertAdjacentHTML("beforeend",
@@ -2659,13 +3455,13 @@ paint($("#code-audit"), src("src-audit"));
 
 /* ---------- 統計 ---------- */
 {
-  const all = kotowazaSrc + rironSrc;
+  const all = kotowazaSrc + rironSrc + mukashiSrc;
   const count = re => (all.match(re) || []).length;
   const names = Object.keys(AUDIT);
   const free = names.filter(n => AUDIT[n].length === 0).length;
   const stats = [
     ["Lean", "4.36.0"], ["諺", kSections.length + " 件"],
-    ["くだらない理論", rSections.length + " 件"],
+    ["くだらない理論", rSections.length + " 件"], ["昔話", "桃太郎"],
     ["定理", count(/^theorem /gm) + " 件"], ["公理", count(/^axiom /gm) + " 件"],
     ["公理ゼロで成立", free + " 件"], ["sorry", "0 件"], ["mathlib", "不要"]
   ];
@@ -3076,6 +3872,90 @@ W.kutsushita = el => {
   draw();
 };
 
+W.momotaro = el => {
+  const JA = { momotaro:"桃太郎", inu:"犬", saru:"猿", kiji:"雉", oni:"鬼", jii:"じい", baa:"ばあ" };
+  let z, dango, kerai, akuji, kuwashii = false;
+  const reset = () => {
+    z = { momotaro:0, inu:0, saru:0, kiji:0, oni:100, jii:10, baa:10 };
+    dango = 3; kerai = []; akuji = 0;
+  };
+  reset();
+  const scout = (t, ja) => ({
+    ja: ja + "を家来に",
+    lean: "Susumu.kerai_ni_suru s ." + t + " rfl (by decide)",
+    ok: () => dango >= 1,
+    why: () => "1 ≤ s.dango が示せない。きびだんごが尽きている",
+    run: () => { dango -= 1; kerai.unshift(t); }
+  });
+  const rules = [
+    scout("inu", "犬"), scout("saru", "猿"), scout("kiji", "雉"),
+    { ja:"鬼ヶ島へ渡る", lean:"Susumu.wataru s", ok:()=>true, why:()=>"", run:()=>{} },
+    { ja:"鬼から百両奪う", lean:"Susumu.ubau s 100 (by decide)",
+      ok:()=>z.oni >= 100, why:()=>"100 ≤ s.zaisan.oni が示せない。鬼はもう持っていない",
+      run:()=>{ z.oni -= 100; z.momotaro += 100; } },
+    { ja:"じいさんに全額渡す", lean:"Susumu.koukou s s.zaisan.momotaro (Nat.le_refl _)",
+      ok:()=>true, why:()=>"", run:()=>{ z.jii += z.momotaro; z.momotaro = 0; } },
+    { ja:"鬼が村を荒らす", lean:"Susumu.arasu s rfl 5 (by decide)",
+      ok:()=>kuwashii && z.jii >= 5,
+      why:()=> kuwashii ? "5 ≤ s.zaisan.jii が示せない"
+                        : "rfl : false = true が作れない。素朴な語りにこの場面は無い",
+      run:()=>{ z.jii -= 5; z.oni += 5; akuji += 1; } }
+  ];
+  el.innerHTML = "<h4>物語を一場面ずつ進める</h4>" +
+    "<p style='margin:0 0 12px;font-size:14px'>Lean の 5 つの場面規則をそのまま動かします。" +
+    "前提条件を満たさない場面は適用できません。下の不変条件は証明済みなので、" +
+    "どのボタンを何回どの順に押しても崩れません。</p>" +
+    '<div class="row" data-g="k"></div>' +
+    '<div class="row">' + rules.map((r, i) =>
+      '<button data-i="' + i + '">' + r.ja + "</button>").join("") + "</div>" +
+    '<div class="row"><button class="ghost" data-reset>冒頭に戻す</button></div>' +
+    '<div class="out"></div>';
+  const out = el.querySelector(".out");
+  const ok = b => b ? "<span class='hit'>✓</span>" : "✗";
+  const pad = (t, n) => t + " ".repeat(Math.max(0, n - t.length));
+  const verdict = () => {
+    if (akuji > 0)
+      return "鬼の悪事が " + akuji + " 件ある。ただしこれは語り手が詳しい語りを選んだ結果であって、\n" +
+             "物語から導かれた定理ではない。akuji_wa_katarite_ga_motekomu を参照。";
+    if (z.oni < 100)
+      return "<span class='hit'>seigi_no_mikata_wa_goutou s h (by decide) : Goutou hajimari s</span>\n" +
+             "-- 鬼の財産は減り、桃太郎一家の取り分は増え、鬼の悪事は 0 件。\n" +
+             "-- 強盗の三条件がそろった。";
+    return "鬼の財産はまだ減っていない。強盗の定義を満たさない。";
+  };
+  const render = msg => {
+    const goukei = z.momotaro + z.inu + z.saru + z.kiji + z.oni + z.jii + z.baa;
+    const ikka = z.momotaro + z.jii + z.baa;
+    const keraibun = z.inu + z.saru + z.kiji;
+    el.querySelector('[data-g="k"]').innerHTML =
+      '<button' + (kuwashii ? ' class="ghost"' : "") + ' data-k="0">素朴な語り</button>' +
+      '<button' + (kuwashii ? "" : ' class="ghost"') + ' data-k="1">詳しい語り</button>';
+    el.querySelector('[data-g="k"]').querySelectorAll("button").forEach(b =>
+      b.onclick = () => { kuwashii = b.dataset.k === "1"; reset();
+        render("語り口を " + (kuwashii ? "Katari true" : "Katari false") + " に変え、冒頭に戻した。"); });
+    out.innerHTML =
+      (msg ? msg + "\n\n" : "") +
+      "s.zaisan = { " + Object.keys(JA).map(k => JA[k] + " " + z[k]).join(", ") + " }\n" +
+      "s.dango  = " + dango + "    s.kerai = [" + kerai.map(k => JA[k]).join(", ") + "]" +
+      "    s.akuji = " + akuji + "\n\n" +
+      "―― 証明済みの不変条件 ――\n" +
+      pad("goukei", 21) + "= " + goukei + "  " + ok(goukei === 120) + "\n" +
+      pad("kerai.length + dango", 21) + "= " + (kerai.length + dango) + "  " + ok(kerai.length + dango === 3) + "\n" +
+      pad("keraibun", 21) + "= " + keraibun + "  " + ok(keraibun === 0) + "\n" +
+      pad("ikka + oni", 21) + "= " + (ikka + z.oni) + "  " + ok(ikka + z.oni === 120) + "\n" +
+      pad("akuji", 21) + "= " + akuji + (kuwashii ? "" : "  " + ok(akuji === 0)) + "\n\n" +
+      verdict();
+  };
+  el.querySelectorAll("[data-i]").forEach(b => b.onclick = () => {
+    const r = rules[+b.dataset.i];
+    if (!r.ok()) { render(r.lean + "\n<span class='hit'>error:</span> " + r.why()); return; }
+    r.run();
+    render(r.lean + "  ✓");
+  });
+  el.querySelector("[data-reset]").onclick = () => { reset(); render("hajimari に戻した。"); };
+  render("");
+};
+
 document.querySelectorAll("[data-w]").forEach(el => {
   const f = W[el.dataset.w];
   if (f) f(el);
@@ -3172,6 +4052,7 @@ function zipFiles() {
     { name: "useless-proofs/UselessProofs.lean", text: src("src-root") },
     { name: "useless-proofs/UselessProofs/Kotowaza.lean", text: kotowazaSrc },
     { name: "useless-proofs/UselessProofs/Riron.lean", text: rironSrc },
+    { name: "useless-proofs/UselessProofs/Mukashibanashi.lean", text: mukashiSrc },
     { name: "useless-proofs/UselessProofs/ExpectedFailures.lean", text: src("src-failures") },
     { name: "useless-proofs/UselessProofs/Audit.lean", text: src("src-audit") },
     { name: "useless-proofs/dist/useless-proofs-all-in-one.lean", text: src("src-allinone") },
@@ -3196,6 +4077,9 @@ window.__zip = { makeZip, zipFiles, crc32 };   /* 検証用 */
     ["第二部 理論の証明",
      "くだらない理論 " + rSections.length + " 件ぶん、定理 " + nThm(rironSrc) + " 件。",
      "Riron.lean", () => dl("Riron.lean", rironSrc)],
+    ["第三部 昔話の証明",
+     "桃太郎の完全検証。定理 " + nThm(mukashiSrc) + " 件、自作の公理は 0 件。",
+     "Mukashibanashi.lean", () => dl("Mukashibanashi.lean", mukashiSrc)],
     ["書けないコードのテスト",
      "#guard_msgs で型エラーと停止性エラーを回帰テスト化したもの。",
      "ExpectedFailures.lean", () => dl("ExpectedFailures.lean", src("src-failures"))],
@@ -3203,7 +4087,7 @@ window.__zip = { makeZip, zipFiles, crc32 };   /* 検証用 */
      "#print axioms の出力そのまま。sorryAx が無いことの証拠です。",
      "audit.txt", () => dl("audit.txt", src("src-audittxt"))],
     ["プロジェクト一式 (ZIP)",
-     "lake build がそのまま通る完全なプロジェクト。10 ファイル入り。",
+     "lake build がそのまま通る完全なプロジェクト。11 ファイル入り。",
      "useless-proofs.zip", () => saveBlob("useless-proofs.zip", makeZip(zipFiles()))]
   ];
   $("#dl").innerHTML = items.map(([t, d, f], i) =>
