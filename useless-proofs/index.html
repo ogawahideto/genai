@@ -79,6 +79,17 @@ nav.toc .toch{font-family:var(--mincho);font-size:18px;margin:0 0 18px;padding:0
   nav.toc{padding:20px 16px 22px}
   .tocgroup a{padding:7px 8px;font-size:14px}
 }
+.totop{position:fixed;right:20px;bottom:20px;z-index:50;
+  font-family:var(--mincho);font-size:13px;letter-spacing:.14em;
+  color:var(--sumi-2);text-decoration:none;background:rgba(251,249,244,.94);
+  backdrop-filter:blur(6px);border:1px solid var(--line);border-radius:2px;
+  padding:9px 15px;box-shadow:0 2px 10px rgba(31,28,26,.12);
+  opacity:0;visibility:hidden;transform:translateY(6px);
+  transition:opacity .2s,transform .2s,visibility .2s}
+.totop.show{opacity:1;visibility:visible;transform:none}
+.totop:hover{color:var(--shu);border-color:var(--kin)}
+@media(max-width:620px){.totop{right:12px;bottom:12px;padding:10px 14px}}
+@media(prefers-reduced-motion:reduce){.totop{transition:none}}
 
 /* ---- sections ---- */
 .part{margin:64px 0 0;padding:26px 0 18px;border-top:3px double var(--line);text-align:center}
@@ -206,7 +217,7 @@ code.inl{font-family:var(--mono);font-size:.9em;background:#ece7da;padding:1px 5
   <ul class="stats" id="stats"></ul>
 </header>
 
-<nav class="toc" aria-label="目次">
+<nav class="toc" id="toc" aria-label="目次">
   <h2 class="toch">目次</h2>
   <div class="tocgrid" id="toc-grid"></div>
 </nav>
@@ -406,6 +417,8 @@ lake env lean UselessProofs/Audit.lean</code></pre>
 </footer>
 
 </div>
+
+<a class="totop" id="totop" href="#toc" aria-label="目次へ戻る">▲ 目次</a>
 
 <!-- ===== 埋め込みソース（make-standalone.py が注入する） ===== -->
 <script type="text/lean" id="src-kotowaza">
@@ -3472,6 +3485,16 @@ renderCards(mSections, MMETA, "m", "#cards-m", "UselessProofs/Mukashibanashi.lea
 
 paint($("#code-failures"), src("src-failures"));
 paint($("#code-audit"), src("src-audit"));
+
+/* ---------- 目次へ戻るボタン ---------- */
+{
+  const nav = $("#toc"), btn = $("#totop");
+  const sync = () => btn.classList.toggle("show",
+    window.scrollY > nav.offsetTop + nav.offsetHeight);
+  addEventListener("scroll", sync, { passive: true });
+  addEventListener("resize", sync);
+  sync();
+}
 
 /* ---------- 統計 ---------- */
 {
