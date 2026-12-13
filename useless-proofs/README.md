@@ -20,8 +20,10 @@ lake build
 依存している公理を表示して、`sorry` が紛れていないことを確認できます。
 
 ```bash
-lake env lean -e '#print axioms baka_yarou'
+lake env lean UselessProofs/Audit.lean
 ```
+
+`sorryAx` が現れなければ、証明にごまかしは無いことになります。
 
 ## 収録定理
 
