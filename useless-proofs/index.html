@@ -62,13 +62,23 @@ h1 .sub{display:block;font-size:clamp(13px,2.4vw,18px);color:var(--sumi-2);lette
 }
 .stats b{font-family:var(--mincho);font-size:19px;color:var(--shu);margin-right:5px}
 
-/* ---- nav ---- */
-nav.toc{position:sticky;top:0;z-index:40;background:rgba(242,239,230,.94);
-  backdrop-filter:blur(8px);border-bottom:1px solid var(--line);padding:10px 0}
-nav.toc ol{display:flex;gap:4px;overflow-x:auto;margin:0 auto;padding:0 20px;list-style:none;max-width:980px}
-nav.toc a{display:block;white-space:nowrap;font-size:12.5px;color:var(--sumi-2);
-  text-decoration:none;padding:5px 10px;border-radius:2px}
-nav.toc a:hover{background:var(--washi-2);color:var(--shu)}
+/* ---- 目次 ---- */
+nav.toc{margin:46px 0 0;padding:24px 26px 26px;background:var(--washi-2);
+  border:1px solid var(--line);border-radius:2px}
+nav.toc .toch{font-family:var(--mincho);font-size:18px;margin:0 0 18px;padding:0 0 10px;
+  border-bottom:1px solid var(--line);border-top:0;letter-spacing:.4em;text-align:center}
+.tocgrid{display:grid;gap:24px 28px;align-items:start;
+  grid-template-columns:repeat(auto-fit,minmax(214px,1fr))}
+.tocgroup .tocpart{font-family:var(--mincho);font-size:11px;letter-spacing:.2em;
+  color:var(--kin);margin:0 0 8px;padding:0 0 6px;border-bottom:1px solid var(--line)}
+.tocgroup ol{list-style:none;margin:0;padding:0}
+.tocgroup a{display:block;font-size:13.5px;line-height:1.55;color:var(--sumi-2);
+  text-decoration:none;padding:4px 8px;border-radius:2px}
+.tocgroup a:hover{background:var(--washi);color:var(--shu)}
+@media(max-width:620px){
+  nav.toc{padding:20px 16px 22px}
+  .tocgroup a{padding:7px 8px;font-size:14px}
+}
 
 /* ---- sections ---- */
 .part{margin:64px 0 0;padding:26px 0 18px;border-top:3px double var(--line);text-align:center}
@@ -76,8 +86,6 @@ nav.toc a:hover{background:var(--washi-2);color:var(--shu)}
 .part .ph{font-family:var(--mincho);font-size:clamp(24px,4.6vw,36px);margin:8px 0 10px;
   letter-spacing:.14em;border:0;padding:0}
 .part p{font-size:14.5px;color:var(--sumi-2);margin:0 auto;max-width:56ch}
-nav.toc li.tocpart{font-family:var(--mincho);font-size:11px;letter-spacing:.2em;
-  color:var(--kin);padding:7px 10px 7px 14px;white-space:nowrap;border-left:1px solid var(--line)}
 section{padding:52px 0 8px}
 h2{font-family:var(--mincho);font-size:clamp(21px,3.4vw,30px);margin:0 0 8px;
   padding-bottom:10px;border-bottom:1px solid var(--line);letter-spacing:.04em}
@@ -181,8 +189,6 @@ code.inl{font-family:var(--mono);font-size:.9em;background:#ece7da;padding:1px 5
 </head>
 <body>
 
-<nav class="toc"><ol id="toc"></ol></nav>
-
 <div class="wrap">
 
 <header>
@@ -199,6 +205,11 @@ code.inl{font-family:var(--mono);font-size:.9em;background:#ece7da;padding:1px 5
   </p>
   <ul class="stats" id="stats"></ul>
 </header>
+
+<nav class="toc" aria-label="目次">
+  <h2 class="toch">目次</h2>
+  <div class="tocgrid" id="toc-grid"></div>
+</nav>
 
 <section id="intro">
   <h2>何をしたのか</h2>
@@ -3403,17 +3414,24 @@ const mukashiSrc = src("src-mukashi");
 const mSections = parseSections(mukashiSrc);
 
 /* ---------- カード描画 ---------- */
-const tocEl = $("#toc");
-tocEl.insertAdjacentHTML("beforeend", '<li><a href="#intro">はじめに</a></li>');
+const tocGrid = $("#toc-grid");
+function tocGroup(label) {
+  tocGrid.insertAdjacentHTML("beforeend",
+    '<div class="tocgroup"><p class="tocpart">' + label + "</p><ol></ol></div>");
+  return tocGrid.lastElementChild.querySelector("ol");
+}
+function tocAdd(ol, id, text) {
+  ol.insertAdjacentHTML("beforeend", '<li><a href="#' + id + '">' + text + "</a></li>");
+}
+tocAdd(tocGroup("はじめに"), "intro", "何をしたのか");
 
 function renderCards(sections, meta, prefix, container, file, dtLabel, tocLabel) {
   const cardsEl = $(container);
-  tocEl.insertAdjacentHTML("beforeend", '<li class="tocpart">' + tocLabel + "</li>");
+  const tocOl = tocGroup(tocLabel);
   sections.forEach(s => {
     const m = meta[s.num] || {};
     const id = prefix + s.num;
-    tocEl.insertAdjacentHTML("beforeend",
-      '<li><a href="#' + id + '">' + s.num + ". " + s.title + "</a></li>");
+    tocAdd(tocOl, id, s.num + ". " + s.title);
 
     const thms = (m.thms || []).map(n =>
       '<tr><td class="name">' + n + "</td><td>" + axBadges(n) + "</td></tr>").join("");
@@ -3446,9 +3464,11 @@ renderCards(kSections, KMETA, "k", "#cards-k", "UselessProofs/Kotowaza.lean", "�
 renderCards(rSections, RMETA, "r", "#cards-r", "UselessProofs/Riron.lean", "言い分", "第二部 理論");
 renderCards(mSections, MMETA, "m", "#cards-m", "UselessProofs/Mukashibanashi.lean", "語り", "第三部 昔話");
 
-["kakenai","kansa","download","saigen"].forEach((h, i) =>
-  tocEl.insertAdjacentHTML("beforeend",
-    '<li><a href="#' + h + '">' + ["書けないコード","公理監査","ダウンロード","手元で検証"][i] + "</a></li>"));
+{
+  const ol = tocGroup("資料");
+  ["kakenai","kansa","download","saigen"].forEach((h, i) =>
+    tocAdd(ol, h, ["書けないコード","公理監査","ダウンロード","手元で検証"][i]));
+}
 
 paint($("#code-failures"), src("src-failures"));
 paint($("#code-audit"), src("src-audit"));
