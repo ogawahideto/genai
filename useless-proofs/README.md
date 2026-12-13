@@ -2,6 +2,8 @@
 
 日本の諺を Lean 4 で厳密に形式化するプロジェクト。
 
+**公開ページ: https://ogawahideto.github.io/genai/useless-proofs/**
+
 主要な結論は **「日本の諺体系は無矛盾でない」** こと。諺は互いに正反対のことを
 主張しているので、全部を公理として採用すると爆発律により任意の命題が導出できる。
 
@@ -60,6 +62,20 @@ lake build
 | 定理 | 内容 |
 | --- | --- |
 | `baka_yarou` | 「明日やろう」と思った人は、以後いかなる日にも実行しない |
+
+## GitHub Pages
+
+[index.html](index.html) は手書きではなく、[index.template.html](index.template.html) に
+各 `.lean` ファイルの中身を `make-standalone.py` が機械的に注入して生成している。
+**ページに表示されるコードと、実際にコンパイルされるコードが食い違うことは原理的にない。**
+
+```bash
+python make-standalone.py   # dist/ と index.html をまとめて再生成
+```
+
+ページ内のダウンロードボタンと ZIP 生成は、外部ライブラリを使わず素の JavaScript で
+実装している（無圧縮 ZIP・CRC32 計算込み）。生成された ZIP は Python の `zipfile` で
+展開を検証済み。
 
 ## ダウンロード用の単体ファイル
 

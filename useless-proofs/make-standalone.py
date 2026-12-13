@@ -5,6 +5,10 @@
 
 出力: dist/kotowaza-all-in-one.lean   全定理 + 公理監査
       dist/kotowaza-axioms.lean       公理だけを抜き出したもの
+      index.html                      index.template.html に各ソースを注入したもの
+
+index.html のコードブロックは .lean ファイルから機械的に埋め込まれるため、
+ページの表示内容と実際にコンパイルされるコードが食い違うことはない。
 """
 import io, os, re
 
@@ -79,6 +83,35 @@ def axioms_only(src):
     return "\n".join(out)
 
 
+def render_page():
+    """index.template.html の <!--{{FILE:path}}--> を実ファイルの中身に置き換える。"""
+    tpl_path = os.path.join(HERE, "index.template.html")
+    if not os.path.exists(tpl_path):
+        return None
+    with io.open(tpl_path, encoding="utf-8") as f:
+        tpl = f.read()
+
+    def sub(m):
+        rel = m.group(1)
+        path = os.path.join(HERE, *rel.split("/"))
+        if not os.path.exists(path):
+            raise SystemExit("埋め込み対象が無い: " + rel)
+        with io.open(path, encoding="utf-8") as g:
+            body = g.read()
+        # <script> の中に生テキストとして置くので、閉じタグだけは現れてはいけない
+        if "</script" in body.lower():
+            raise SystemExit("埋め込めない内容 (</script を含む): " + rel)
+        return "\n" + body
+
+    out = re.sub(r"<!--\{\{FILE:([^}]+)\}\}-->", sub, tpl)
+    if "{{FILE:" in out:
+        raise SystemExit("未置換のプレースホルダが残っている")
+    with io.open(os.path.join(HERE, "index.html"), "w",
+                 encoding="utf-8", newline="\n") as f:
+        f.write(out)
+    return out
+
+
 def main():
     kotowaza = read("Kotowaza.lean")
     basic = read("Basic.lean")
@@ -106,6 +139,13 @@ def main():
 
     print("dist/kotowaza-all-in-one.lean  %d lines" % allinone.count("\n"))
     print("dist/kotowaza-axioms.lean      %d lines" % ax.count("\n"))
+
+    page = render_page()
+    if page is None:
+        print("index.template.html が無いのでページ生成はスキップ")
+    else:
+        print("index.html                     %d lines, %.1f KB"
+              % (page.count("\n"), len(page.encode("utf-8")) / 1024.0))
 
 
 if __name__ == "__main__":

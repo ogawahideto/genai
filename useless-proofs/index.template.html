@@ -1,0 +1,852 @@
+<!DOCTYPE html>
+<!--
+AI Model: Claude Opus 5 (Claude Code)
+User Prompt: Leanを使った、本当に役に立たない、くだらない証明をしたい / 日本の諺とか言い伝えとかを題材にできないか / すべてをGitHub Pagesで表示でき、公理と証明をダウンロードできるよう整理してください
+AI Approach: 日本の諺を Lean 4 の定理として形式化し、諺どうしが互いに矛盾することを爆発律で示す。
+  ページは index.template.html に .lean ソースを make-standalone.py が機械的に埋め込んで生成するため、
+  表示されるコードと実際にコンパイルされるコードが原理的に一致する。シンタックスハイライト、
+  セクション分割、公理監査表、ZIP 生成はすべて外部ライブラリなしの素の JavaScript で実装。
+Implementation Intent: 定理証明支援系という人類の知性の結晶を、諺の揚げ足取りだけに浪費する。
+  ただし証明そのものは本物で、sorry は一つも使っていない。
+-->
+<html lang="ja">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>日本の諺は無矛盾でない — Lean 4 による厳密な検証</title>
+<meta name="description" content="日本の諺を Lean 4 で形式化したところ、諺体系が無矛盾でないことが判明した。公理と証明はすべてダウンロードできる。">
+<style>
+:root{
+  --washi:#f2efe6; --washi-2:#fbf9f4; --sumi:#1f1c1a; --sumi-2:#4a443e;
+  --shu:#b7282e; --shu-2:#8e1f24; --kin:#a8893f; --line:#ded7c7;
+  --code-bg:#1b1f2a; --code-fg:#d9dde6; --ai:#2c5f7c;
+  --mincho:"Yu Mincho","YuMincho","Hiragino Mincho ProN","Noto Serif JP",serif;
+  --gothic:"Yu Gothic","YuGothic","Hiragino Sans","Noto Sans JP",system-ui,sans-serif;
+  --mono:"SFMono-Regular","Consolas","Liberation Mono",Menlo,monospace;
+}
+*{box-sizing:border-box}
+html{scroll-behavior:smooth}
+body{
+  margin:0;background:var(--washi);color:var(--sumi);
+  font-family:var(--gothic);line-height:1.85;font-size:16px;
+  background-image:radial-gradient(rgba(0,0,0,.018) 1px,transparent 1px);
+  background-size:4px 4px;
+}
+.wrap{max-width:980px;margin:0 auto;padding:0 20px}
+
+/* ---- header ---- */
+header{padding:64px 0 40px;border-bottom:3px double var(--line);position:relative}
+.eyebrow{font-family:var(--mincho);letter-spacing:.4em;font-size:13px;color:var(--shu);margin:0 0 18px}
+h1{font-family:var(--mincho);font-size:clamp(28px,6vw,52px);line-height:1.3;margin:0 0 14px;font-weight:700;letter-spacing:.02em}
+h1 .sub{display:block;font-size:clamp(13px,2.4vw,18px);color:var(--sumi-2);letter-spacing:.2em;margin-top:14px;font-weight:400}
+.lede{font-size:17px;max-width:62ch;color:var(--sumi-2);margin:24px 0 0}
+.lede strong{color:var(--sumi);background:linear-gradient(transparent 62%,rgba(183,40,46,.22) 62%)}
+
+.hanko{
+  position:absolute;top:48px;right:8px;width:92px;height:92px;border-radius:50%;
+  border:3px solid var(--shu);color:var(--shu);display:grid;place-items:center;
+  transform:rotate(-11deg);opacity:.9;
+  box-shadow:inset 0 0 0 3px var(--washi),inset 0 0 0 5px var(--shu);
+}
+.hanko span{font-family:var(--mincho);font-weight:700;font-size:21px;letter-spacing:.1em;writing-mode:vertical-rl;line-height:1.1}
+@media(max-width:620px){.hanko{width:70px;height:70px;top:20px}.hanko span{font-size:16px}}
+
+.stats{display:flex;flex-wrap:wrap;gap:10px;margin:28px 0 0;padding:0;list-style:none}
+.stats li{
+  background:var(--washi-2);border:1px solid var(--line);border-radius:2px;
+  padding:8px 14px;font-size:13px;font-variant-numeric:tabular-nums;
+}
+.stats b{font-family:var(--mincho);font-size:19px;color:var(--shu);margin-right:5px}
+
+/* ---- nav ---- */
+nav.toc{position:sticky;top:0;z-index:40;background:rgba(242,239,230,.94);
+  backdrop-filter:blur(8px);border-bottom:1px solid var(--line);padding:10px 0}
+nav.toc ol{display:flex;gap:4px;overflow-x:auto;margin:0 auto;padding:0 20px;list-style:none;max-width:980px}
+nav.toc a{display:block;white-space:nowrap;font-size:12.5px;color:var(--sumi-2);
+  text-decoration:none;padding:5px 10px;border-radius:2px}
+nav.toc a:hover{background:var(--washi-2);color:var(--shu)}
+
+/* ---- sections ---- */
+section{padding:52px 0 8px}
+h2{font-family:var(--mincho);font-size:clamp(21px,3.4vw,30px);margin:0 0 8px;
+  padding-bottom:10px;border-bottom:1px solid var(--line);letter-spacing:.04em}
+h2 .num{color:var(--shu);margin-right:.6em;font-size:.72em;vertical-align:.15em}
+h3{font-family:var(--mincho);font-size:18px;margin:34px 0 10px}
+
+/* ---- card ---- */
+.card{background:var(--washi-2);border:1px solid var(--line);border-radius:3px;
+  margin:26px 0;overflow:hidden;box-shadow:0 1px 2px rgba(0,0,0,.04)}
+.card-head{padding:22px 24px 18px;border-bottom:1px dashed var(--line)}
+.kotowaza{font-family:var(--mincho);font-size:clamp(20px,3.6vw,27px);font-weight:700;
+  margin:0;letter-spacing:.05em;line-height:1.45}
+.yomi{font-size:12.5px;color:var(--kin);letter-spacing:.22em;margin:6px 0 0;font-family:var(--mincho)}
+.meaning{margin:16px 0 0;display:grid;grid-template-columns:auto 1fr;gap:6px 14px;font-size:14.5px}
+.meaning dt{font-family:var(--mincho);color:var(--shu);white-space:nowrap}
+.meaning dd{margin:0;color:var(--sumi-2)}
+.meaning dd.punch{color:var(--sumi);font-weight:600}
+.card-body{padding:4px 24px 22px}
+.note{font-size:14.5px;color:var(--sumi-2);margin:16px 0 0;white-space:pre-line}
+
+/* ---- code ---- */
+pre{background:var(--code-bg);color:var(--code-fg);border-radius:3px;
+  padding:18px 20px;overflow-x:auto;font-family:var(--mono);font-size:13px;
+  line-height:1.72;margin:18px 0 0;tab-size:2}
+pre code{font-family:inherit}
+.k{color:#c792ea}.kw2{color:#82aaff}.ty{color:#7fd1b9}.cm{color:#6f7d95;font-style:italic}
+.doc{color:#8aa0b8;font-style:italic}.num{color:#f5a97f}.op{color:#e4b1f0}.str{color:#c3e88d}
+.code-label{font-family:var(--mono);font-size:11px;color:var(--sumi-2);
+  letter-spacing:.1em;margin:20px 0 -8px;text-transform:uppercase}
+
+/* ---- badges ---- */
+.axbadge{display:inline-block;font-size:11.5px;font-family:var(--mono);padding:3px 9px;
+  border-radius:999px;margin:0 4px 4px 0;border:1px solid}
+.ax-free{color:#1d6b43;border-color:#9ccbb2;background:#eaf5ef}
+.ax-own{color:var(--shu-2);border-color:#e0a9ac;background:#fbeced}
+.ax-core{color:var(--ai);border-color:#a8c6d6;background:#eaf2f6}
+
+/* ---- widget ---- */
+.widget{margin:20px 0 0;padding:18px 20px;background:#fff;border:1px solid var(--line);
+  border-left:3px solid var(--shu);border-radius:2px}
+.widget h4{margin:0 0 12px;font-size:13px;letter-spacing:.14em;color:var(--shu);
+  font-family:var(--mincho);font-weight:700}
+button{font-family:var(--gothic);font-size:14px;padding:9px 18px;border:1px solid var(--sumi);
+  background:var(--sumi);color:var(--washi);border-radius:2px;cursor:pointer;transition:.15s}
+button:hover{background:var(--shu);border-color:var(--shu)}
+button.ghost{background:transparent;color:var(--sumi)}
+button.ghost:hover{background:var(--sumi);color:var(--washi)}
+.out{font-family:var(--mono);font-size:13.5px;margin-top:14px;min-height:1.6em;
+  color:var(--sumi);white-space:pre-wrap;word-break:break-word}
+.out .hit{color:var(--shu);font-weight:700}
+.chain{display:flex;flex-wrap:wrap;align-items:center;gap:8px;margin-top:14px;font-family:var(--mincho)}
+.chain .node{padding:6px 13px;border:1px solid var(--line);background:var(--washi-2);
+  border-radius:2px;font-size:15px;opacity:.28;transition:.35s}
+.chain .node.on{opacity:1;border-color:var(--shu);color:var(--shu);font-weight:700}
+.chain .node.fin{background:var(--shu);color:#fff;border-color:var(--shu)}
+.chain .arw{color:var(--line);font-size:13px}
+.gen{display:flex;flex-wrap:wrap;gap:6px;margin-top:14px}
+.gen span{font-family:var(--mincho);font-size:14px;padding:5px 11px;border-radius:2px;
+  background:var(--washi-2);border:1px solid var(--line)}
+.gen span.taka{background:#fbeced;border-color:#e0a9ac;color:var(--shu-2);font-weight:700}
+.gen span.tobi{background:#eaf2f6;border-color:#a8c6d6;color:var(--ai);font-weight:700}
+input[type=number]{font-family:var(--mono);font-size:14px;padding:8px 10px;width:150px;
+  border:1px solid var(--line);border-radius:2px;background:var(--washi-2);color:var(--sumi)}
+.row{display:flex;flex-wrap:wrap;gap:10px;align-items:center}
+
+/* ---- terminal ---- */
+.term{background:#11141c;border-radius:3px;padding:0;margin:18px 0 0;overflow:hidden;
+  border:1px solid #2a2f3d}
+.term-bar{background:#1e2330;padding:7px 14px;font-family:var(--mono);font-size:11px;
+  color:#6f7d95;letter-spacing:.08em;border-bottom:1px solid #2a2f3d}
+.term pre{margin:0;border-radius:0;background:transparent;border:0}
+.term .err{color:#ff7b82}.term .ok{color:#9ae6a4}.term .dim{color:#6f7d95}
+
+/* ---- table ---- */
+.tablewrap{overflow-x:auto;margin:20px 0 0;border:1px solid var(--line);border-radius:3px}
+table{border-collapse:collapse;width:100%;font-size:13.5px;background:var(--washi-2)}
+th,td{text-align:left;padding:10px 14px;border-bottom:1px solid var(--line);vertical-align:top}
+th{background:#ece7da;font-family:var(--mincho);font-size:13px;letter-spacing:.08em;white-space:nowrap}
+tr:last-child td{border-bottom:0}
+td.name{font-family:var(--mono);font-size:12.5px;white-space:nowrap}
+
+/* ---- download ---- */
+.dl{display:grid;grid-template-columns:repeat(auto-fit,minmax(260px,1fr));gap:14px;margin:22px 0 0}
+.dl button{display:block;width:100%;text-align:left;
+  background:var(--washi-2);border:1px solid var(--line);color:var(--sumi);
+  padding:16px 18px;border-radius:3px;cursor:pointer;font-family:var(--gothic);font-size:14px}
+.dl button:hover{border-color:var(--shu);background:#fff;color:var(--sumi)}
+.dl .t{display:block;font-family:var(--mincho);font-weight:700;font-size:15.5px;margin-bottom:5px}
+.dl .d{display:block;font-size:12.5px;color:var(--sumi-2);line-height:1.6}
+.dl .f{display:block;font-family:var(--mono);font-size:11px;color:var(--kin);margin-top:7px}
+
+footer{margin-top:64px;padding:34px 0 60px;border-top:3px double var(--line);
+  font-size:13px;color:var(--sumi-2)}
+footer a{color:var(--shu)}
+code.inl{font-family:var(--mono);font-size:.9em;background:#ece7da;padding:1px 5px;border-radius:2px}
+.warn{background:#fbeced;border:1px solid #e0a9ac;border-left:3px solid var(--shu);
+  padding:14px 18px;margin:20px 0 0;font-size:14px;border-radius:2px}
+</style>
+</head>
+<body>
+
+<nav class="toc"><ol id="toc"></ol></nav>
+
+<div class="wrap">
+
+<header>
+  <div class="hanko"><span>証明済</span></div>
+  <p class="eyebrow">LEAN 4 / 形式化された揚げ足取り</p>
+  <h1>日本の諺は無矛盾でない
+    <span class="sub">— 定理証明支援系による厳密な検証 —</span></h1>
+  <p class="lede">
+    航空機の制御系や暗号の正しさを証明するために作られた定理証明支援系 Lean 4 を、
+    日本の諺の揚げ足取りだけに使った記録です。結論から言うと、
+    <strong>日本の諺を全部信じると 1 = 2 が証明できます。</strong>
+    公理が馬鹿げているだけで、証明そのものは本物です。<code class="inl">sorry</code> は一つも使っていません。
+  </p>
+  <ul class="stats" id="stats"></ul>
+</header>
+
+<section id="intro">
+  <h2>何をしたのか</h2>
+  <p>諺は「X ならば Y」という形をしています。これは命題そのものなので、そのまま Lean の公理として書けます。
+  書いてみると、ある事実に気づきます。<b>日本の諺には、同じ事柄について正反対のことを主張する組が存在する。</b>
+  論理学では、矛盾を一つでも認めると任意の命題が証明できてしまいます（爆発律）。
+  つまり諺を全部信じる人からは、何でも導けます。</p>
+  <p>このページに載っている Lean コードは、すべて Lean 4.36.0 で実際にコンパイルを通したものです。
+  <b>ページ本文のコードは、ビルドされる <code class="inl">.lean</code> ファイルから機械的に埋め込まれています。</b>
+  手で書き写したものではないので、表示と実物が食い違うことは原理的にありません。</p>
+  <div class="warn">
+    <b>読み方</b> — 各定理には「依存公理」が付いています。これは
+    <code class="inl">#print axioms</code> の実測結果です。
+    <span class="axbadge ax-free">公理ゼロ</span> は何も仮定せずに成り立つ本物、
+    <span class="axbadge ax-own">諺を公理に採用</span> は証明は本物だが前提が馬鹿、
+    <span class="axbadge ax-core">Lean 組み込み公理</span> は正当な基礎、という意味です。
+  </div>
+</section>
+
+<div id="cards"></div>
+
+<section id="kakenai">
+  <h2><span class="num">補遺 1</span>書けないコード</h2>
+  <p>諺の面白い部分は、証明が通ることではなく<b>通らないこと</b>にあります。
+  Lean の <code class="inl">#guard_msgs</code> を使うと「このコードは書けない」ことを回帰テストとして固定できます。
+  期待したエラーが出なければ、ビルドが失敗します。つまり以下のエラーメッセージは、
+  テストによって保証された出力です。</p>
+
+  <p class="code-label">UselessProofs/ExpectedFailures.lean</p>
+  <pre><code id="code-failures"></code></pre>
+
+  <h3>瓢箪を開けずに中身を取り出そうとすると</h3>
+  <div class="term">
+    <div class="term-bar">$ lake build</div>
+    <pre><span class="err">error: Type mismatch</span>
+  h.mono
+<span class="dim">has type</span>
+  h.nakami
+<span class="dim">but is expected to have type</span>
+  Koma</pre>
+  </div>
+  <p class="note">エラーメッセージがそのまま諺の解説になっています。曰く「<code class="inl">h.mono</code> は
+  <code class="inl">h.nakami</code> 型であって <code class="inl">Koma</code> 型ではない」。
+  開けるまで中身は分からない、と Lean が言っています。</p>
+
+  <h3>鷹が鳶を生もうとすると</h3>
+  <div class="term">
+    <div class="term-bar">$ lake build</div>
+    <pre><span class="err">error: Tactic `decide` proved that the proposition</span>
+  ko Ikimono.taka = Ikimono.tobi
+<span class="err">is false</span></pre>
+  </div>
+  <p class="note">「鳶が鷹を生む」の逆は成り立ちません。諺は一方通行です。</p>
+
+  <h3>テストが空振りしていないことの確認</h3>
+  <p>期待するエラーメッセージをわざと <code class="inl">WRONG_TYPE_ON_PURPOSE</code> に書き換えて、
+  ビルドが本当に落ちるかを確かめました。落ちました。</p>
+  <div class="term">
+    <div class="term-bar">$ lake env lean guard_negative.lean</div>
+    <pre><span class="err">error: Docstring on `#guard_msgs` does not match generated message:</span>
+
+  error: Type mismatch
+    h.mono
+  has type
+<span class="err">-   WRONG_TYPE_ON_PURPOSE</span>
+<span class="ok">+   h.nakami</span>
+  but is expected to have type
+    Koma</pre>
+  </div>
+</section>
+
+<section id="kansa">
+  <h2><span class="num">補遺 2</span>公理監査</h2>
+  <p>各定理が依存している公理の一覧です。<code class="inl">#print axioms</code> の実測結果で、
+  <code class="inl">sorryAx</code> が出た定理は「証明していない嘘」を意味します。
+  一つも出ていません。</p>
+  <div class="tablewrap"><table id="audit-table">
+    <thead><tr><th>定理</th><th>依存公理</th><th>判定</th></tr></thead>
+    <tbody></tbody>
+  </table></div>
+  <p class="note" id="audit-summary"></p>
+
+  <p class="code-label">UselessProofs/Audit.lean</p>
+  <pre><code id="code-audit"></code></pre>
+</section>
+
+<section id="download">
+  <h2><span class="num">補遺 3</span>公理と証明のダウンロード</h2>
+  <p>すべて自由に持ち帰れます。Lean さえ入っていれば、手元で検証できます。
+  外部ライブラリ（mathlib）は不要で、Lean core だけで完結します。</p>
+  <div class="dl" id="dl"></div>
+  <p class="note">ZIP は外部ライブラリを使わず、このページの JavaScript が
+  その場で組み立てています（無圧縮・CRC32 計算込み）。</p>
+</section>
+
+<section id="saigen">
+  <h2><span class="num">補遺 4</span>手元で検証する</h2>
+  <p>疑わしいと思ったら、確かめてください。それが形式証明の存在意義です。</p>
+  <p class="code-label">1. Lean を入れる（Windows / PowerShell）</p>
+  <pre><code>irm https://elan.lean-lang.org/elan-init.ps1 | iex</code></pre>
+  <p class="code-label">1'. macOS / Linux</p>
+  <pre><code>curl https://elan.lean-lang.org/elan-init.sh -sSf | sh</code></pre>
+  <p class="code-label">2. 全部入り 1 ファイル版を検証する</p>
+  <pre><code>lean kotowaza-all-in-one.lean</code></pre>
+  <p class="note">末尾で公理監査が走り、各定理が依存する公理が表示されます。
+  エラーが出なければ、ここに書かれていることはすべて証明されています。</p>
+  <p class="code-label">3. プロジェクトごと検証する</p>
+  <pre><code>lake build
+lake env lean UselessProofs/Audit.lean</code></pre>
+</section>
+
+<footer>
+  <p><b>useless-proofs</b> — 日本の諺を Lean 4 で厳密に形式化するプロジェクト。<br>
+  Lean 4.36.0 / mathlib 不要 / <code class="inl">sorry</code> 0 件 /
+  <a href="https://github.com/ogawahideto/genai/tree/main/useless-proofs">ソースコード</a></p>
+  <p style="margin-top:18px;font-size:12px;opacity:.75">
+  このページと証明は Claude Opus 5 (Claude Code) が書きました。
+  公理が馬鹿げていることについては弁解の余地がありませんが、
+  証明が本物であることは <code class="inl">#print axioms</code> が保証しています。</p>
+</footer>
+
+</div>
+
+<!-- ===== 埋め込みソース（make-standalone.py が注入する） ===== -->
+<script type="text/lean" id="src-kotowaza"><!--{{FILE:UselessProofs/Kotowaza.lean}}--></script>
+<script type="text/lean" id="src-basic"><!--{{FILE:UselessProofs/Basic.lean}}--></script>
+<script type="text/lean" id="src-failures"><!--{{FILE:UselessProofs/ExpectedFailures.lean}}--></script>
+<script type="text/lean" id="src-audit"><!--{{FILE:UselessProofs/Audit.lean}}--></script>
+<script type="text/lean" id="src-root"><!--{{FILE:UselessProofs.lean}}--></script>
+<script type="text/plain" id="src-lakefile"><!--{{FILE:lakefile.toml}}--></script>
+<script type="text/plain" id="src-toolchain"><!--{{FILE:lean-toolchain}}--></script>
+<script type="text/plain" id="src-audittxt"><!--{{FILE:dist/audit.txt}}--></script>
+<script type="text/plain" id="src-allinone"><!--{{FILE:dist/kotowaza-all-in-one.lean}}--></script>
+<script type="text/plain" id="src-axioms"><!--{{FILE:dist/kotowaza-axioms.lean}}--></script>
+
+<script>
+"use strict";
+const $ = (s, r = document) => r.querySelector(s);
+const src = id => document.getElementById(id).textContent.replace(/^\n/, "");
+
+/* ---------- Lean シンタックスハイライト ---------- */
+const KW = ["theorem","axiom","def","opaque","inductive","structure","abbrev","example",
+  "instance","where","with","deriving","import","open","have","let","fun","match","partial"];
+const TAC = ["by","induction","intro","intros","exact","refine","rfl","decide","simp","rw",
+  "show","cases","absurd","subst","trivial","constructor","omega","apply"];
+const TY = ["Nat","String","Prop","Type","Bool","Empty","Unit","Sort","Quot","Quotient","Setoid"];
+const esc = s => s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+
+function highlight(code) {
+  const re = new RegExp(
+    "(/--[\\s\\S]*?-/|/-![\\s\\S]*?-/|/-[\\s\\S]*?-/|--[^\\n]*)" +
+    "|(\"[^\"\\n]*\")" +
+    "|\\b(" + KW.join("|") + ")\\b" +
+    "|\\b(" + TAC.join("|") + ")\\b" +
+    "|\\b(" + TY.join("|") + ")\\b" +
+    "|\\b(\\d+)\\b" +
+    "|(\u2192|\u00ac|\u2227|\u2228|\u2200|\u2203|\u2260|\u25b8|\u27e8|\u27e9|\u00b7|\u00d7|\u03a3)", "g");
+  let out = "", last = 0, m;
+  while ((m = re.exec(code)) !== null) {
+    out += esc(code.slice(last, m.index));
+    const t = m[0];
+    if (m[1]) out += '<span class="' + (t.startsWith("/--") ? "doc" : "cm") + '">' + esc(t) + "</span>";
+    else if (m[2]) out += '<span class="str">' + esc(t) + "</span>";
+    else if (m[3]) out += '<span class="k">' + esc(t) + "</span>";
+    else if (m[4]) out += '<span class="kw2">' + esc(t) + "</span>";
+    else if (m[5]) out += '<span class="ty">' + esc(t) + "</span>";
+    else if (m[6]) out += '<span class="num">' + esc(t) + "</span>";
+    else out += '<span class="op">' + esc(t) + "</span>";
+    last = m.index + t.length;
+  }
+  return out + esc(code.slice(last));
+}
+const paint = (el, code) => { el.innerHTML = highlight(code.trim()); };
+
+/* ---------- 公理監査の読み込み ---------- */
+const AUDIT = {};
+src("src-audittxt").split("\n").forEach(line => {
+  let m = line.match(/^'([^']+)' depends on axioms: \[(.+)\]$/);
+  if (m) { AUDIT[m[1]] = m[2].split(",").map(s => s.trim()); return; }
+  m = line.match(/^'([^']+)' does not depend on any axioms$/);
+  if (m) AUDIT[m[1]] = [];
+});
+const CORE_AX = ["propext", "Quot.sound", "Classical.choice", "funext"];
+function axBadges(name) {
+  const ax = AUDIT[name];
+  if (ax === undefined) return "";
+  if (ax.length === 0) return '<span class="axbadge ax-free">公理ゼロ</span>';
+  return ax.map(a => CORE_AX.includes(a)
+    ? '<span class="axbadge ax-core">' + a + "</span>"
+    : '<span class="axbadge ax-own">' + a + "</span>").join("");
+}
+
+/* ---------- 諺のメタ情報（ページ固有。コードには無い情報） ---------- */
+const META = {
+ 1:{kotowaza:"二度あることは三度ある ＋ 三度目の正直", yomi:"にどあることはさんどある／さんどめのしょうじき",
+    tsuusetsu:"前者は「繰り返しは続く」、後者は「次こそ成功する」。",
+    keishiki:"どちらも「2 回起きたあとの 3 回目」について述べている。そして主張が正反対である。",
+    punch:"二度失敗した人間が両方の諺を信じると、任意の命題が証明できる。1 = 2 も導ける。",
+    thms:["kotowaza_bakuhatsu"], widget:"bakuhatsu"},
+ 2:{kotowaza:"嘘から出たまこと", yomi:"うそからでたまこと",
+    tsuusetsu:"嘘のつもりが結果的に本当になること。",
+    keishiki:"嘘（False）から、まこと（任意の命題）が出る。これは論理学の爆発律そのもの。",
+    punch:"日本人は中世から ex falso quodlibet を知っていた。証明は uso.elim の一行で、公理を一つも使わない。",
+    thms:["uso_kara_deta_makoto"]},
+ 3:{kotowaza:"猿も木から落ちる", yomi:"さるもきからおちる",
+    tsuusetsu:"その道の達人でも失敗することがある。",
+    keishiki:"「猿ならば落ちる」。ならば対偶が取れる。「落ちないならば猿ではない」。",
+    punch:"一度も木から落ちたことがない者は、猿ではない。完全に正しく、完全に無意味。",
+    thms:["ochinai_mono_wa_saru_de_nai"]},
+ 4:{kotowaza:"蛙の子は蛙 ＋ 鳶が鷹を生む", yomi:"かえるのこはかえる／とびがたかをうむ",
+    tsuusetsu:"前者は「子は親に似る」、後者は「平凡な親から優れた子が生まれる」。",
+    keishiki:"親が違うので、この 2 つは矛盾しない。諺体系が救われる稀な例である。ただし鷹の子は鷹なので、例外は一代限りで回収される。",
+    punch:"鳶の子孫は一代目以降すべて鷹。鳶が鷹を生むと、その血統から鳶は永久に消える。諺は幸運を語っているつもりだが、実際には鳶の絶滅の話である。",
+    thms:["kaeru_no_ko_wa_kaeru","tobi_ga_taka_wo_umu","taka_no_ko_wa_taka","eien_ni_kaeru","tobi_no_shison_wa_taka","tobi_no_kakei_ni_tobi_wa_inai"],
+    widget:"tobi"},
+ 5:{kotowaza:"負けるが勝ち", yomi:"まけるがかち",
+    tsuusetsu:"争わず引くほうが結果的に得をする。",
+    keishiki:"「負け」と「勝ち」を同一視せよ、という指示。2 元集合の上でこれを認めると、商集合は一点に潰れる。",
+    punch:"勝敗という概念そのものが消滅する。勝ちと負けが区別できなくなるので、何をしても同じになる。",
+    thms:["make_eq_kachi","shouhai_wa_kubetsu_dekinai"], widget:"shouhai"},
+ 6:{kotowaza:"一寸の虫にも五分の魂", yomi:"いっすんのむしにもごぶのたましい",
+    tsuusetsu:"小さく弱いものにも意地がある、侮るな。",
+    keishiki:"一寸は十分。つまり諺は「魂の大きさは体長のちょうど半分」と、比例定数を明言している。",
+    punch:"比例定数が分かったので、任意の大きさの虫の魂を計算できる。体長一億寸の虫には五億分の魂がある。",
+    thms:["tamashii_hirei"], widget:"mushi"},
+ 7:{kotowaza:"塵も積もれば山となる", yomi:"ちりもつもればやまとなる",
+    tsuusetsu:"小さな努力も積み重ねれば大きな成果になる。",
+    keishiki:"どんな高さの山も、有限個の塵で超えられるか。これはアルキメデスの性質そのもの。",
+    punch:"珍しく諺のほうが正しい。しかも構成的に証明できるので、必要な粒数が具体的に取り出せる。答えは「山の高さ ＋ 1 粒」。",
+    thms:["chiri_mo_tsumoreba"]},
+ 8:{kotowaza:"瓢箪から駒", yomi:"ひょうたんからこま",
+    tsuusetsu:"冗談のつもりが現実になる。ありえないことが起こる。",
+    keishiki:"瓢箪は「中身の型を隠した入れ物」である。これは型理論でいう存在型そのもの。外から見える型は Hyoutan だけで、中身が駒か蛇かは開けるまで分からない。",
+    punch:"空の瓢箪からは、駒に限らず何でも出てくる。ただしその瓢箪は手に入らない。つまり「瓢箪から駒」が成立する条件は、その瓢箪が存在しないことである。",
+    thms:["hyoutan_kara_koma","oni_ga_deru_ka_ja_ga_deru_ka","kara_hyoutan_kara_nandemo","kara_hyoutan_wa_te_ni_hairanai"],
+    widget:"hyoutan"},
+ 9:{kotowaza:"嘘つきは泥棒の始まり", yomi:"うそつきはどろぼうのはじまり",
+    tsuusetsu:"小さな嘘が大きな罪につながる。",
+    keishiki:"「X は Y の始まり」は、そのまま一歩の関係を定義している。関係を定義したからには、推移閉包が取れる。",
+    punch:"同じ語法を素直に延長して推移閉包を取ると、嘘つきは死刑の始まりになる。しかもこの定理は公理を一つも使わない。",
+    thms:["usotsuki_wa_shikei_no_hajimari","tsuzuku_trans"], widget:"usotsuki"},
+ 10:{kotowaza:"石の上にも三年", yomi:"いしのうえにもさんねん",
+    tsuusetsu:"辛抱強く続ければ、いつか報われる。",
+    keishiki:"石の上に座る操作を関数と見ると、それは恒等関数である。つまり石は不動点である。",
+    punch:"三年座っても石は石。一万年座っても石は石。三年という数字に特別な意味はなく、悟りを開くこともない。",
+    thms:["suwatte_mo_kawaranai","ishi_wa_ishi","satori_wa_hirakenai"], widget:"ishi"},
+ 11:{kotowaza:"君子危うきに近寄らず ＋ 虎穴に入らずんば虎子を得ず", yomi:"くんしあやうきにちかよらず／こけつにいらずんばこじをえず",
+    tsuusetsu:"前者は「賢者は危険を避ける」、後者は「危険を冒さねば成果は得られない」。",
+    keishiki:"この 2 つは単体では矛盾しない。しかし「立派な人物が成果を上げている」という、誰もが疑わない第三の前提を足すと矛盾する。",
+    punch:"虎子を得た君子は存在しない。すなわち、成果を上げた立派な人物はこの世にいない。いると認めた瞬間、諺体系から任意の命題が導ける。",
+    thms:["eta_kunshi_wa_inai","kotowaza_bakuhatsu_2"], widget:"kunshi"}
+};
+
+/* ---------- セクション分割 ---------- */
+const kotowazaSrc = src("src-kotowaza");
+const sections = [];
+{
+  const re = /^\/-! ## (\d+)\. ([^\n]*)\n([\s\S]*?)^-\/\n/gm;
+  const marks = [];
+  let m;
+  while ((m = re.exec(kotowazaSrc)) !== null)
+    marks.push({ num: +m[1], title: m[2].trim(), desc: m[3].trim().replace(/^ {2}/gm, ""),
+                 from: m.index, bodyFrom: re.lastIndex });
+  marks.forEach((s, i) => {
+    s.code = kotowazaSrc.slice(s.bodyFrom, i + 1 < marks.length ? marks[i + 1].from : undefined).trim();
+    sections.push(s);
+  });
+}
+
+/* ---------- カード描画 ---------- */
+const cardsEl = $("#cards"), tocEl = $("#toc");
+tocEl.insertAdjacentHTML("beforeend", '<li><a href="#intro">はじめに</a></li>');
+sections.forEach(s => {
+  const meta = META[s.num] || {};
+  const id = "k" + s.num;
+  tocEl.insertAdjacentHTML("beforeend",
+    '<li><a href="#' + id + '">' + s.num + ". " + s.title + "</a></li>");
+
+  const thms = (meta.thms || []).map(n =>
+    '<tr><td class="name">' + n + "</td><td>" + axBadges(n) + "</td></tr>").join("");
+
+  cardsEl.insertAdjacentHTML("beforeend",
+    '<section id="' + id + '"><h2><span class="num">' + s.num + "</span>" + s.title + "</h2>" +
+    '<div class="card">' +
+      '<div class="card-head">' +
+        '<p class="kotowaza">' + (meta.kotowaza || s.title) + "</p>" +
+        (meta.yomi ? '<p class="yomi">' + meta.yomi + "</p>" : "") +
+        '<dl class="meaning">' +
+          (meta.tsuusetsu ? "<dt>通説</dt><dd>" + meta.tsuusetsu + "</dd>" : "") +
+          (meta.keishiki ? "<dt>形式化</dt><dd>" + meta.keishiki + "</dd>" : "") +
+          (meta.punch ? '<dt>結論</dt><dd class="punch">' + meta.punch + "</dd>" : "") +
+        "</dl>" +
+      "</div>" +
+      '<div class="card-body">' +
+        (meta.widget ? '<div class="widget" data-w="' + meta.widget + '"></div>' : "") +
+        '<p class="code-label">UselessProofs/Kotowaza.lean</p>' +
+        "<pre><code></code></pre>" +
+        (thms ? '<p class="code-label">依存公理（#print axioms の実測）</p>' +
+                '<div class="tablewrap"><table><tbody>' + thms + "</tbody></table></div>" : "") +
+      "</div>" +
+    "</div></section>");
+
+  paint(document.getElementById(id).querySelector("pre code"), s.code);
+});
+["kakenai","kansa","download","saigen"].forEach((h, i) =>
+  tocEl.insertAdjacentHTML("beforeend",
+    '<li><a href="#' + h + '">' + ["書けないコード","公理監査","ダウンロード","手元で検証"][i] + "</a></li>"));
+
+paint($("#code-failures"), src("src-failures"));
+paint($("#code-audit"), src("src-audit"));
+
+/* ---------- 統計 ---------- */
+{
+  const all = kotowazaSrc + src("src-basic");
+  const count = re => (all.match(re) || []).length;
+  const names = Object.keys(AUDIT);
+  const free = names.filter(n => AUDIT[n].length === 0).length;
+  const stats = [
+    ["Lean", "4.36.0"], ["諺", sections.length + " 件"],
+    ["定理", count(/^theorem /gm) + " 件"], ["公理", count(/^axiom /gm) + " 件"],
+    ["公理ゼロで成立", free + " 件"], ["sorry", "0 件"], ["mathlib", "不要"]
+  ];
+  $("#stats").innerHTML = stats.map(([k, v]) => "<li><b>" + v + "</b>" + k + "</li>").join("");
+}
+
+/* ---------- 監査表 ---------- */
+{
+  const tb = $("#audit-table tbody");
+  const names = Object.keys(AUDIT);
+  names.forEach(n => {
+    const ax = AUDIT[n];
+    const own = ax.filter(a => !CORE_AX.includes(a));
+    const verdict = ax.length === 0 ? "前提なしで成立。言い逃れ不可"
+      : own.length ? "証明は本物だが、前提が馬鹿" : "Lean の基礎公理のみ。正当";
+    tb.insertAdjacentHTML("beforeend",
+      '<tr><td class="name">' + n + "</td><td>" + (axBadges(n) || "—") +
+      "</td><td>" + verdict + "</td></tr>");
+  });
+  const free = names.filter(n => AUDIT[n].length === 0);
+  $("#audit-summary").textContent =
+    "全 " + names.length + " 件中 " + free.length +
+    " 件が公理ゼロで成立している。sorryAx は 0 件。" +
+    "公理を必要としない諺は無矛盾で、公理を要求する諺が矛盾を持ち込む、という傾向が見える。";
+}
+
+/* ---------- ウィジェット ---------- */
+const W = {};
+
+W.bakuhatsu = el => {
+  const props = [
+    ["(1 : Nat) = 2", "1 = 2 である"],
+    ["\u2200 n : Nat, n = 0", "すべての自然数は 0 である"],
+    ["(0 : Nat) = 1", "0 = 1 である"],
+    ["2 + 2 = 5", "2 + 2 = 5 である"],
+    ["False", "偽が成り立つ"],
+    ["\u2200 P : Prop, P", "あらゆる命題が成り立つ"]
+  ];
+  let i = 0;
+  el.innerHTML = "<h4>矛盾から命題を導く</h4>" +
+    "<p style='margin:0 0 12px;font-size:14px'>二度失敗した人間（<code class='inl'>h1 h2</code>）を仮定します。" +
+    "ボタンを押すたびに、その人から導ける命題が増えます。</p>" +
+    '<div class="row"><button>導出する</button><button class="ghost">リセット</button></div>' +
+    '<div class="out"></div>';
+  const out = el.querySelector(".out"), bs = el.querySelectorAll("button");
+  bs[0].onclick = () => {
+    const p = props[i % props.length]; i++;
+    out.insertAdjacentHTML("beforeend",
+      "example (h1 : Shippai 1) (h2 : Shippai 2) : <span class='hit'>" + esc(p[0]) +
+      "</span> :=\n  kotowaza_bakuhatsu h1 h2 _\n" +
+      "<span style='color:#1d6b43'>-- OK " + p[1] + "</span>\n\n");
+  };
+  bs[1].onclick = () => { out.innerHTML = ""; i = 0; };
+};
+
+W.tobi = el => {
+  let n = 0;
+  el.innerHTML = "<h4>鳶の家系をたどる</h4>" +
+    "<p style='margin:0 0 12px;font-size:14px'>鳶から始めて世代を進めます。" +
+    "<code class='inl'>tobi_no_shison_wa_taka</code> が証明しているとおりになります。</p>" +
+    '<div class="row"><button>次の世代へ</button><button class="ghost">最初に戻す</button></div>' +
+    '<div class="gen"></div><div class="out"></div>';
+  const gen = el.querySelector(".gen"), out = el.querySelector(".out"), bs = el.querySelectorAll("button");
+  const draw = () => {
+    let h = '<span class="tobi">鳶</span>';
+    for (let i = 1; i <= n; i++) h += '<span class="taka">鷹</span>';
+    gen.innerHTML = h;
+    out.innerHTML = n === 0
+      ? "shison 0 .tobi = <span class='hit'>.tobi</span>   -- 初代は鳶"
+      : "shison " + n + " .tobi = <span class='hit'>.taka</span>   -- " + n +
+        " 代目。以後どれだけ進めても鳶には戻らない";
+  };
+  bs[0].onclick = () => { n++; draw(); };
+  bs[1].onclick = () => { n = 0; draw(); };
+  draw();
+};
+
+W.shouhai = el => {
+  el.innerHTML = "<h4>勝敗の商を取る</h4>" +
+    "<p style='margin:0 0 12px;font-size:14px'>「負けるが勝ち」を認めて、勝敗集合の商を取ります。</p>" +
+    '<div class="row"><button>商を取る</button><button class="ghost">元に戻す</button></div>' +
+    '<div class="gen"></div><div class="out"></div>';
+  const gen = el.querySelector(".gen"), out = el.querySelector(".out"), bs = el.querySelectorAll("button");
+  const sep = () => {
+    gen.innerHTML = '<span class="taka">勝ち</span><span class="tobi">負け</span>';
+    out.innerHTML = "Shouhai には 2 つの元がある";
+  };
+  bs[0].onclick = () => {
+    gen.innerHTML = '<span class="taka">勝ちであり負けでもある何か</span>';
+    out.innerHTML = "Quot MakeruGaKachi の元はただ一つ\n<span class='hit'>勝敗という概念が消滅した</span>";
+  };
+  bs[1].onclick = sep; sep();
+};
+
+W.mushi = el => {
+  el.innerHTML = "<h4>虫の魂を計算する</h4>" +
+    "<p style='margin:0 0 12px;font-size:14px'>体長（寸）を入れると、" +
+    "<code class='inl'>tamashii_hirei</code> が保証する魂の大きさ（分）が出ます。</p>" +
+    '<div class="row"><input type="number" value="1" min="0" step="1">' +
+    '<span style="font-family:var(--mincho)">寸の虫</span><button>魂を量る</button></div>' +
+    '<div class="out"></div>';
+  const inp = el.querySelector("input"), out = el.querySelector(".out");
+  const calc = () => {
+    const n = BigInt(Math.max(0, Math.floor(Number(inp.value) || 0)));
+    out.innerHTML = "tamashii " + n + " = <span class='hit'>" + (n * 5n) + "</span> 分" +
+      (n === 1n ? "\n-- 諺そのもの。一寸の虫には五分の魂" :
+       n === 0n ? "\n-- 体長ゼロの虫には魂も無い" :
+       "\n-- 体長の 5 倍（分）。一寸 = 十分なので、魂はつねに体の半分");
+  };
+  el.querySelector("button").onclick = calc;
+  inp.oninput = calc;
+  calc();
+};
+
+W.hyoutan = el => {
+  el.innerHTML = "<h4>瓢箪を開ける</h4>" +
+    "<p style='margin:0 0 12px;font-size:14px'>外から見える型はどちらも <code class='inl'>Hyoutan</code> です。" +
+    "中身の型は開けるまで分かりません。</p>" +
+    '<div class="row"><button data-h="komairi">瓢箪 A を開ける</button>' +
+    '<button data-h="jairi">瓢箪 B を開ける</button>' +
+    '<button class="ghost" data-h="kara">空の瓢箪を手に入れる</button></div><div class="out"></div>';
+  const out = el.querySelector(".out");
+  el.querySelectorAll("button").forEach(b => b.onclick = () => {
+    const k = b.dataset.h;
+    if (k === "komairi") out.innerHTML =
+      "komairi.nakami = <span class='hit'>Koma</span>\nkomairi.mono   = .keima\n" +
+      "-- 駒が出た。瓢箪から駒である";
+    else if (k === "jairi") out.innerHTML =
+      "jairi.nakami = <span class='hit'>Ja</span>\njairi.mono   = .ja\n" +
+      "-- 蛇が出た。鬼が出るか蛇が出るか、である";
+    else out.innerHTML =
+      "<span class='hit'>kara_hyoutan_wa_te_ni_hairanai : \u00ac Nonempty KaraHyoutan</span>\n" +
+      "-- 空の瓢箪は手に入らない。\n" +
+      "-- そこからは何でも出てくるが、その瓢箪自体が存在しない。";
+  });
+};
+
+W.usotsuki = el => {
+  const chain = ["嘘","泥棒","強盗","殺人","死刑"];
+  const ids = ["uso","dorobou","goutou","satsujin","shikei"];
+  el.innerHTML = "<h4>推移閉包をたどる</h4>" +
+    "<p style='margin:0 0 12px;font-size:14px'>「X は Y の始まり」を一歩として、閉包を取ります。</p>" +
+    '<div class="row"><button>一歩進む</button><button class="ghost">最初に戻す</button></div>' +
+    '<div class="chain"></div><div class="out"></div>';
+  const ch = el.querySelector(".chain"), out = el.querySelector(".out"), bs = el.querySelectorAll("button");
+  let n = 0;
+  const draw = () => {
+    ch.innerHTML = chain.map((c, i) =>
+      '<span class="node' + (i <= n ? (i === chain.length - 1 ? " on fin" : " on") : "") +
+      '">' + c + "</span>").join('<span class="arw">&#9654;</span>');
+    out.innerHTML = n === 0 ? "まだ 0 歩。Tsuzuku は反射的ではないので何も証明されていない"
+      : n < chain.length - 1
+        ? "Tsuzuku .uso ." + ids[n] + " を証明した（" + n + " 歩）"
+        : "<span class='hit'>usotsuki_wa_shikei_no_hajimari : Tsuzuku .uso .shikei</span>\n" +
+          "-- 嘘つきは死刑の始まりである。公理は一つも使っていない。";
+  };
+  bs[0].onclick = () => { if (n < chain.length - 1) n++; draw(); };
+  bs[1].onclick = () => { n = 0; draw(); };
+  draw();
+};
+
+W.ishi = el => {
+  let y = 0;
+  el.innerHTML = "<h4>石の上に座る</h4>" +
+    "<p style='margin:0 0 12px;font-size:14px'>座り続けます。" +
+    "<code class='inl'>ishi_wa_ishi</code> がすでに結果を保証しています。</p>" +
+    '<div class="row"><button>一年座る</button><button>三年座る</button>' +
+    '<button>一万年座る</button><button class="ghost">立ち上がる</button></div><div class="out"></div>';
+  const out = el.querySelector(".out"), bs = el.querySelectorAll("button");
+  const draw = () => {
+    out.innerHTML = "ishi_no_ue " + y + " = <span class='hit'>.ishi</span>\n" +
+      (y === 0 ? "-- まだ座っていない。石である"
+               : "-- " + y + " 年座った。石である") +
+      "\nsatori_wa_hirakenai " + y + " : ishi_no_ue " + y + " \u2260 .hotoke\n" +
+      "-- 悟りは開けない";
+  };
+  bs[0].onclick = () => { y += 1; draw(); };
+  bs[1].onclick = () => { y += 3; draw(); };
+  bs[2].onclick = () => { y += 10000; draw(); };
+  bs[3].onclick = () => { y = 0; draw(); };
+  draw();
+};
+
+W.kunshi = el => {
+  el.innerHTML = "<h4>成功した君子を認めてみる</h4>" +
+    "<p style='margin:0 0 12px;font-size:14px'>「立派な人物が成果を上げている」。" +
+    "誰もが疑わないこの前提を、諺体系に足します。</p>" +
+    '<div class="row"><button>認める</button><button class="ghost">撤回する</button></div>' +
+    '<div class="out"></div>';
+  const out = el.querySelector(".out"), bs = el.querySelectorAll("button");
+  bs[0].onclick = () => {
+    out.innerHTML =
+      "(hk : Kunshi x)  -- その人は君子である\n" +
+      "(he : Eru x)     -- その人は虎子を得た\n\n" +
+      "君子危うきに近寄らず  \u21d2  \u00ac Hairu x\n" +
+      "虎穴に入らずんば\u2026    \u21d2  \u00ac Eru x\n" +
+      "<span class='hit'>he : Eru x と \u00ac Eru x が同時に成り立つ \u2192 矛盾</span>\n\n" +
+      "kotowaza_bakuhatsu_2 x hk he : <span class='hit'>\u2200 P : Prop, P</span>\n" +
+      "-- 諺体系が爆発した。ここから何でも証明できる。";
+  };
+  bs[1].onclick = () => {
+    out.innerHTML =
+      "前提を撤回した。\n" +
+      "eta_kunshi_wa_inai : \u2200 x, Kunshi x \u2192 \u00ac Eru x\n" +
+      "-- 体系は無矛盾に保たれた。ただし代償として、\n" +
+      "-- 成果を上げた立派な人物はこの世に一人もいないことになる。";
+  };
+  bs[1].onclick();
+};
+
+document.querySelectorAll("[data-w]").forEach(el => {
+  const f = W[el.dataset.w];
+  if (f) f(el);
+});
+
+/* ---------- ダウンロード ---------- */
+function saveBlob(name, blob) {
+  const u = URL.createObjectURL(blob), a = document.createElement("a");
+  a.href = u; a.download = name;
+  document.body.appendChild(a); a.click(); a.remove();
+  setTimeout(() => URL.revokeObjectURL(u), 2000);
+}
+const dl = (name, text) =>
+  saveBlob(name, new Blob([text], { type: "text/plain;charset=utf-8" }));
+
+/* ---- 無圧縮 ZIP を組み立てる（外部ライブラリなし） ---- */
+const CRC_TABLE = (() => {
+  const t = new Uint32Array(256);
+  for (let i = 0; i < 256; i++) {
+    let c = i;
+    for (let k = 0; k < 8; k++) c = (c & 1) ? (0xEDB88320 ^ (c >>> 1)) : (c >>> 1);
+    t[i] = c >>> 0;
+  }
+  return t;
+})();
+function crc32(bytes) {
+  let c = 0xFFFFFFFF;
+  for (let i = 0; i < bytes.length; i++) c = CRC_TABLE[(c ^ bytes[i]) & 0xFF] ^ (c >>> 8);
+  return (c ^ 0xFFFFFFFF) >>> 0;
+}
+function makeZip(files) {
+  const enc = new TextEncoder();
+  const entries = files.map(f => {
+    const name = enc.encode(f.name), data = enc.encode(f.text);
+    return { name, data, crc: crc32(data), offset: 0 };
+  });
+  let size = 22;
+  entries.forEach(e => { size += 30 + e.name.length + e.data.length + 46 + e.name.length; });
+  const buf = new ArrayBuffer(size), view = new DataView(buf), out = new Uint8Array(buf);
+  let p = 0;
+  entries.forEach(e => {
+    e.offset = p;
+    view.setUint32(p, 0x04034b50, true);
+    view.setUint16(p + 4, 20, true);
+    view.setUint16(p + 6, 0x0800, true);
+    view.setUint16(p + 8, 0, true);
+    view.setUint16(p + 10, 0, true);
+    view.setUint16(p + 12, 0x5900, true);
+    view.setUint32(p + 14, e.crc, true);
+    view.setUint32(p + 18, e.data.length, true);
+    view.setUint32(p + 22, e.data.length, true);
+    view.setUint16(p + 26, e.name.length, true);
+    view.setUint16(p + 28, 0, true);
+    p += 30;
+    out.set(e.name, p); p += e.name.length;
+    out.set(e.data, p); p += e.data.length;
+  });
+  const cdStart = p;
+  entries.forEach(e => {
+    view.setUint32(p, 0x02014b50, true);
+    view.setUint16(p + 4, 20, true);
+    view.setUint16(p + 6, 20, true);
+    view.setUint16(p + 8, 0x0800, true);
+    view.setUint16(p + 10, 0, true);
+    view.setUint16(p + 12, 0, true);
+    view.setUint16(p + 14, 0x5900, true);
+    view.setUint32(p + 16, e.crc, true);
+    view.setUint32(p + 20, e.data.length, true);
+    view.setUint32(p + 24, e.data.length, true);
+    view.setUint16(p + 28, e.name.length, true);
+    view.setUint16(p + 30, 0, true);
+    view.setUint16(p + 32, 0, true);
+    view.setUint16(p + 34, 0, true);
+    view.setUint16(p + 36, 0, true);
+    view.setUint32(p + 38, 0, true);
+    view.setUint32(p + 42, e.offset, true);
+    p += 46;
+    out.set(e.name, p); p += e.name.length;
+  });
+  view.setUint32(p, 0x06054b50, true);
+  view.setUint16(p + 4, 0, true);
+  view.setUint16(p + 6, 0, true);
+  view.setUint16(p + 8, entries.length, true);
+  view.setUint16(p + 10, entries.length, true);
+  view.setUint32(p + 12, p - cdStart, true);
+  view.setUint32(p + 16, cdStart, true);
+  view.setUint16(p + 20, 0, true);
+  return new Blob([buf], { type: "application/zip" });
+}
+function zipFiles() {
+  return [
+    { name: "useless-proofs/lakefile.toml", text: src("src-lakefile") },
+    { name: "useless-proofs/lean-toolchain", text: src("src-toolchain") },
+    { name: "useless-proofs/UselessProofs.lean", text: src("src-root") },
+    { name: "useless-proofs/UselessProofs/Kotowaza.lean", text: kotowazaSrc },
+    { name: "useless-proofs/UselessProofs/Basic.lean", text: src("src-basic") },
+    { name: "useless-proofs/UselessProofs/ExpectedFailures.lean", text: src("src-failures") },
+    { name: "useless-proofs/UselessProofs/Audit.lean", text: src("src-audit") },
+    { name: "useless-proofs/dist/kotowaza-all-in-one.lean", text: src("src-allinone") },
+    { name: "useless-proofs/dist/kotowaza-axioms.lean", text: src("src-axioms") },
+    { name: "useless-proofs/dist/audit.txt", text: src("src-audittxt") }
+  ];
+}
+window.__zip = { makeZip, zipFiles, crc32 };   /* 検証用 */
+
+{
+  const thmCount = (kotowazaSrc.match(/^theorem /gm) || []).length;
+  const items = [
+    ["全部入り 1 ファイル版",
+     "全定理と公理監査が 1 ファイルに入っています。lean コマンド一発で検証できます。",
+     "kotowaza-all-in-one.lean", () => dl("kotowaza-all-in-one.lean", src("src-allinone"))],
+    ["公理だけ",
+     "諺を公理として書き下したものだけ。この公理系は無矛盾ではありません。",
+     "kotowaza-axioms.lean", () => dl("kotowaza-axioms.lean", src("src-axioms"))],
+    ["証明本体",
+     "諺 11 件ぶん、定理 " + thmCount + " 件。このページに表示しているコードそのものです。",
+     "Kotowaza.lean", () => dl("Kotowaza.lean", kotowazaSrc)],
+    ["書けないコードのテスト",
+     "#guard_msgs で型エラーを回帰テスト化したもの。",
+     "ExpectedFailures.lean", () => dl("ExpectedFailures.lean", src("src-failures"))],
+    ["公理監査の実測結果",
+     "#print axioms の出力そのまま。sorryAx が無いことの証拠です。",
+     "audit.txt", () => dl("audit.txt", src("src-audittxt"))],
+    ["プロジェクト一式 (ZIP)",
+     "lake build がそのまま通る完全なプロジェクト。10 ファイル入り。",
+     "useless-proofs.zip", () => saveBlob("useless-proofs.zip", makeZip(zipFiles()))]
+  ];
+  $("#dl").innerHTML = items.map(([t, d, f], i) =>
+    '<button data-i="' + i + '"><span class="t">' + t + '</span><span class="d">' + d +
+    '</span><span class="f">\u25bc ' + f + "</span></button>").join("");
+  $("#dl").querySelectorAll("button").forEach(b =>
+    b.onclick = () => items[+b.dataset.i][3]());
+}
+</script>
+</body>
+</html>
