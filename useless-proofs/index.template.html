@@ -1,8 +1,9 @@
 <!DOCTYPE html>
 <!--
 AI Model: Claude Opus 5 (Claude Code)
-User Prompt: Leanを使った、本当に役に立たない、くだらない証明をしたい / 日本の諺とか言い伝えとかを題材にできないか / すべてをGitHub Pagesで表示でき、公理と証明をダウンロードできるよう整理してください
-AI Approach: 日本の諺を Lean 4 の定理として形式化し、諺どうしが互いに矛盾することを爆発律で示す。
+User Prompt: Leanを使った、本当に役に立たない、くだらない証明をしたい / 日本の諺とか言い伝えとかを題材にできないか / すべてをGitHub Pagesで表示でき、公理と証明をダウンロードできるよう整理してください / 諺に限定してほしくなかった。ドーナツはカロリーゼロ理論、カレーは飲み物理論など、くだらない理論も証明してほしい
+AI Approach: 日本の諺と、世に流布するくだらない理論を Lean 4 の定理として形式化する。
+  諺については互いに矛盾することを爆発律で示し、理論については主張者本人が困る定理を導く。
   ページは index.template.html に .lean ソースを make-standalone.py が機械的に埋め込んで生成するため、
   表示されるコードと実際にコンパイルされるコードが原理的に一致する。シンタックスハイライト、
   セクション分割、公理監査表、ZIP 生成はすべて外部ライブラリなしの素の JavaScript で実装。
@@ -13,8 +14,8 @@ Implementation Intent: 定理証明支援系という人類の知性の結晶を
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
-<title>日本の諺は無矛盾でない — Lean 4 による厳密な検証</title>
-<meta name="description" content="日本の諺を Lean 4 で形式化したところ、諺体系が無矛盾でないことが判明した。公理と証明はすべてダウンロードできる。">
+<title>諺とくだらない理論は無矛盾でない — Lean 4 による厳密な検証</title>
+<meta name="description" content="日本の諺と、ドーナツはカロリーゼロ理論・カレーは飲み物理論などのくだらない理屈を Lean 4 で形式化した。公理と証明はすべてダウンロードできる。">
 <style>
 :root{
   --washi:#f2efe6; --washi-2:#fbf9f4; --sumi:#1f1c1a; --sumi-2:#4a443e;
@@ -67,6 +68,13 @@ nav.toc a{display:block;white-space:nowrap;font-size:12.5px;color:var(--sumi-2);
 nav.toc a:hover{background:var(--washi-2);color:var(--shu)}
 
 /* ---- sections ---- */
+.part{margin:64px 0 0;padding:26px 0 18px;border-top:3px double var(--line);text-align:center}
+.part .pnum{font-family:var(--mincho);letter-spacing:.5em;font-size:12px;color:var(--kin)}
+.part .ph{font-family:var(--mincho);font-size:clamp(24px,4.6vw,36px);margin:8px 0 10px;
+  letter-spacing:.14em;border:0;padding:0}
+.part p{font-size:14.5px;color:var(--sumi-2);margin:0 auto;max-width:56ch}
+nav.toc li.tocpart{font-family:var(--mincho);font-size:11px;letter-spacing:.2em;
+  color:var(--kin);padding:7px 10px 7px 14px;white-space:nowrap;border-left:1px solid var(--line)}
 section{padding:52px 0 8px}
 h2{font-family:var(--mincho);font-size:clamp(21px,3.4vw,30px);margin:0 0 8px;
   padding-bottom:10px;border-bottom:1px solid var(--line);letter-spacing:.04em}
@@ -128,6 +136,8 @@ button.ghost:hover{background:var(--sumi);color:var(--washi)}
   background:var(--washi-2);border:1px solid var(--line)}
 .gen span.taka{background:#fbeced;border-color:#e0a9ac;color:var(--shu-2);font-weight:700}
 .gen span.tobi{background:#eaf2f6;border-color:#a8c6d6;color:var(--ai);font-weight:700}
+input[type=text]{font-family:var(--gothic);font-size:14px;padding:8px 10px;width:min(300px,100%);
+  border:1px solid var(--line);border-radius:2px;background:#fff;color:var(--sumi)}
 input[type=number]{font-family:var(--mono);font-size:14px;padding:8px 10px;width:150px;
   border:1px solid var(--line);border-radius:2px;background:var(--washi-2);color:var(--sumi)}
 .row{display:flex;flex-wrap:wrap;gap:10px;align-items:center}
@@ -175,12 +185,12 @@ code.inl{font-family:var(--mono);font-size:.9em;background:#ece7da;padding:1px 5
 <header>
   <div class="hanko"><span>証明済</span></div>
   <p class="eyebrow">LEAN 4 / 形式化された揚げ足取り</p>
-  <h1>日本の諺は無矛盾でない
+  <h1>諺とくだらない理論は<br>無矛盾でない
     <span class="sub">— 定理証明支援系による厳密な検証 —</span></h1>
   <p class="lede">
     航空機の制御系や暗号の正しさを証明するために作られた定理証明支援系 Lean 4 を、
-    日本の諺の揚げ足取りだけに使った記録です。結論から言うと、
-    <strong>日本の諺を全部信じると 1 = 2 が証明できます。</strong>
+    日本の諺と「ドーナツはカロリーゼロ」級の理屈の検証だけに使った記録です。結論から言うと、
+    <strong>日本の諺を全部信じると 1 = 2 が証明でき、ドーナツがカロリーゼロなら人体もカロリーゼロになります。</strong>
     公理が馬鹿げているだけで、証明そのものは本物です。<code class="inl">sorry</code> は一つも使っていません。
   </p>
   <ul class="stats" id="stats"></ul>
@@ -192,6 +202,10 @@ code.inl{font-family:var(--mono);font-size:.9em;background:#ece7da;padding:1px 5
   書いてみると、ある事実に気づきます。<b>日本の諺には、同じ事柄について正反対のことを主張する組が存在する。</b>
   論理学では、矛盾を一つでも認めると任意の命題が証明できてしまいます（爆発律）。
   つまり諺を全部信じる人からは、何でも導けます。</p>
+  <p>第二部で扱うのは、諺ではなく<b>今まさに誰かが言い張っている理屈</b>です。こちらは様子が違います。
+  形式化しても矛盾しないものが多く、代わりに<b>言い張っている本人が困る定理</b>が出てきます。
+  ドーナツがカロリーゼロなら人体もカロリーゼロであり、後出しじゃんけんの必勝法を証明すると
+  じゃんけんという遊びが消滅し、「お前ん中ではな」を認めると真理という概念が無内容になります。</p>
   <p>このページに載っている Lean コードは、すべて Lean 4.36.0 で実際にコンパイルを通したものです。
   <b>ページ本文のコードは、ビルドされる <code class="inl">.lean</code> ファイルから機械的に埋め込まれています。</b>
   手で書き写したものではないので、表示と実物が食い違うことは原理的にありません。</p>
@@ -204,11 +218,25 @@ code.inl{font-family:var(--mono);font-size:.9em;background:#ece7da;padding:1px 5
   </div>
 </section>
 
-<div id="cards"></div>
+<div class="part" id="part-k">
+  <span class="pnum">第一部</span>
+  <h2 class="ph">日本の諺</h2>
+  <p>諺は「X ならば Y」の形をしているので、そのまま公理として書けます。
+  書いてみると、正反対のことを主張する組が見つかります。</p>
+</div>
+<div id="cards-k"></div>
+
+<div class="part" id="part-r">
+  <span class="pnum">第二部</span>
+  <h2 class="ph">くだらない理論</h2>
+  <p>諺と違い、こちらは現役の理屈です。本気で言い張っている以上、
+  形式化して何が導けるかを確かめる義務があります。</p>
+</div>
+<div id="cards-r"></div>
 
 <section id="kakenai">
   <h2><span class="num">補遺 1</span>書けないコード</h2>
-  <p>諺の面白い部分は、証明が通ることではなく<b>通らないこと</b>にあります。
+  <p>この題材の面白い部分は、証明が通ることではなく<b>通らないこと</b>にあります。
   Lean の <code class="inl">#guard_msgs</code> を使うと「このコードは書けない」ことを回帰テストとして固定できます。
   期待したエラーが出なければ、ビルドが失敗します。つまり以下のエラーメッセージは、
   テストによって保証された出力です。</p>
@@ -238,6 +266,35 @@ code.inl{font-family:var(--mono);font-size:.9em;background:#ece7da;padding:1px 5
 <span class="err">is false</span></pre>
   </div>
   <p class="note">「鳶が鷹を生む」の逆は成り立ちません。諺は一方通行です。</p>
+
+  <h3>ステーキを飲み物にしようとすると</h3>
+  <div class="term">
+    <div class="term-bar">$ lake build</div>
+    <pre><span class="err">error: Application type mismatch: The argument</span>
+  rfl
+<span class="dim">has type</span>
+  ?m.2 = ?m.2
+<span class="dim">but is expected to have type</span>
+  kamu Ryouri.steak = 0
+<span class="dim">in the application</span>
+  { mono := Ryouri.steak, kamanai := &#8943; }</pre>
+  </div>
+  <p class="note">飲み物の型は「噛む回数がゼロ」の証明を要求します。ステーキは 32 回噛むので、
+  <code class="inl">rfl</code> が通りません。「よく噛んで食べなさい」は型検査です。</p>
+
+  <h3>「あと 5 分」から partial を外すと</h3>
+  <div class="term">
+    <div class="term-bar">$ lake build</div>
+    <pre><span class="err">error: fail to show termination for</span>
+  ato_go_fun_partial_nashi
+<span class="dim">failed to prove termination, possible solutions:</span>
+<span class="dim">  - Use `termination_by` to specify a different well-founded relation</span>
+  t : Nat
+<span class="err">  &#8866; t + 5 &lt; t</span></pre>
+  </div>
+  <p class="note">最終行が Lean から要求された証明義務です。曰く <code class="inl">t + 5 &lt; t</code>。
+  5 分後が今より早いことを証明せよ、という意味で、当然できません。
+  だから布団は部分関数なのです。</p>
 
   <h3>テストが空振りしていないことの確認</h3>
   <p>期待するエラーメッセージをわざと <code class="inl">WRONG_TYPE_ON_PURPOSE</code> に書き換えて、
@@ -288,7 +345,7 @@ code.inl{font-family:var(--mono);font-size:.9em;background:#ece7da;padding:1px 5
   <p class="code-label">1'. macOS / Linux</p>
   <pre><code>curl https://elan.lean-lang.org/elan-init.sh -sSf | sh</code></pre>
   <p class="code-label">2. 全部入り 1 ファイル版を検証する</p>
-  <pre><code>lean kotowaza-all-in-one.lean</code></pre>
+  <pre><code>lean useless-proofs-all-in-one.lean</code></pre>
   <p class="note">末尾で公理監査が走り、各定理が依存する公理が表示されます。
   エラーが出なければ、ここに書かれていることはすべて証明されています。</p>
   <p class="code-label">3. プロジェクトごと検証する</p>
@@ -297,28 +354,30 @@ lake env lean UselessProofs/Audit.lean</code></pre>
 </section>
 
 <footer>
-  <p><b>useless-proofs</b> — 日本の諺を Lean 4 で厳密に形式化するプロジェクト。<br>
+  <p><b>useless-proofs</b> — 日本の諺と、くだらない理論を Lean 4 で厳密に形式化するプロジェクト。<br>
   Lean 4.36.0 / mathlib 不要 / <code class="inl">sorry</code> 0 件 /
   <a href="https://github.com/ogawahideto/genai/tree/main/useless-proofs">ソースコード</a></p>
   <p style="margin-top:18px;font-size:12px;opacity:.75">
   このページと証明は Claude Opus 5 (Claude Code) が書きました。
   公理が馬鹿げていることについては弁解の余地がありませんが、
-  証明が本物であることは <code class="inl">#print axioms</code> が保証しています。</p>
+  証明が本物であることは <code class="inl">#print axioms</code> が保証しています。
+  ドーナツの穴から人体のカロリーまで議論が及んだのは、公理がそう言っているからであって、
+  私が言い出したことではありません。</p>
 </footer>
 
 </div>
 
 <!-- ===== 埋め込みソース（make-standalone.py が注入する） ===== -->
 <script type="text/lean" id="src-kotowaza"><!--{{FILE:UselessProofs/Kotowaza.lean}}--></script>
-<script type="text/lean" id="src-basic"><!--{{FILE:UselessProofs/Basic.lean}}--></script>
+<script type="text/lean" id="src-riron"><!--{{FILE:UselessProofs/Riron.lean}}--></script>
 <script type="text/lean" id="src-failures"><!--{{FILE:UselessProofs/ExpectedFailures.lean}}--></script>
 <script type="text/lean" id="src-audit"><!--{{FILE:UselessProofs/Audit.lean}}--></script>
 <script type="text/lean" id="src-root"><!--{{FILE:UselessProofs.lean}}--></script>
 <script type="text/plain" id="src-lakefile"><!--{{FILE:lakefile.toml}}--></script>
 <script type="text/plain" id="src-toolchain"><!--{{FILE:lean-toolchain}}--></script>
 <script type="text/plain" id="src-audittxt"><!--{{FILE:dist/audit.txt}}--></script>
-<script type="text/plain" id="src-allinone"><!--{{FILE:dist/kotowaza-all-in-one.lean}}--></script>
-<script type="text/plain" id="src-axioms"><!--{{FILE:dist/kotowaza-axioms.lean}}--></script>
+<script type="text/plain" id="src-allinone"><!--{{FILE:dist/useless-proofs-all-in-one.lean}}--></script>
+<script type="text/plain" id="src-axioms"><!--{{FILE:dist/useless-proofs-axioms.lean}}--></script>
 
 <script>
 "use strict";
@@ -378,7 +437,7 @@ function axBadges(name) {
 }
 
 /* ---------- 諺のメタ情報（ページ固有。コードには無い情報） ---------- */
-const META = {
+const KMETA = {
  1:{kotowaza:"二度あることは三度ある ＋ 三度目の正直", yomi:"にどあることはさんどある／さんどめのしょうじき",
     tsuusetsu:"前者は「繰り返しは続く」、後者は「次こそ成功する」。",
     keishiki:"どちらも「2 回起きたあとの 3 回目」について述べている。そして主張が正反対である。",
@@ -438,57 +497,124 @@ const META = {
     thms:["eta_kunshi_wa_inai","kotowaza_bakuhatsu_2"], widget:"kunshi"}
 };
 
+/* ---------- くだらない理論のメタ情報 ---------- */
+const RMETA = {
+ 1:{kotowaza:"ドーナツはカロリーゼロ",
+    tsuusetsu:"穴が開いているので、そこからカロリーが抜ける。",
+    keishiki:"穴の有無は位相的な性質であって、食べ物かどうかとは無関係である。公理は「穴があればカロリーはゼロ」としか言っていないので、穴が開いていれば何にでも適用できる。",
+    punch:"人間は口から肛門まで一本の管が貫通しており、位相的にはドーナツと同じ種数 1 の曲面である。よって人体もカロリーゼロ。この理論でカロリーを持てるのは大福だけなので、太っている人がいるとすれば、その人は大福である。",
+    thms:["donut_wa_zero","ana_aki_wa_mina_zero","ningen_wa_zero","ana_ga_nai_no_wa_daifuku_dake","futoru_no_wa_daifuku_dake"],
+    widget:"donut"},
+ 2:{kotowaza:"カレーは飲み物",
+    tsuusetsu:"噛まずに飲み込めるから飲み物である。",
+    keishiki:"これは定義の提案なので、定義として書ける。「噛む回数がゼロ」の証明を第 2 フィールドに要求する依存型を作ると、飲み物かどうかは意見ではなく型検査の問題になる。",
+    punch:"カレーもラーメンも牛丼も飲み物になる。基準が咀嚼回数だけなので、止めようがない。一方ステーキを飲み物型に入れようとすると型エラーになる。つまり「よく噛んで食べなさい」は型検査である。",
+    thms:["nomimono_wa_kamanai","kamu_mono_wa_nomimono_de_nai","steak_wa_nomimono_de_nai"],
+    widget:"curry"},
+ 3:{kotowaza:"後出しじゃんけんは必勝",
+    tsuusetsu:"相手の手を見てから出せば、必ず勝てる。",
+    keishiki:"相手の手を受け取って、それに勝つ手を返す関数を書く。手は 3 種類しかないので、必勝性は総当たりで確認できる。",
+    punch:"必勝であることは証明できる。問題はそのあとで、この戦略は不動点を持たないため、あいこという結果が消滅する。勝率 100%、あいこ 0%。確率変数でなくなったものは、もはや賭けの対象ではない。必勝法を手に入れた瞬間、じゃんけんという遊びが消える。",
+    thms:["atodashi_hissho","aiko_wa_okoranai","sakidashi_ni_hissho_wa_nai","shoubu_ni_natte_inai"],
+    widget:"janken"},
+ 4:{kotowaza:"チョコレートは野菜",
+    tsuusetsu:"カカオは豆、豆は植物、よって野菜。",
+    keishiki:"この芋づる式の認定は、型クラスのインスタンス解決そのものである。「原料が野菜なら、それで作ったものも野菜」をインスタンスとして登録しておく。",
+    punch:"人間が野菜だと主張したのはカカオ・麦・芋の 3 つだけ。チョコもビールもポテチもとんかつも、Lean が勝手に原料をたどって野菜だと導出してくる。主張していないことが勝手に証明される、という点でこの理論は自走する。",
+    thms:["chocolate_wa_yasai","kanzen_yasai_shoku"],
+    widget:"yasai"},
+ 5:{kotowaza:"あと 5 分で起きる",
+    tsuusetsu:"もう 5 分だけ寝たら、本当に起きる。",
+    keishiki:"Lean は停止する関数しか受け付けない。「あと 5 分」をそのまま書いて partial を外すと、停止することの証明を要求される。",
+    punch:"要求された証明義務は <code class='inl'>t + 5 &lt; t</code>。5 分後が今より早いことを示せ、という意味で、当然できない。一方スヌーズ後の起床時刻は回数に比例してきっちり遅れ、どんな時刻よりも遅く起きられることが構成的に証明できる。塵も積もれば山となる、の応用である。目的は正反対だが。",
+    thms:["snooze_wa_okurasu","ikura_demo_okureru"],
+    widget:"snooze"},
+ 6:{kotowaza:"お前ん中ではな",
+    tsuusetsu:"それはお前の中での真実にすぎない。",
+    keishiki:"真理を人ごとに相対化する。「どんな主張も、それを言う人の中では真である」を公理として採用する。",
+    punch:"矛盾は起きない。起きるのはもっと悪いことで、相対化した真理が常に成り立つため <code class='inl'>Shinri 人 P ↔ True</code> が証明できてしまう。つまりこの論法は相手を論破しているのではなく、真理という概念そのものを捨てている。反論は不可能になるが、同時に主張も不可能になる。",
+    thms:["ryouhou_tadashii","hanron_fukanou","shinri_wa_muimi"],
+    widget:"omae"},
+ 7:{kotowaza:"帰り道は短い",
+    tsuusetsu:"行きより帰りのほうが短く感じる。寄り道すると早く着く。",
+    keishiki:"体感距離を関数として書き、数学でいう距離の公理（対称律・三角不等式）を満たすかどうかを確かめる。",
+    punch:"どちらも満たさない。同じ道なのに行きと帰りで値が違い、コンビニに寄るとまっすぐ行くより目的地が近くなる。つまり体感距離は距離ではない。我々は距離でないものを、長い短いと比べていたことになる。",
+    thms:["kaerimichi_wa_mijikai","taikan_wa_taishou_de_nai","taikan_wa_sankaku_wo_mitasanai","taikan_wa_kyori_de_nai"],
+    widget:"kaerimichi"},
+ 8:{kotowaza:"洗濯機は靴下を片方食べる",
+    tsuusetsu:"両方入れたのに、片方しか出てこない。",
+    keishiki:"消えるということは、洗濯機という関数が単射でないということに他ならない。",
+    punch:"単射でない以上、情報は必ず失われる。出てきた靴下から、どちらを入れたかを復元することはできない。左足用の逆像は空なので、探しても原理的に見つからない。在庫は 10 回で尽き、それ以降は何回洗っても増えない。",
+    thms:["hidari_wa_modoranai","sentakuki_wa_tansha_de_nai","juukkai_de_zero","nido_to_fuenai"],
+    widget:"kutsushita"},
+ 9:{kotowaza:"明日から本気出す",
+    tsuusetsu:"今日はもう遅いので、明日から本気を出す。",
+    keishiki:"「そう思った日は実行せず、翌日もまた同じことを思う」を公理にして、構造帰納法ですべての日をたどる。",
+    punch:"本気を出す日は存在しない。一万日後にも出ない。この定理に反例は無いので、読者は自分が該当しないことを証明できない。",
+    thms:["honki_wo_dasu_hi_wa_konai"]}
+};
+
 /* ---------- セクション分割 ---------- */
-const kotowazaSrc = src("src-kotowaza");
-const sections = [];
-{
+function parseSections(text) {
   const re = /^\/-! ## (\d+)\. ([^\n]*)\n([\s\S]*?)^-\/\n/gm;
   const marks = [];
   let m;
-  while ((m = re.exec(kotowazaSrc)) !== null)
+  while ((m = re.exec(text)) !== null)
     marks.push({ num: +m[1], title: m[2].trim(), desc: m[3].trim().replace(/^ {2}/gm, ""),
                  from: m.index, bodyFrom: re.lastIndex });
   marks.forEach((s, i) => {
-    s.code = kotowazaSrc.slice(s.bodyFrom, i + 1 < marks.length ? marks[i + 1].from : undefined).trim();
-    sections.push(s);
+    s.code = text.slice(s.bodyFrom, i + 1 < marks.length ? marks[i + 1].from : undefined).trim();
   });
+  return marks;
 }
+const kotowazaSrc = src("src-kotowaza");
+const rironSrc = src("src-riron");
+const kSections = parseSections(kotowazaSrc);
+const rSections = parseSections(rironSrc);
 
 /* ---------- カード描画 ---------- */
-const cardsEl = $("#cards"), tocEl = $("#toc");
+const tocEl = $("#toc");
 tocEl.insertAdjacentHTML("beforeend", '<li><a href="#intro">はじめに</a></li>');
-sections.forEach(s => {
-  const meta = META[s.num] || {};
-  const id = "k" + s.num;
-  tocEl.insertAdjacentHTML("beforeend",
-    '<li><a href="#' + id + '">' + s.num + ". " + s.title + "</a></li>");
 
-  const thms = (meta.thms || []).map(n =>
-    '<tr><td class="name">' + n + "</td><td>" + axBadges(n) + "</td></tr>").join("");
+function renderCards(sections, meta, prefix, container, file, dtLabel, tocLabel) {
+  const cardsEl = $(container);
+  tocEl.insertAdjacentHTML("beforeend", '<li class="tocpart">' + tocLabel + "</li>");
+  sections.forEach(s => {
+    const m = meta[s.num] || {};
+    const id = prefix + s.num;
+    tocEl.insertAdjacentHTML("beforeend",
+      '<li><a href="#' + id + '">' + s.num + ". " + s.title + "</a></li>");
 
-  cardsEl.insertAdjacentHTML("beforeend",
-    '<section id="' + id + '"><h2><span class="num">' + s.num + "</span>" + s.title + "</h2>" +
-    '<div class="card">' +
-      '<div class="card-head">' +
-        '<p class="kotowaza">' + (meta.kotowaza || s.title) + "</p>" +
-        (meta.yomi ? '<p class="yomi">' + meta.yomi + "</p>" : "") +
-        '<dl class="meaning">' +
-          (meta.tsuusetsu ? "<dt>通説</dt><dd>" + meta.tsuusetsu + "</dd>" : "") +
-          (meta.keishiki ? "<dt>形式化</dt><dd>" + meta.keishiki + "</dd>" : "") +
-          (meta.punch ? '<dt>結論</dt><dd class="punch">' + meta.punch + "</dd>" : "") +
-        "</dl>" +
-      "</div>" +
-      '<div class="card-body">' +
-        (meta.widget ? '<div class="widget" data-w="' + meta.widget + '"></div>' : "") +
-        '<p class="code-label">UselessProofs/Kotowaza.lean</p>' +
-        "<pre><code></code></pre>" +
-        (thms ? '<p class="code-label">依存公理（#print axioms の実測）</p>' +
-                '<div class="tablewrap"><table><tbody>' + thms + "</tbody></table></div>" : "") +
-      "</div>" +
-    "</div></section>");
+    const thms = (m.thms || []).map(n =>
+      '<tr><td class="name">' + n + "</td><td>" + axBadges(n) + "</td></tr>").join("");
 
-  paint(document.getElementById(id).querySelector("pre code"), s.code);
-});
+    cardsEl.insertAdjacentHTML("beforeend",
+      '<section id="' + id + '"><h2><span class="num">' + s.num + "</span>" + s.title + "</h2>" +
+      '<div class="card">' +
+        '<div class="card-head">' +
+          '<p class="kotowaza">' + (m.kotowaza || s.title) + "</p>" +
+          (m.yomi ? '<p class="yomi">' + m.yomi + "</p>" : "") +
+          '<dl class="meaning">' +
+            (m.tsuusetsu ? "<dt>" + dtLabel + "</dt><dd>" + m.tsuusetsu + "</dd>" : "") +
+            (m.keishiki ? "<dt>形式化</dt><dd>" + m.keishiki + "</dd>" : "") +
+            (m.punch ? '<dt>結論</dt><dd class="punch">' + m.punch + "</dd>" : "") +
+          "</dl>" +
+        "</div>" +
+        '<div class="card-body">' +
+          (m.widget ? '<div class="widget" data-w="' + m.widget + '"></div>' : "") +
+          '<p class="code-label">' + file + "</p>" +
+          "<pre><code></code></pre>" +
+          (thms ? '<p class="code-label">依存公理（#print axioms の実測）</p>' +
+                  '<div class="tablewrap"><table><tbody>' + thms + "</tbody></table></div>" : "") +
+        "</div>" +
+      "</div></section>");
+
+    paint(document.getElementById(id).querySelector("pre code"), s.code);
+  });
+}
+renderCards(kSections, KMETA, "k", "#cards-k", "UselessProofs/Kotowaza.lean", "通説", "第一部 諺");
+renderCards(rSections, RMETA, "r", "#cards-r", "UselessProofs/Riron.lean", "言い分", "第二部 理論");
+
 ["kakenai","kansa","download","saigen"].forEach((h, i) =>
   tocEl.insertAdjacentHTML("beforeend",
     '<li><a href="#' + h + '">' + ["書けないコード","公理監査","ダウンロード","手元で検証"][i] + "</a></li>"));
@@ -498,12 +624,13 @@ paint($("#code-audit"), src("src-audit"));
 
 /* ---------- 統計 ---------- */
 {
-  const all = kotowazaSrc + src("src-basic");
+  const all = kotowazaSrc + rironSrc;
   const count = re => (all.match(re) || []).length;
   const names = Object.keys(AUDIT);
   const free = names.filter(n => AUDIT[n].length === 0).length;
   const stats = [
-    ["Lean", "4.36.0"], ["諺", sections.length + " 件"],
+    ["Lean", "4.36.0"], ["諺", kSections.length + " 件"],
+    ["くだらない理論", rSections.length + " 件"],
     ["定理", count(/^theorem /gm) + " 件"], ["公理", count(/^axiom /gm) + " 件"],
     ["公理ゼロで成立", free + " 件"], ["sorry", "0 件"], ["mathlib", "不要"]
   ];
@@ -527,7 +654,8 @@ paint($("#code-audit"), src("src-audit"));
   $("#audit-summary").textContent =
     "全 " + names.length + " 件中 " + free.length +
     " 件が公理ゼロで成立している。sorryAx は 0 件。" +
-    "公理を必要としない諺は無矛盾で、公理を要求する諺が矛盾を持ち込む、という傾向が見える。";
+    "公理を必要としない命題は無矛盾で、公理を要求する命題が矛盾や無内容を持ち込む、という傾向が見える。" +
+    "馬鹿げた結論の出どころは、いつも人間が足した前提のほうである。";
 }
 
 /* ---------- ウィジェット ---------- */
@@ -714,6 +842,205 @@ W.kunshi = el => {
   bs[1].onclick();
 };
 
+W.donut = el => {
+  const items = [["donut","ドーナツ",1],["chikuwa","ちくわ",1],["baumkuchen","バウムクーヘン",1],
+    ["macaroni","マカロニ",1],["ningen","人間",1],["daifuku","大福",0]];
+  el.innerHTML = "<h4>穴の有無でカロリーを判定する</h4>" +
+    "<p style='margin:0 0 12px;font-size:14px'>公理は「穴があればカロリーはゼロ」としか言っていません。" +
+    "食べ物かどうかは問うていないので、最後のボタンも押せます。</p>" +
+    '<div class="row">' + items.map((it, i) =>
+      '<button' + (it[2] ? "" : ' class="ghost"') + ' data-i="' + i + '">' + it[1] + "</button>").join("") +
+    '</div><div class="out"></div>';
+  const out = el.querySelector(".out");
+  el.querySelectorAll("button").forEach(b => b.onclick = () => {
+    const [k, ja, hole] = items[+b.dataset.i];
+    out.innerHTML = hole
+      ? "ana ." + k + " = <span class='hit'>true</span>\n" +
+        "ana_kara_nukeru ." + k + " rfl : <span class='hit'>calorie ." + k + " = 0</span>\n" +
+        "-- " + ja + "はカロリーゼロである。" +
+        (k === "ningen" ? "\n-- 人間は口から肛門まで管が貫通しているので、\n" +
+          "-- 位相的にはドーナツと同じ種数 1 の曲面である。\n" +
+          "-- よって何を食べても太らない。" : "")
+      : "ana .daifuku = <span class='hit'>false</span>\n" +
+        "-- 公理が適用できない。カロリーが残る。\n" +
+        "futoru_no_wa_daifuku_dake : calorie x \u2260 0 \u2192 x = .daifuku\n" +
+        "<span class='hit'>-- 太っている人がいるとすれば、その人は大福である。</span>";
+  });
+};
+
+W.curry = el => {
+  const items = [["curry","カレー",0],["ramen","ラーメン",0],["gyudon","牛丼",0],
+    ["mizu","水",0],["steak","ステーキ",32]];
+  el.innerHTML = "<h4>飲み物型に入れてみる</h4>" +
+    "<p style='margin:0 0 12px;font-size:14px'>飲み物かどうかは意見ではなく型検査です。" +
+    "入らないものは、コンパイルが通りません。</p>" +
+    '<div class="row">' + items.map((it, i) =>
+      '<button' + (it[2] ? ' class="ghost"' : "") + ' data-i="' + i + '">' + it[1] + "</button>").join("") +
+    '</div><div class="out"></div>';
+  const out = el.querySelector(".out");
+  el.querySelectorAll("button").forEach(b => b.onclick = () => {
+    const [k, ja, n] = items[+b.dataset.i];
+    out.innerHTML = n === 0
+      ? "kamu ." + k + " = 0\n" +
+        "\u27e8." + k + ", rfl\u27e9 : <span class='hit'>Nomimono</span>\n" +
+        "-- 型検査を通過した。" + ja + "は飲み物である。"
+      : "kamu .steak = <span class='hit'>32</span>\n" +
+        "\u27e8.steak, rfl\u27e9\n" +
+        "<span class='hit'>error: Application type mismatch: The argument rfl</span>\n" +
+        "  has type ?m = ?m\n  but is expected to have type kamu Ryouri.steak = 0\n" +
+        "-- 型が受け付けない。「よく噛んで食べなさい」は型検査である。";
+  });
+};
+
+W.janken = el => {
+  const te = [["guu","グー","paa","パー"],["choki","チョキ","guu","グー"],["paa","パー","choki","チョキ"]];
+  el.innerHTML = "<h4>後出しさせてみる</h4>" +
+    "<p style='margin:0 0 12px;font-size:14px'>あなたの手を選んでください。" +
+    "<code class='inl'>atodashi</code> がそれを見てから手を返します。</p>" +
+    '<div class="row">' + te.map((t, i) =>
+      '<button data-i="' + i + '">' + t[1] + "</button>").join("") +
+    '<button class="ghost" data-i="-1">あいこを狙う</button></div><div class="out"></div>';
+  const out = el.querySelector(".out");
+  el.querySelectorAll("button").forEach(b => b.onclick = () => {
+    const i = +b.dataset.i;
+    if (i < 0) {
+      out.innerHTML = "aiko_wa_okoranai : <span class='hit'>\u2200 t, atodashi t \u2260 t</span>\n" +
+        "-- どの手を出しても、同じ手は返ってこない。\n" +
+        "-- あいこは起こりえない。勝率 100%、あいこ 0%。\n" +
+        "<span class='hit'>-- 確率変数でなくなったものは、もはや賭けの対象ではない。</span>";
+      return;
+    }
+    const [k, ja, w, wja] = te[i];
+    out.innerHTML = "あなた: " + ja + "\n" +
+      "atodashi ." + k + " = <span class='hit'>." + w + "</span>   -- " + wja + "\n" +
+      "katsu ." + w + " ." + k + " = <span class='hit'>true</span>\n" +
+      "-- atodashi_hissho が全 3 ケースで保証している。負けようがない。";
+  });
+};
+
+W.yasai = el => {
+  const items = [["chocolate","チョコレート","cacao","カカオ（豆なので植物）"],
+    ["beer","ビール","mugi","麦"], ["potechi","ポテトチップス","imo","芋"],
+    ["tonkatsu","とんかつ","imo","芋（キャベツが添えてある）"]];
+  el.innerHTML = "<h4>野菜かどうかを Lean に推論させる</h4>" +
+    "<p style='margin:0 0 12px;font-size:14px'>人間が野菜だと登録したのはカカオ・麦・芋だけです。" +
+    "あとはインスタンス解決が勝手にやります。</p>" +
+    '<div class="row">' + items.map((it, i) =>
+      '<button data-i="' + i + '">' + it[1] + "</button>").join("") + "</div><div class='out'></div>";
+  const out = el.querySelector(".out");
+  el.querySelectorAll("button").forEach(b => b.onclick = () => {
+    const [k, ja, g, gja] = items[+b.dataset.i];
+    out.innerHTML = "example : Yasai ." + k + " := inferInstance\n\n" +
+      "  Yasai ." + k + "\n" +
+      "    \u2190 instance [Yasai ." + g + "] : Yasai ." + k + "\n" +
+      "        \u2190 instance : Yasai ." + g + "   -- " + gja + "\n" +
+      "  <span class='hit'>\u2713 " + ja + "は野菜である</span>\n" +
+      "-- 人間は一度も「" + ja + "は野菜だ」と書いていない。Lean が導出した。";
+  });
+};
+
+W.snooze = el => {
+  let n = 0;
+  el.innerHTML = "<h4>あと 5 分を押す</h4>" +
+    "<p style='margin:0 0 12px;font-size:14px'>起床予定は 7:00 です。" +
+    "<code class='inl'>snooze_wa_okurasu</code> が結果を保証しています。</p>" +
+    '<div class="row"><button>あと 5 分</button>' +
+    '<button class="ghost">停止性を証明してみる</button>' +
+    '<button class="ghost">起きる</button></div><div class="out"></div>';
+  const out = el.querySelector(".out"), bs = el.querySelectorAll("button");
+  const hhmm = t => Math.floor(t / 60) + ":" + String(t % 60).padStart(2, "0");
+  const draw = () => {
+    const t = 7 * 60 + 5 * n;
+    out.innerHTML = "kishou " + n + " = <span class='hit'>" + t + "</span> 分 = " + hhmm(t) + "\n" +
+      "snooze_wa_okurasu " + n + " : kishou " + n + " = 7 * 60 + 5 * " + n + "\n" +
+      (n === 0 ? "-- まだ押していない。" :
+       "-- " + n + " 回押した。ikura_demo_okureru より、どんな時刻よりも遅く起きられる。");
+  };
+  bs[0].onclick = () => { n++; draw(); };
+  bs[1].onclick = () => {
+    out.innerHTML = "def ato_go_fun (t : Nat) : Nat := ato_go_fun (t + 5)\n\n" +
+      "<span class='hit'>error: fail to show termination for ato_go_fun</span>\n" +
+      "failed to prove termination\n" +
+      "t : Nat\n" +
+      "<span class='hit'>\u22a2 t + 5 &lt; t</span>\n" +
+      "-- 5 分後が今より早いことを証明せよ、と言われている。できない。";
+  };
+  bs[2].onclick = () => { n = 0; draw(); };
+  draw();
+};
+
+W.omae = el => {
+  el.innerHTML = "<h4>どんな主張でも真にしてみる</h4>" +
+    "<p style='margin:0 0 12px;font-size:14px'>何を書いても構いません。" +
+    "<code class='inl'>omae_n_naka_de_wa</code> が証明を与えます。</p>" +
+    '<div class="row"><input type="text" value="地球は平らである">' +
+    '<button>お前ん中ではな</button></div><div class="out"></div>';
+  const inp = el.querySelector("input"), out = el.querySelector(".out");
+  const go = () => {
+    const P = esc(inp.value.trim() || "\u4f55\u304b");
+    out.innerHTML = 'omae_n_naka_de_wa "\u304a\u524d" (' + P + ")\n" +
+      "  : <span class='hit'>Shinri \"\u304a\u524d\" (" + P + ")</span>\n" +
+      "-- 証明完了。公理一発で、反論は原理的に不可能になった。\n\n" +
+      "shinri_wa_muimi : Shinri \u4eba P \u2194 True\n" +
+      "<span class='hit'>-- ただしこの「真」は True と同値なので、何の情報も持たない。</span>\n" +
+      "-- 反論を封じると同時に、主張することもできなくなった。";
+  };
+  el.querySelector("button").onclick = go;
+  go();
+};
+
+W.kaerimichi = el => {
+  el.innerHTML = "<h4>距離の公理を確かめる</h4>" +
+    "<p style='margin:0 0 12px;font-size:14px'>体感距離（分）: 家→目的地 30、目的地→家 20、" +
+    "家→コンビニ 5、コンビニ→目的地 5。</p>" +
+    '<div class="row"><button>対称律を確かめる</button>' +
+    '<button>三角不等式を確かめる</button></div><div class="out"></div>';
+  const out = el.querySelector(".out"), bs = el.querySelectorAll("button");
+  bs[0].onclick = () => {
+    out.innerHTML = "taikan .ie .mokutekichi = 30   -- 行き\n" +
+      "taikan .mokutekichi .ie = 20   -- 帰り\n" +
+      "<span class='hit'>30 \u2260 20 \u2192 \u00ac Taishou taikan</span>\n" +
+      "-- 同じ道なのに値が違う。対称律が破れた。";
+  };
+  bs[1].onclick = () => {
+    out.innerHTML = "taikan .ie .mokutekichi                        = 30\n" +
+      "taikan .ie .konbini + taikan .konbini .mokutekichi = 5 + 5 = 10\n" +
+      "<span class='hit'>30 \u2264 10 \u306f\u507d \u2192 \u00ac Sankaku taikan</span>\n" +
+      "-- コンビニに寄ると、まっすぐ行くより目的地が近い。\n" +
+      "-- 対称律も三角不等式も満たさないので、体感距離は距離ではない。";
+  };
+  bs[0].onclick();
+};
+
+W.kutsushita = el => {
+  let n = 0;
+  el.innerHTML = "<h4>洗濯機を回す</h4>" +
+    "<p style='margin:0 0 12px;font-size:14px'>靴下は 10 枚あります。" +
+    "<code class='inl'>nokoru</code> が枚数を数えています。</p>" +
+    '<div class="row"><button>洗濯する</button>' +
+    '<button class="ghost">左足用を探す</button>' +
+    '<button class="ghost">買い直す</button></div><div class="gen"></div><div class="out"></div>';
+  const gen = el.querySelector(".gen"), out = el.querySelector(".out"), bs = el.querySelectorAll("button");
+  const draw = () => {
+    const v = Math.max(0, 10 - n);
+    gen.innerHTML = Array.from({ length: v }, () => '<span class="tobi">\u9774\u4e0b</span>').join("") || "";
+    out.innerHTML = "nokoru " + n + " = <span class='hit'>" + v + "</span>\n" +
+      (v === 0
+        ? "nido_to_fuenai : \u2200 n, nokoru (10 + n) = 0\n" +
+          "<span class='hit'>-- 何回洗っても増えない。単調に減る方向にしか動かない。</span>"
+        : "-- " + n + " 回洗って " + (10 - v) + " 枚消えた。");
+  };
+  bs[0].onclick = () => { n++; draw(); };
+  bs[1].onclick = () => {
+    out.innerHTML = "hidari_wa_modoranai : <span class='hit'>\u2200 x, sentakuki x \u2260 .hidari</span>\n" +
+      "-- 左足用の逆像は空。探しても原理的に見つからない。\n\n" +
+      "sentakuki_wa_tansha_de_nai\n" +
+      "-- 洗濯機は単射でない。どちらを入れたかは、出てきた靴下から復元できない。";
+  };
+  bs[2].onclick = () => { n = 0; draw(); };
+  draw();
+};
+
 document.querySelectorAll("[data-w]").forEach(el => {
   const f = W[el.dataset.w];
   if (f) f(el);
@@ -809,30 +1136,33 @@ function zipFiles() {
     { name: "useless-proofs/lean-toolchain", text: src("src-toolchain") },
     { name: "useless-proofs/UselessProofs.lean", text: src("src-root") },
     { name: "useless-proofs/UselessProofs/Kotowaza.lean", text: kotowazaSrc },
-    { name: "useless-proofs/UselessProofs/Basic.lean", text: src("src-basic") },
+    { name: "useless-proofs/UselessProofs/Riron.lean", text: rironSrc },
     { name: "useless-proofs/UselessProofs/ExpectedFailures.lean", text: src("src-failures") },
     { name: "useless-proofs/UselessProofs/Audit.lean", text: src("src-audit") },
-    { name: "useless-proofs/dist/kotowaza-all-in-one.lean", text: src("src-allinone") },
-    { name: "useless-proofs/dist/kotowaza-axioms.lean", text: src("src-axioms") },
+    { name: "useless-proofs/dist/useless-proofs-all-in-one.lean", text: src("src-allinone") },
+    { name: "useless-proofs/dist/useless-proofs-axioms.lean", text: src("src-axioms") },
     { name: "useless-proofs/dist/audit.txt", text: src("src-audittxt") }
   ];
 }
 window.__zip = { makeZip, zipFiles, crc32 };   /* 検証用 */
 
 {
-  const thmCount = (kotowazaSrc.match(/^theorem /gm) || []).length;
+  const nThm = t => (t.match(/^theorem /gm) || []).length;
   const items = [
     ["全部入り 1 ファイル版",
-     "全定理と公理監査が 1 ファイルに入っています。lean コマンド一発で検証できます。",
-     "kotowaza-all-in-one.lean", () => dl("kotowaza-all-in-one.lean", src("src-allinone"))],
+     "諺も理論も全部、公理監査込みで 1 ファイルに入っています。lean コマンド一発で検証できます。",
+     "useless-proofs-all-in-one.lean", () => dl("useless-proofs-all-in-one.lean", src("src-allinone"))],
     ["公理だけ",
-     "諺を公理として書き下したものだけ。この公理系は無矛盾ではありません。",
-     "kotowaza-axioms.lean", () => dl("kotowaza-axioms.lean", src("src-axioms"))],
-    ["証明本体",
-     "諺 11 件ぶん、定理 " + thmCount + " 件。このページに表示しているコードそのものです。",
+     "諺と理論を公理として書き下したものだけ。この公理系は無矛盾ではありません。",
+     "useless-proofs-axioms.lean", () => dl("useless-proofs-axioms.lean", src("src-axioms"))],
+    ["第一部 諺の証明",
+     "諺 " + kSections.length + " 件ぶん、定理 " + nThm(kotowazaSrc) + " 件。表示しているコードそのものです。",
      "Kotowaza.lean", () => dl("Kotowaza.lean", kotowazaSrc)],
+    ["第二部 理論の証明",
+     "くだらない理論 " + rSections.length + " 件ぶん、定理 " + nThm(rironSrc) + " 件。",
+     "Riron.lean", () => dl("Riron.lean", rironSrc)],
     ["書けないコードのテスト",
-     "#guard_msgs で型エラーを回帰テスト化したもの。",
+     "#guard_msgs で型エラーと停止性エラーを回帰テスト化したもの。",
      "ExpectedFailures.lean", () => dl("ExpectedFailures.lean", src("src-failures"))],
     ["公理監査の実測結果",
      "#print axioms の出力そのまま。sorryAx が無いことの証拠です。",

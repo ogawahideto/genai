@@ -8,6 +8,7 @@
   諺の面白い部分は証明が通ることではなく、通らないことにある。
 -/
 import UselessProofs.Kotowaza
+import UselessProofs.Riron
 
 /-! ## 瓢箪を開けずに中身を取り出すことはできない
 
@@ -40,3 +41,50 @@ is false
 -/
 #guard_msgs in
 example : ko .taka = .tobi := by decide
+
+/-! ## ステーキを飲み物にすることはできない
+
+  飲み物の型は「噛む回数がゼロ」の証明を第 2 フィールドに要求する。
+  ステーキは 32 回噛むので、`rfl` が通らない。
+  「よく噛んで食べなさい」は、型検査である。
+-/
+
+/--
+error: Application type mismatch: The argument
+  rfl
+has type
+  ?m.2 = ?m.2
+but is expected to have type
+  kamu Ryouri.steak = 0
+in the application
+  { mono := Ryouri.steak, kamanai := ⋯ }
+-/
+#guard_msgs in
+def steak_wa_nomimono : Nomimono := ⟨.steak, rfl⟩
+
+/-! ## 「あと 5 分」には停止性の証明が無い
+
+  `partial` を外すと、Lean は停止することの証明を要求する。
+  要求された証明義務が最終行に出ている。曰く `t + 5 < t` を示せ。
+  5 分後が今より早いことを証明しろ、という意味である。できない。
+-/
+
+/--
+error: fail to show termination for
+  ato_go_fun_partial_nashi
+with errors
+failed to infer structural recursion:
+Cannot use parameter t:
+  failed to eliminate recursive application
+    ato_go_fun_partial_nashi (t + 5)
+
+
+failed to prove termination, possible solutions:
+  - Use `have`-expressions to prove the remaining goals
+  - Use `termination_by` to specify a different well-founded relation
+  - Use `decreasing_by` to specify your own tactic for discharging this kind of goal
+t : Nat
+⊢ t + 5 < t
+-/
+#guard_msgs in
+def ato_go_fun_partial_nashi (t : Nat) : Nat := ato_go_fun_partial_nashi (t + 5)

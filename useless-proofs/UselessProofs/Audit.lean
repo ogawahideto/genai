@@ -14,6 +14,8 @@
 -/
 import UselessProofs
 
+/-! ### 日本の諺の部 -/
+
 -- 1. 諺体系の爆発
 #print axioms kotowaza_bakuhatsu
 
@@ -32,6 +34,7 @@ import UselessProofs
 #print axioms tobi_no_kakei_ni_tobi_wa_inai
 
 -- 5. 負けるが勝ち
+#print axioms make_eq_kachi
 #print axioms shouhai_wa_kubetsu_dekinai
 
 -- 6. 一寸の虫にも五分の魂
@@ -59,5 +62,50 @@ import UselessProofs
 #print axioms eta_kunshi_wa_inai
 #print axioms kotowaza_bakuhatsu_2
 
--- 参考: 以前の先延ばし定理
-#print axioms baka_yarou
+/-! ### くだらない理論の部 -/
+
+-- 1. ドーナツはカロリーゼロ理論
+#print axioms donut_wa_zero
+#print axioms ana_aki_wa_mina_zero
+#print axioms ningen_wa_zero
+#print axioms ana_ga_nai_no_wa_daifuku_dake
+#print axioms futoru_no_wa_daifuku_dake
+
+-- 2. カレーは飲み物理論
+#print axioms nomimono_wa_kamanai
+#print axioms kamu_mono_wa_nomimono_de_nai
+#print axioms steak_wa_nomimono_de_nai
+
+-- 3. 後出しじゃんけん理論
+#print axioms atodashi_hissho
+#print axioms aiko_wa_okoranai
+#print axioms sakidashi_ni_hissho_wa_nai
+#print axioms shoubu_ni_natte_inai
+
+-- 4. チョコレートは野菜理論
+#print axioms chocolate_wa_yasai
+#print axioms kanzen_yasai_shoku
+
+-- 5. 布団スヌーズ理論
+#print axioms snooze_wa_okurasu
+#print axioms ikura_demo_okureru
+
+-- 6. お前ん中ではな理論
+#print axioms ryouhou_tadashii
+#print axioms hanron_fukanou
+#print axioms shinri_wa_muimi
+
+-- 7. 帰り道は短い理論
+#print axioms kaerimichi_wa_mijikai
+#print axioms taikan_wa_taishou_de_nai
+#print axioms taikan_wa_sankaku_wo_mitasanai
+#print axioms taikan_wa_kyori_de_nai
+
+-- 8. 洗濯機の靴下理論
+#print axioms hidari_wa_modoranai
+#print axioms sentakuki_wa_tansha_de_nai
+#print axioms juukkai_de_zero
+#print axioms nido_to_fuenai
+
+-- 9. 明日から本気出す理論
+#print axioms honki_wo_dasu_hi_wa_konai
