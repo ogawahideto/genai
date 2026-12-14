@@ -128,6 +128,9 @@ This repository contains a collection of small, self-contained web applications 
 
 ### 🧠 クイズ・学習 (Quiz & Educational)
 
+#### [ESWL シミュレータ](eswl-simulator/) (2026-12-15)
+尿路結石の体外衝撃波破砕術を再現する教育用シミュレータ。X線透視と超音波で呼吸性移動する結石を焦点に合わせ、成分別の硬さ・出力・照射レート・鎮痛を調整しながら破砕する
+
 #### [化学式クイズ](chem_formula_quiz/) (2025-09-05)
 クイズ・学習アプリケーション
 
@@ -347,9 +350,6 @@ AI・チャットアプリケーション
 実験的アプリケーション
 
 #### [emo — 夜更かしエモスケープ](emo/) (2025-09-04)
-実験的アプリケーション
-
-#### [ESWL シミュレータ ― 体外衝撃波結石破砕術](eswl-simulator/) (2026-12-15)
 実験的アプリケーション
 
 #### [四人打ち囲碁](four_player_go/) (2025-06-28)
