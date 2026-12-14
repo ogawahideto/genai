@@ -19,13 +19,14 @@ Implementation Intent:
   臨床上の要点ごと体感できる教育用シミュレータ。医療行為の代替ではない。
 Animation Redesign (2026-12-15):
   AI Model: Gemini (Antigravity)
-  Approach: 入院〜退院モードの人物アニメーション・シーン描画区間を全面刷新。
-    7.5頭身の立体的顔・毛髪・年齢/発熱/疼痛/会話表情、非対称解剖学的四肢と衣服（術衣・スクラブ・
-    聴診器・X線防護鉛エプロン・受付ベスト・私服）、関節AO・リムライト・床面反射を導入。
-    全5シーンに固有の多段階コレオグラフィ（病室回診の歩行・会話・カルテ記録・疝痛駆け寄り、
-    処置室の接近点滴処置・滴下確認、ESWL室のカップリング調整・コンソール操作・Cアーム微動・
-    水クッション揺らぎ、回復室の酸素バブル・点滴/発熱額確認、退院ホールの書類授受・お辞儀・
-    人感センサ自動ドア退出）とオフスクリーン背景キャッシュ・最短弧ポーズ補間を純粋な Canvas 2D で実装。
+  Approach: 入院〜退院モードの人物・背景・アニメーションを「リアルでかわいい」3/4イラスト調＋
+    タスク連動の具体的アクション演出へ全面刷新。
+    光沢2点ハイライトの両目・柔らかチーク・ふんわり前髪・温かみあるインク線による3/4人物リグ、
+    明るく清潔な昼／温かな夜の病院インテリア（オフスクリーンキャッシュ）、および各シーン固有の
+    具体動作（処置室でのカーテン閉鎖着替え＆キラキラ完了・駆血帯＆点滴確保・血圧マンシェット測定、
+    病室でのCTタブレット説明・飲水・点滴付き病棟歩行・疝痛ケア＆鎮痛投与、ESWL室でのジェル塗布＆
+    水クッション密着・モニタ装着、回復室での冷却シート付き発熱チェック＆採尿確認、退院ホールでの
+    お薬袋手渡し＆笑顔お辞儀＆人感センサ自動ドア退出）を純粋な Canvas 2D で実装。
 -->
 <style>
   :root{
@@ -1955,19 +1956,16 @@ function finalReport(){
 /* ============================================================
    人体リグ（手続き的アニメーション）
    ============================================================ */
-const SW=820, SH=460, FLOOR=354;
+const SW=820, SH=460, FLOOR=356;
 
 const RIG=(()=>{
   const PI=Math.PI, TAU=PI*2;
+  const INK="#3d3336";
 
   /* ---------- 数値・角度・色ユーティリティ ---------- */
   function smoothstep(a,b,x){
     const t=clamp((x-a)/(b-a),0,1);
     return t*t*(3-2*t);
-  }
-  function smootherstep(a,b,x){
-    const t=clamp((x-a)/(b-a),0,1);
-    return t*t*t*(t*(t*6-15)+10);
   }
   function wrapAngle(a){
     let r=(a+PI)%TAU;
@@ -1979,7 +1977,7 @@ const RIG=(()=>{
   function vlerp(a,b,t){ return [lerp(a[0],b[0],t), lerp(a[1],b[1],t)]; }
   function vdist(a,b){ return Math.hypot(b[0]-a[0],b[1]-a[1]); }
   function hexRgb(hex){
-    if(!hex||hex[0]!=="#") return [180,190,200];
+    if(!hex||hex[0]!=="#") return [200,195,190];
     const h=hex.length===4
       ? hex[1]+hex[1]+hex[2]+hex[2]+hex[3]+hex[3]
       : hex.slice(1,7);
@@ -1990,10 +1988,6 @@ const RIG=(()=>{
     const c=hexRgb(hex);
     const f=v=>clamp(Math.round(amt>=0?v+(255-v)*amt:v*(1+amt)),0,255);
     return `rgb(${f(c[0])},${f(c[1])},${f(c[2])})`;
-  }
-  function mixHex(h1,h2,t){
-    const a=hexRgb(h1), b=hexRgb(h2);
-    return `rgb(${Math.round(lerp(a[0],b[0],t))},${Math.round(lerp(a[1],b[1],t))},${Math.round(lerp(a[2],b[2],t))})`;
   }
   function rgbaHex(hex,a){
     const c=hexRgb(hex);
@@ -2010,13 +2004,13 @@ const RIG=(()=>{
     }
   }
 
-  /* ---------- 不規則な生理的まばたき・呼吸波形 ---------- */
+  /* ---------- まばたき・呼吸波形 ---------- */
   function calcBlink(t,seed){
     const s=seed||0;
-    const slot=Math.floor((t+s*3.7)/3.8);
+    const slot=Math.floor((t+s*3.7)/3.6);
     const h=Math.sin(slot*127.1+s*311.7)*43758.5453;
     const frac=h-Math.floor(h);
-    const period=2.5+frac*3.3;
+    const period=2.4+frac*3.0;
     const local=((t+s*3.7)%period);
     if(local<0.06) return smoothstep(0,0.06,local);
     if(local<0.17) return 1-smoothstep(0.06,0.17,local);
@@ -2027,15 +2021,14 @@ const RIG=(()=>{
     return 0;
   }
 
-  // 生理的呼吸波形（吸気37%・受動的呼気50%・呼気終末休止13%）
   function respWave(cyc){
     const c=((cyc%1)+1)%1;
-    if(c<0.37) return 0.5-0.5*Math.cos(PI*c/0.37);
-    if(c<0.87) return Math.pow(0.5+0.5*Math.cos(PI*(c-0.37)/0.50),1.4);
+    if(c<0.38) return 0.5-0.5*Math.cos(PI*c/0.38);
+    if(c<0.87) return Math.pow(0.5+0.5*Math.cos(PI*(c-0.38)/0.49),1.38);
     return 0;
   }
 
-  /* ---------- 状態管理（ポーズ補間・アクター移動・呼吸積分・背景キャッシュ） ---------- */
+  /* ---------- 状態・タスク検知・アクター移動管理 ---------- */
   const ST={
     lastP:null,
     lastStep:-1,
@@ -2043,9 +2036,55 @@ const RIG=(()=>{
     sceneFade:0,
     sceneLocalT:0,
     respPhase:0,
+    prevDone:{},
+    prevPassed:0,
+    action:null,      // { id, t, dur, label }
+    gownCurtain:0,    // 0..1 着替えカーテン開閉
+    coupledAnim:0,    // 0..1 水クッション密着アニメーション
     actors:{},
     movers:{},
     bgCache:{},
+  };
+
+  const ACTION_META={
+    hx:      {dur:4.2, label:"問診・お話中"},
+    meds:    {dur:4.0, label:"お薬手帳を確認"},
+    stopac:  {dur:3.8, label:"抗凝固薬の休薬調整"},
+    urine:   {dur:4.0, label:"検尿・体温チェック"},
+    abx:     {dur:4.0, label:"抗菌薬で事前治療"},
+    preg:    {dur:3.5, label:"問診確認"},
+    img:     {dur:4.6, label:"CT・画像で結石を説明"},
+    consent: {dur:4.2, label:"説明・同意書に署名"},
+    npo:     {dur:3.6, label:"絶食・絶飲のご案内"},
+    npoChk:  {dur:3.4, label:"絶食・絶飲を確認"},
+    gown:    {dur:4.2, label:"術衣へお着替え中…"},
+    void:    {dur:3.4, label:"排尿確認"},
+    iv:      {dur:4.8, label:"点滴ルートを確保中"},
+    premed:  {dur:4.2, label:"前投薬（鎮痛坐薬）処置"},
+    vitals:  {dur:4.4, label:"血圧・体温・SpO₂測定"},
+    timeout: {dur:3.8, label:"本人確認・タイムアウト"},
+    monitor: {dur:4.2, label:"生体モニタ装着"},
+    posSup:  {dur:3.8, label:"仰臥位へ体位調整"},
+    posPro:  {dur:3.8, label:"体位調整"},
+    couple:  {dur:4.6, label:"ジェル塗布・水クッション密着"},
+    rvital:  {dur:4.2, label:"術後バイタル確認"},
+    rpain:   {dur:3.8, label:"痛みの確認（NRS）"},
+    ranalg:  {dur:4.4, label:"点滴から鎮痛薬を投与"},
+    rvoid:   {dur:4.4, label:"初回排尿・血尿を確認"},
+    rdrink:  {dur:4.4, label:"水分摂取を開始"},
+    rwalk:   {dur:5.4, label:"付き添いで歩行練習"},
+    rabx:    {dur:4.4, label:"発熱へ抗菌薬を開始"},
+    wstrain: {dur:4.0, label:"ストレーナーをセット"},
+    whydr:   {dur:4.4, label:"しっかり水分補給中"},
+    wwalk:   {dur:5.8, label:"排石のため病棟内を歩行"},
+    wcolic:  {dur:4.4, label:"疝痛へ鎮痛薬を投与"},
+    wabx:    {dur:4.4, label:"発熱へ抗菌薬を投与"},
+    wimg:    {dur:4.4, label:"KUB・エコーで残石確認"},
+    dexam:   {dur:4.0, label:"退院前診察"},
+    danal:   {dur:4.0, label:"結石成分分析をご説明"},
+    dedu:    {dur:4.0, label:"再発予防のご案内"},
+    dfu:     {dur:4.0, label:"外来フォロー予約"},
+    drx:     {dur:4.2, label:"お薬・退院書類をお渡し"},
   };
 
   function resetState(){
@@ -2056,9 +2095,33 @@ const RIG=(()=>{
     ST.sceneFade=0;
     ST.sceneLocalT=0;
     ST.respPhase=0;
+    ST.prevDone={};
+    ST.prevPassed=0;
+    ST.action=null;
+    ST.gownCurtain=0;
+    ST.coupledAnim=0;
   }
 
-  // アクターの水平移動＋歩行位相＋向き（滑らかな2.5Dターン）を管理
+  function detectTaskEvents(dt){
+    if(P && P.done){
+      for(const k in P.done){
+        if(P.done[k] && !ST.prevDone[k]){
+          ST.prevDone[k]=true;
+          const m=ACTION_META[k]||{dur:3.6,label:""};
+          ST.action={id:k, t:0, dur:m.dur, label:m.label};
+        }
+      }
+    }
+    if(P && (P.passed||0)>ST.prevPassed){
+      ST.prevPassed=P.passed;
+      if(!ST.action) ST.action={id:"stonePass", t:0, dur:4.2, label:"破片がストレーナーへ排出！"};
+    }
+    if(ST.action){
+      ST.action.t+=dt;
+      if(ST.action.t>=ST.action.dur) ST.action=null;
+    }
+  }
+
   function stepMover(id,initX,targetX,targetFacing,maxSpeed,stridePx,dt){
     let m=ST.movers[id];
     if(!m){
@@ -2098,7 +2161,7 @@ const RIG=(()=>{
       legN:[p.legN[0],p.legN[1],p.legN[2]],
       handF:p.handF||"relax", handN:p.handN||"relax",
       jawRelax:p.jawRelax||0, glanceX:p.glanceX||0, glanceY:p.glanceY||0,
-      talk:p.talk||0, shiver:p.shiver||0, guard:p.guard||0,
+      talk:p.talk||0, mood:p.mood||"calm", shiver:p.shiver||0,
     };
   }
 
@@ -2131,9 +2194,9 @@ const RIG=(()=>{
     cur.glanceY=lerp(cur.glanceY,target.glanceY||0,k);
     cur.talk=lerp(cur.talk,target.talk||0,k);
     cur.shiver=lerp(cur.shiver,target.shiver||0,k);
-    cur.guard=lerp(cur.guard,target.guard||0,k);
     cur.handF=target.handF||"relax";
     cur.handN=target.handN||"relax";
+    cur.mood=target.mood||"calm";
     return cur;
   }
 
@@ -2161,20 +2224,20 @@ const RIG=(()=>{
       glanceY:lerp(a.glanceY||0,b.glanceY||0,w),
       talk:lerp(a.talk||0,b.talk||0,w),
       shiver:lerp(a.shiver||0,b.shiver||0,w),
-      guard:lerp(a.guard||0,b.guard||0,w),
+      mood:w>0.5?b.mood:a.mood,
     };
   }
 
-  /* ---------- バイオメカニクス歩容サイクル（4相：踵接地→立脚中期→蹴り出し→遊脚） ---------- */
+  /* ---------- 4相バイオメカニクス歩容 ---------- */
   const GAIT_KEYS=[
-    [0.00, -0.35, 0.05, -0.26], // 踵接地（初期接地・背屈）
-    [0.09, -0.22, 0.20,  0.00], // 荷重応答（足底全面接地・両脚支持）
-    [0.27,  0.02, 0.05,  0.00], // 立脚中期（重心最高点）
-    [0.44,  0.23, 0.08,  0.18], // 立脚終期（踵離地）
-    [0.55,  0.26, 0.44,  0.52], // 前遊脚期（蹴り出し・底屈）
-    [0.67,  0.05, 0.98,  0.32], // 遊脚初期（地面クリアランス）
-    [0.81, -0.27, 0.68, -0.05], // 遊脚中期（下腿振り出し）
-    [0.93, -0.38, 0.14, -0.23], // 遊脚終期（踵接地準備・背屈）
+    [0.00, -0.34, 0.05, -0.24],
+    [0.09, -0.21, 0.19,  0.00],
+    [0.27,  0.02, 0.05,  0.00],
+    [0.44,  0.22, 0.08,  0.17],
+    [0.55,  0.25, 0.44,  0.50],
+    [0.67,  0.05, 0.94,  0.30],
+    [0.81, -0.26, 0.64, -0.05],
+    [0.93, -0.37, 0.14, -0.21],
   ];
 
   function evalGaitLeg(u,scale){
@@ -2198,13 +2261,11 @@ const RIG=(()=>{
     return [th, th+kFlex, foot];
   }
 
-  // 股関節から最下足底までの距離（H=1基準、thigh=0.242, shin=0.232, ankle=0.036 → 立位=0.510）
+  // thigh=0.232, shin=0.222, ankle=0.036 -> 立位=0.490
   function legFootDepth(leg){
     const th=leg[0], kn=leg[1], ft=leg[2];
-    const yAnk=Math.sin(th)*0.242+Math.sin(kn)*0.232;
-    const yHeel=yAnk+0.036;
-    const yToe=yAnk+Math.sin(ft)*0.072+0.024;
-    return Math.max(yHeel,yToe);
+    const yAnk=Math.sin(th)*0.232+Math.sin(kn)*0.222;
+    return Math.max(yAnk+0.036, yAnk+Math.sin(ft)*0.068+0.024);
   }
 
   /* ---------- ポーズ生成器 ---------- */
@@ -2214,30 +2275,24 @@ const RIG=(()=>{
     const strideScale=(o.strideScale||1)*(1-gd*0.22);
     const legF=evalGaitLeg(u,strideScale);
     const legN=evalGaitLeg(u+0.5,strideScale);
-    const maxDepth=Math.max(legFootDepth(legF),legFootDepth(legN));
-    const bob=0.510-maxDepth;
+    const bob=0.490-Math.max(legFootDepth(legF),legFootDepth(legN));
 
     const ph=u*TAU;
-    const pelvisYaw=Math.sin(ph)*(0.88*strideScale);
-    const shoulderYaw=-Math.sin(ph-0.24)*(0.98*strideScale);
+    const pelvisYaw=Math.sin(ph)*(0.86*strideScale);
+    const shoulderYaw=-Math.sin(ph-0.24)*(0.96*strideScale);
+    const lean=0.048+gd*0.09+0.015*Math.cos(ph*2);
+    const spineLo=-PI/2+lean*0.72;
+    const spineHi=-PI/2+lean*1.10;
+    const head=-PI/2+0.01+gd*0.06-0.010*Math.cos(ph*2)+(o.headOff||0);
 
-    const lean=0.055+gd*0.09+0.014*Math.cos(ph*2);
-    const spineLo=-PI/2+lean*0.70;
-    const spineHi=-PI/2+lean*1.12;
-    const head=-PI/2+0.015+gd*0.06-0.010*Math.cos(ph*2)+(o.headOff||0);
-
-    const swA=0.30*strideScale;
+    const swA=0.31*strideScale;
     const uF=PI/2+swA*Math.sin(ph+0.12);
     const uN=PI/2-swA*Math.sin(ph+0.12);
-    const flexF=0.20+0.32*Math.max(0,-Math.sin(ph-0.40));
-    const flexN=0.20+0.32*Math.max(0, Math.sin(ph-0.40));
+    const flexF=0.20+0.32*Math.max(0,-Math.sin(ph-0.38));
+    const flexN=0.20+0.32*Math.max(0, Math.sin(ph-0.38));
 
-    let armF=o.armF||[uF, uF-flexF];
-    let armN=o.armN||[uN, uN-flexN];
-    if(!o.armN && gd>0.18){
-      armN=[lerp(uN,PI/2-0.16,gd*0.5), lerp(uN-flexN,PI/2-0.78,gd*0.5)];
-    }
-
+    const armF=o.armF||[uF, uF-flexF];
+    const armN=o.armN||[uN, uN-flexN];
     const br=respWave(t*0.28);
     return {
       spineLo, spineHi, head,
@@ -2246,8 +2301,8 @@ const RIG=(()=>{
       pelvisYaw, shoulderYaw,
       armF, armN, legF, legN,
       handF:o.handF||"relax", handN:o.handN||"relax",
-      jawRelax:0, glanceX:o.glanceX||0.06, glanceY:o.glanceY||0,
-      talk:0, shiver:0, guard:gd*0.35,
+      jawRelax:0, glanceX:o.glanceX||0.08, glanceY:o.glanceY||0,
+      talk:0, mood:o.mood||"smile", shiver:0,
     };
   }
 
@@ -2255,108 +2310,103 @@ const RIG=(()=>{
     o=o||{};
     const seed=o.seed||0;
     const pain=o.pain||0, gd=clamp(pain/10,0,1);
-
     const wShift=0.58*Math.sin(t*0.36+seed)+0.42*Math.sin(t*0.16+seed*2.3);
-    const shiftX=wShift*0.014;
-    const sway=wShift*0.020;
-
-    const rc=t*0.22+seed*0.37;
+    const shiftX=wShift*0.013;
+    const sway=wShift*0.018;
+    const rc=t*0.23+seed*0.37;
     const brC=respWave(rc), brA=respWave(rc+0.05);
 
-    const loadF=clamp(-wShift*0.5+0.5,0,1);
-    const loadN=1-loadF;
-    const kFlexF=0.025+loadN*0.055;
-    const kFlexN=0.025+loadF*0.055;
-    const thF=PI/2+0.048-kFlexF*0.48;
-    const thN=PI/2-0.045-kFlexN*0.48;
-    const legF=[thF, thF+kFlexF, 0.00];
-    const legN=[thN, thN+kFlexN, 0.00];
-    const maxDepth=Math.max(legFootDepth(legF),legFootDepth(legN));
-    const bob=0.510-maxDepth+brC*0.0022;
+    const loadF=clamp(-wShift*0.5+0.5,0,1), loadN=1-loadF;
+    const kFlexF=0.02+loadN*0.05, kFlexN=0.02+loadF*0.05;
+    const thF=PI/2+0.045-kFlexF*0.48, thN=PI/2-0.042-kFlexN*0.48;
+    const legF=[thF,thF+kFlexF,0], legN=[thN,thN+kFlexN,0];
+    const bob=0.490-Math.max(legFootDepth(legF),legFootDepth(legN))+brC*0.002;
 
-    const bow=o.bow||0;
-    const lean=o.lean||0;
-    const spineLo=-PI/2+sway*0.7+gd*0.14+lean*0.65+bow*0.75;
-    const spineHi=-PI/2+sway*1.05+gd*0.19+lean*1.10+bow*1.25;
-    const head=-PI/2+sway*0.55+0.022*Math.sin(t*0.50+seed)+gd*0.08+lean*0.85+bow*1.35+(o.headOff||0);
+    const bow=o.bow||0, lean=o.lean||0;
+    const spineLo=-PI/2+sway*0.7+gd*0.14+lean*0.65+bow*0.78;
+    const spineHi=-PI/2+sway*1.05+gd*0.19+lean*1.10+bow*1.28;
+    const head=-PI/2+sway*0.5+0.020*Math.sin(t*0.52+seed)+gd*0.08+lean*0.85+bow*1.32+(o.headOff||0);
 
     return {
       spineLo, spineHi, head,
       breathChest:brC, breathAbdom:brA,
       bob, shiftX,
-      pelvisYaw:wShift*0.15+(o.pelvisYaw||0),
+      pelvisYaw:wShift*0.14+(o.pelvisYaw||0),
       shoulderYaw:-wShift*0.12+(o.shoulderYaw||0),
       armF:o.armF||[PI/2+0.06, PI/2-0.14],
-      armN:o.armN||[PI/2-0.06, PI/2-0.22],
+      armN:o.armN||[PI/2-0.06, PI/2-0.24],
       legF, legN,
       handF:o.handF||"relax", handN:o.handN||"relax",
-      jawRelax:0, glanceX:o.glanceX||0, glanceY:o.glanceY||0,
-      talk:o.talk||0, shiver:0, guard:gd,
+      jawRelax:0, glanceX:o.glanceX||0.06, glanceY:o.glanceY||0,
+      talk:o.talk||0, mood:o.mood||"smile", shiver:0,
     };
   }
 
   function poseSupine(t,o){
     o=o||{};
     const pain=o.pain||0, colic=o.colic||0;
-    const asleep=!!o.asleep;
-    const fever=o.fever||0;
+    const asleep=!!o.asleep, fever=o.fever||0;
     const gd=clamp(pain/10,0,1);
     const distress=asleep?0:clamp(Math.max(gd,colic*0.95),0,1);
 
     const cyc=ST.respPhase/TAU;
-    const rawAbdom=respWave(cyc);
-    const rawChest=respWave(cyc-0.065);
-    const abdomAmp=asleep?1.35:lerp(1.0,0.52,distress);
-    const chestAmp=asleep?0.68:lerp(0.86,1.30,distress);
-    const breathAbdom=rawAbdom*abdomAmp;
-    const breathChest=rawChest*chestAmp;
+    const breathAbdom=respWave(cyc)*(asleep?1.35:lerp(1.0,0.52,distress));
+    const breathChest=respWave(cyc-0.065)*(asleep?0.68:lerp(0.86,1.30,distress));
 
     const fidget=distress>0.20
-      ? (Math.sin(t*1.85)*0.55+Math.sin(t*3.15+1.1)*0.45)*smoothstep(0.20,0.85,distress)
+      ? (Math.sin(t*1.9)*0.55+Math.sin(t*3.2+1.1)*0.45)*smoothstep(0.20,0.85,distress)
       : 0;
     const shiver=fever>0.35?Math.sin(t*22)*0.018*fever:0;
 
-    // 疼痛時は膝を大きく引き寄せて側腹部をかばう
+    // 飲水アクション中（上半身を少し起こしてグラスを口元へ運ぶ！）
+    const drink=o.drink||0;
+    const propUp=o.propUp||0;
+    const lift=Math.max(drink*0.58, propUp*0.36);
+
     const kneePull=asleep?0.05:smoothstep(0.16,0.86,distress);
     const thN=-0.04-kneePull*0.64+fidget*0.08;
     const knN=thN+0.08+kneePull*1.28-fidget*0.06;
     const ftN=knN-PI/2+(asleep?0.34:0.20+kneePull*0.18);
-
     const thF=0.02-kneePull*0.46-fidget*0.05;
     const knF=thF+0.06+kneePull*0.94+fidget*0.04;
     const ftF=knF-PI/2+(asleep?0.38:0.24+kneePull*0.14);
 
-    // 腕：鎮静・安静時はリラックス、強痛時は手前腕で側腹部〜下腹部を強く押さえる
     const guardArm=asleep?0:smoothstep(0.16,0.75,distress);
-    const uN=lerp(0.10, 0.30+fidget*0.07, guardArm);
-    const eN=lerp(0.05, -1.14+fidget*0.11, guardArm);
+    let uN=lerp(0.10, 0.30+fidget*0.07, guardArm);
+    let eN=lerp(0.05, -1.14+fidget*0.11, guardArm);
+    let handN=distress>0.42?"clench":"relax";
+    if(drink>0.05){
+      const sip=Math.sin(t*3.2)*0.06;
+      uN=lerp(uN, -0.58, drink);
+      eN=lerp(eN, -2.05+sip, drink);
+      handN="cup";
+    }
     const uF=lerp(0.16, 0.24-fidget*0.04, guardArm);
     const eF=lerp(0.09, -0.62, guardArm*0.75);
 
-    // 看護師と会話中（o.ack > 0）は少し顔を上げてうなずく
     const ack=asleep?0:(o.ack||0);
-    const nod=ack*Math.sin(t*3.2)*0.045;
+    const nod=ack*Math.sin(t*3.2)*0.05;
 
-    const spineLo=PI+0.02*breathAbdom-0.025*kneePull;
-    const spineHi=PI-0.03-0.042*breathChest-0.055*guardArm;
+    const spineLo=PI+0.02*breathAbdom-0.025*kneePull+lift*0.35;
+    const spineHi=PI-0.03-0.04*breathChest-0.05*guardArm+lift*0.82;
     const head=asleep
       ? PI-0.02+0.012*breathChest
-      : PI-0.055-distress*0.12+fidget*0.07+shiver-ack*0.12+nod;
+      : PI-0.055-distress*0.11+fidget*0.07+shiver-ack*0.14+nod+lift*0.68;
 
     return {
       spineLo, spineHi, head,
       breathChest, breathAbdom,
       bob:-0.005*breathChest, shiftX:shiver*0.15,
-      pelvisYaw:fidget*0.15, shoulderYaw:fidget*0.11,
+      pelvisYaw:fidget*0.14, shoulderYaw:fidget*0.10,
       armF:[uF,eF], armN:[uN,eN],
       legF:[thF,knF,ftF], legN:[thN,knN,ftN],
-      handF:distress>0.55?"clench":"relax",
-      handN:distress>0.42?"clench":"relax",
+      handF:distress>0.55?"clench":"relax", handN,
       jawRelax:asleep?1:0,
-      glanceX:asleep?0:(ack>0.2?0.18:0.04*Math.sin(t*0.42)),
-      glanceY:asleep?0:(ack>0.2?-0.16:0),
+      glanceX:asleep?0:(ack>0.2?0.22:0.04*Math.sin(t*0.42)),
+      glanceY:asleep?0:(ack>0.2?-0.14:0),
       talk:ack>0.45?Math.abs(Math.sin(t*4.5))*0.35:0,
-      shiver, guard:distress,
+      mood:o.mood||(distress>0.35?"pain":asleep?"sleep":(drink>0.2||ack>0.2)?"smile":"calm"),
+      shiver,
     };
   }
 
@@ -2367,28 +2417,25 @@ const RIG=(()=>{
     const brC=respWave(cyc-0.05), brA=respWave(cyc);
     const sway=Math.sin(t*0.62)*0.014;
     const legSway=Math.sin(t*0.88)*0.036;
-    const lookArm=o.lookArm||0;
-    const nod=o.nod||0;
+    const lookArm=o.lookArm||0, nod=o.nod||0, holdOut=o.holdOut||0;
+    const smoothSleeve=o.smoothSleeve||0;
 
-    const spineLo=-PI/2+0.08+gd*0.14+sway;
-    const spineHi=-PI/2+0.12+gd*0.20+sway*1.2+lookArm*0.06;
-    const head=-PI/2+0.04+gd*0.10+lookArm*0.26+nod+0.025*Math.sin(t*0.52);
+    const spineLo=-PI/2+0.07+gd*0.13+sway;
+    const spineHi=-PI/2+0.11+gd*0.18+sway*1.2+lookArm*0.06;
+    const head=-PI/2+0.03+gd*0.09+lookArm*0.24+nod+0.025*Math.sin(t*0.52);
 
     const guard=smoothstep(0.22,0.85,gd);
-    // 手前腕：処置中は看護師の方へ前腕を自然に差し出す
-    const holdOut=o.holdOut||0;
-    const armN=o.hasIV || holdOut>0.1
-      ? [lerp(PI/2-0.14, PI/2-0.36, Math.max(holdOut, o.hasIV?0.75:0)),
-         lerp(PI/2-0.46, PI/2-1.08, Math.max(holdOut, o.hasIV?0.75:0))]
+    let armN=o.hasIV || holdOut>0.1
+      ? [lerp(PI/2-0.14, PI/2-0.42, Math.max(holdOut, o.hasIV?0.72:0)),
+         lerp(PI/2-0.46, PI/2-1.10, Math.max(holdOut, o.hasIV?0.72:0))]
       : [lerp(PI/2-0.12,PI/2-0.05,guard), lerp(PI/2-0.48,PI/2-1.15,guard)];
-    // 奥側腕：膝の上に自然に置く
-    const armF=[
-      lerp(PI/2-0.08, PI/2-0.18, guard),
-      lerp(PI/2-0.76, PI/2-1.12, guard),
-    ];
+    let armF=[lerp(PI/2-0.08, PI/2-0.18, guard), lerp(PI/2-0.76, PI/2-1.12, guard)];
 
-    const thN=-0.02, knN=PI/2-0.04+legSway;
-    const thF=0.06,  knF=PI/2+0.04-legSway*0.75;
+    // 着替え直後に袖を整えるかわいい仕草
+    if(smoothSleeve>0.1){
+      armN=[PI/2-0.36, PI/2-1.36+Math.sin(t*5)*0.08];
+      armF=[PI/2-0.28, PI/2-1.22];
+    }
 
     return {
       spineLo, spineHi, head,
@@ -2396,24 +2443,22 @@ const RIG=(()=>{
       bob:brC*0.002, shiftX:0,
       pelvisYaw:0.12, shoulderYaw:0.10+holdOut*0.14,
       armF, armN,
-      legF:[thF, knF, 0.14],
-      legN:[thN, knN, 0.12],
-      handF:gd>0.5?"clench":"relax",
-      handN:"relax",
-      jawRelax:0, glanceX:0.14, glanceY:lookArm*0.22,
-      talk:o.talk||0, shiver:0, guard,
+      legF:[0.06, PI/2+0.04-legSway*0.75, 0.14],
+      legN:[-0.02, PI/2-0.04+legSway, 0.12],
+      handF:gd>0.5?"clench":"relax", handN:"relax",
+      jawRelax:0, glanceX:0.16, glanceY:lookArm*0.20,
+      talk:o.talk||0, mood:o.mood||(o.wince?"wince":gd>0.4?"pain":"smile"), shiver:0,
     };
   }
 
-  /* ---------- 解剖学的有機四肢・立体陰影・衣服・手足・顔 ---------- */
-  // 非対称有機セグメント（前側・後側で別々の筋肉カーブを指定可能）
+  /* ============================================================
+     リアルでかわいい3/4キャラクター描画（柔らかいインク線＋光沢瞳＋質感衣服）
+     ============================================================ */
   function drawAnatSeg(g,a,b,rA,rB,bulgeF,bulgeB,midPos,col,lightDir,rimCol){
     const dx=b[0]-a[0], dy=b[1]-a[1];
     const len=Math.hypot(dx,dy);
     if(len<0.5) return;
-    const ux=dx/len, uy=dy/len;
-    const nx=-uy, ny=ux; // +n は概ね前面（立位右向き時）
-
+    const ux=dx/len, uy=dy/len, nx=-uy, ny=ux;
     const mX=lerp(a[0],b[0],midPos), mY=lerp(a[1],b[1],midPos);
     const rBase=lerp(rA,rB,midPos);
     const rMF=rBase*(1+bulgeF), rMB=rBase*(1+bulgeB);
@@ -2427,10 +2472,9 @@ const RIG=(()=>{
     let fill=col;
     if(vdist(gS,gE)>1){
       const gr=g.createLinearGradient(gS[0],gS[1],gE[0],gE[1]);
-      gr.addColorStop(0,shadeHex(col,0.19));
-      gr.addColorStop(0.42,col);
-      gr.addColorStop(0.84,shadeHex(col,-0.18));
-      gr.addColorStop(1,shadeHex(col,-0.28));
+      gr.addColorStop(0,shadeHex(col,0.18));
+      gr.addColorStop(0.50,col);
+      gr.addColorStop(1,shadeHex(col,-0.17));
       fill=gr;
     }
 
@@ -2445,18 +2489,16 @@ const RIG=(()=>{
     g.closePath();
     g.fill();
 
-    // 控えめな外側輪郭陰影のみ（関節部の半円キャップは描かず自然な連続肢体にする）
-    g.strokeStyle=rgbaHex(shadeHex(col,-0.45),0.24);
-    g.lineWidth=0.75; g.lineCap="round";
+    // 柔らかい温かみインク線（外側輪郭のみ、関節継ぎ目なし）
+    g.strokeStyle="rgba(61,51,54,.36)";
+    g.lineWidth=1.05; g.lineCap="round";
     g.beginPath();
     g.moveTo(aF[0],aF[1]); g.quadraticCurveTo(cF[0],cF[1],bF[0],bF[1]);
     g.moveTo(aB[0],aB[1]); g.quadraticCurveTo(cB[0],cB[1],bB[0],bB[1]);
     g.stroke();
 
-    if(rimCol && Math.abs(dot)>0.16){
-      g.strokeStyle=rimCol;
-      g.lineWidth=Math.max(0.85,rB*0.15);
-      g.lineCap="round";
+    if(rimCol && Math.abs(dot)>0.18){
+      g.strokeStyle=rimCol; g.lineWidth=Math.max(0.9,rB*0.14);
       g.beginPath();
       if(dot>=0){ g.moveTo(aF[0],aF[1]); g.quadraticCurveTo(cF[0],cF[1],bF[0],bF[1]); }
       else{ g.moveTo(aB[0],aB[1]); g.quadraticCurveTo(cB[0],cB[1],bB[0],bB[1]); }
@@ -2466,157 +2508,178 @@ const RIG=(()=>{
 
   function drawJointAO(g,p,rad,alpha){
     const gr=g.createRadialGradient(p[0],p[1],0,p[0],p[1],rad);
-    gr.addColorStop(0,`rgba(10,15,24,${alpha})`);
-    gr.addColorStop(1,"rgba(10,15,24,0)");
+    gr.addColorStop(0,`rgba(62,48,54,${alpha})`);
+    gr.addColorStop(1,"rgba(62,48,54,0)");
     g.fillStyle=gr;
     g.beginPath(); g.arc(p[0],p[1],rad,0,TAU); g.fill();
   }
 
   function drawHand(g,wr,ang,H,skin,mode,gloved){
-    const r=0.019*H;
-    const col=gloved?"#cce3f0":skin;
+    const r=0.020*H;
+    const col=gloved?"#d6eefc":skin;
     g.save();
     g.translate(wr[0],wr[1]);
     g.rotate(ang);
     if(mode==="clench"){
       g.fillStyle=col;
-      g.beginPath(); g.ellipse(r*0.75,0,r*1.02,r*0.82,0,0,TAU); g.fill();
-      g.strokeStyle=shadeHex(col,-0.28); g.lineWidth=Math.max(0.8,r*0.16);
-      g.beginPath(); g.arc(r*0.95,0,r*0.45,-1.1,1.1); g.stroke();
+      g.beginPath(); g.ellipse(r*0.75,0,r*1.02,r*0.84,0,0,TAU); g.fill();
+      g.strokeStyle="rgba(61,51,54,.42)"; g.lineWidth=1.0; g.stroke();
     }else{
-      // 掌＋自然な指先の曲線＋親指
-      const hg=g.createLinearGradient(0,-r,r*2,r);
-      hg.addColorStop(0,shadeHex(col,0.10));
-      hg.addColorStop(1,shadeHex(col,-0.14));
-      g.fillStyle=hg;
+      g.fillStyle=col;
       g.beginPath();
-      g.moveTo(-r*0.15,-r*0.56);
-      g.quadraticCurveTo(r*0.95,-r*0.78,r*2.05,-r*0.30);
-      g.quadraticCurveTo(r*2.42,r*0.02,r*2.15,r*0.26);
-      g.quadraticCurveTo(r*1.65,r*0.64,r*0.75,r*0.68);
-      g.quadraticCurveTo(r*0.15,r*0.64,-r*0.15,r*0.52);
+      g.moveTo(-r*0.15,-r*0.58);
+      g.quadraticCurveTo(r*0.95,-r*0.80,r*2.02,-r*0.30);
+      g.quadraticCurveTo(r*2.38,r*0.02,r*2.10,r*0.30);
+      g.quadraticCurveTo(r*1.58,r*0.68,r*0.70,r*0.68);
+      g.quadraticCurveTo(r*0.12,r*0.64,-r*0.15,r*0.52);
       g.closePath();
       g.fill();
-      // 指の切れ目陰影
-      g.strokeStyle=rgbaHex(shadeHex(col,-0.34),0.42);
-      g.lineWidth=Math.max(0.65,r*0.11);
-      g.beginPath();
-      g.moveTo(r*1.25,-r*0.12); g.lineTo(r*2.02,-r*0.05);
-      g.moveTo(r*1.18,r*0.18);  g.lineTo(r*1.88,r*0.22);
-      g.stroke();
-      // 親指
-      g.fillStyle=shadeHex(col,-0.08);
-      g.beginPath(); g.ellipse(r*0.62,-r*0.54,r*0.52,r*0.22,-0.48,0,TAU); g.fill();
+      g.strokeStyle="rgba(61,51,54,.36)"; g.lineWidth=0.95; g.stroke();
+      g.fillStyle=shadeHex(col,-0.07);
+      g.beginPath(); g.ellipse(r*0.60,-r*0.54,r*0.50,r*0.23,-0.48,0,TAU); g.fill();
     }
 
+    // 具体的な医療・生活プロップ
     if(mode==="clipboard"){
-      g.save();
-      g.rotate(-0.36);
-      g.fillStyle="#485a70";
-      rrect(g,-r*0.35,-r*2.8,r*2.9,r*3.7,2.2); g.fill();
-      g.fillStyle="#eef3f8";
-      g.fillRect(r*0.05,-r*2.42,r*2.15,r*2.95);
-      g.fillStyle="#8fa4ba";
-      for(let i=0;i<4;i++) g.fillRect(r*0.30,-r*1.90+i*r*0.55,r*1.55,r*0.18);
-      g.fillStyle="#b6c4d4";
-      g.fillRect(r*0.60,-r*2.94,r*1.00,r*0.44);
+      g.save(); g.rotate(-0.34);
+      g.fillStyle="#6c7d94"; rrect(g,-r*0.35,-r*2.9,r*3.0,r*3.8,2.5); g.fill();
+      g.strokeStyle="rgba(61,51,54,.45)"; g.lineWidth=0.9; g.stroke();
+      g.fillStyle="#fffdf9"; g.fillRect(r*0.05,-r*2.52,r*2.2,r*3.05);
+      g.fillStyle="#9fb4c9";
+      for(let i=0;i<4;i++) g.fillRect(r*0.32,-r*1.98+i*r*0.56,r*1.58,r*0.18);
+      g.fillStyle="#d8a85c"; g.fillRect(r*0.62,-r*3.05,r*1.02,r*0.44);
+      g.restore();
+    }else if(mode==="tablet"){
+      // CT/KUB説明用タブレット（腎臓と小さな結石アイコン付き）
+      g.save(); g.rotate(-0.36);
+      g.fillStyle="#364458"; rrect(g,-r*0.4,-r*3.1,r*3.5,r*3.9,3); g.fill();
+      g.fillStyle="#10202e"; rrect(g,-r*0.1,-r*2.8,r*2.9,r*3.3,2); g.fill();
+      g.strokeStyle="#6fd6cb"; g.lineWidth=1.1;
+      g.beginPath(); g.ellipse(r*1.35,-r*1.15,r*0.8,r*1.1,0.15,0,TAU); g.stroke();
+      g.fillStyle="#ffe484"; g.beginPath(); g.arc(r*1.45,-r*0.95,r*0.24,0,TAU); g.fill();
       g.restore();
     }else if(mode==="pen"){
-      g.strokeStyle="#203048"; g.lineWidth=Math.max(1.2,r*0.25); g.lineCap="round";
-      g.beginPath(); g.moveTo(r*0.35,-r*0.18); g.lineTo(r*2.55,-r*1.25); g.stroke();
-    }else if(mode==="paper"){
-      // 退院時予約票・処方箋封筒
-      g.save();
-      g.rotate(-0.22);
-      g.fillStyle="#f4f7fb";
-      rrect(g,r*0.6,-r*1.35,r*3.1,r*2.2,1.6); g.fill();
-      g.strokeStyle="#9cb1c7"; g.lineWidth=0.9; g.stroke();
-      g.fillStyle="#57a8a0";
-      g.fillRect(r*0.95,-r*0.95,r*1.4,r*0.28);
-      g.fillStyle="#9aaec2";
-      g.fillRect(r*0.95,-r*0.42,r*2.2,r*0.18);
-      g.fillRect(r*0.95,-r*0.06,r*1.8,r*0.18);
-      g.restore();
+      g.strokeStyle="#304868"; g.lineWidth=Math.max(1.3,r*0.26); g.lineCap="round";
+      g.beginPath(); g.moveTo(r*0.35,-r*0.18); g.lineTo(r*2.65,-r*1.28); g.stroke();
     }else if(mode==="swab"){
-      g.fillStyle="#f4f8fc";
-      g.beginPath(); g.ellipse(r*2.05,-r*0.08,r*0.55,r*0.36,0.2,0,TAU); g.fill();
+      g.fillStyle="#ffffff";
+      g.beginPath(); g.ellipse(r*2.1,-r*0.06,r*0.62,r*0.42,0.2,0,TAU); g.fill();
+      g.strokeStyle="#7bc4e0"; g.lineWidth=0.9; g.stroke();
+    }else if(mode==="syringe"){
+      // 注射器（鎮痛薬・点滴投与用）
+      g.save(); g.rotate(-0.15);
+      g.fillStyle="rgba(225,245,255,.88)"; rrect(g,r*0.6,-r*0.45,r*2.6,r*0.88,1.5); g.fill();
+      g.fillStyle="rgba(116,214,205,.82)"; g.fillRect(r*1.2,-r*0.35,r*1.5,r*0.68);
+      g.strokeStyle="#4b6478"; g.lineWidth=0.9; rrect(g,r*0.6,-r*0.45,r*2.6,r*0.88,1.5); g.stroke();
+      g.strokeStyle="#6c8296"; g.lineWidth=1.2;
+      g.beginPath(); g.moveTo(r*0.0,0); g.lineTo(r*0.6,0); g.moveTo(r*3.2,0); g.lineTo(r*4.0,0); g.stroke();
+      g.restore();
+    }else if(mode==="gel"){
+      // カップリングジェルボトル
+      g.save(); g.rotate(0.45);
+      g.fillStyle="#6ac5e8"; rrect(g,r*0.5,-r*1.3,r*2.2,r*2.8,4); g.fill();
+      g.strokeStyle="rgba(61,51,54,.42)"; g.lineWidth=0.9; g.stroke();
+      g.fillStyle="#ffffff"; g.fillRect(r*0.9,-r*0.7,r*1.4,r*1.1);
+      g.fillStyle="#e8f7ff"; g.beginPath(); g.moveTo(r*1.3,r*1.5); g.lineTo(r*1.6,r*2.3); g.lineTo(r*1.9,r*1.5); g.fill();
+      g.restore();
+    }else if(mode==="thermo"){
+      g.strokeStyle="#edf4f9"; g.lineWidth=2.6; g.lineCap="round";
+      g.beginPath(); g.moveTo(r*0.5,0); g.lineTo(r*2.9,-r*0.65); g.stroke();
+      g.fillStyle="#57b8ad"; g.beginPath(); g.arc(r*2.9,-r*0.65,1.6,0,TAU); g.fill();
+    }else if(mode==="cup"){
+      // 病室・回復室の飲み水コップ
+      g.save(); g.rotate(-ang);
+      g.fillStyle="rgba(218,242,255,.78)";
+      g.beginPath(); g.moveTo(-r*1.1,-r*1.3); g.lineTo(r*1.1,-r*1.3); g.lineTo(r*0.85,r*1.2); g.lineTo(-r*0.85,r*1.2); g.closePath(); g.fill();
+      g.fillStyle="rgba(125,204,248,.72)";
+      g.beginPath(); g.moveTo(-r*0.95,-r*0.4); g.lineTo(r*0.95,-r*0.4); g.lineTo(r*0.82,r*1.1); g.lineTo(-r*0.82,r*1.1); g.closePath(); g.fill();
+      g.strokeStyle="rgba(61,51,54,.4)"; g.lineWidth=0.9;
+      g.beginPath(); g.moveTo(-r*1.1,-r*1.3); g.lineTo(r*1.1,-r*1.3); g.lineTo(r*0.85,r*1.2); g.lineTo(-r*0.85,r*1.2); g.closePath(); g.stroke();
+      g.restore();
+    }else if(mode==="medbag"){
+      // 退院時お薬袋＋予約票
+      g.save(); g.rotate(-0.22);
+      g.fillStyle="#fffdf7"; rrect(g,r*0.6,-r*1.5,r*3.2,r*2.6,2.2); g.fill();
+      g.strokeStyle="#8ea4ba"; g.lineWidth=1.0; g.stroke();
+      g.fillStyle="#5ec2b3"; g.fillRect(r*0.95,-r*1.1,r*2.5,r*0.45);
+      // 薬カプセルアイコン
+      g.fillStyle="#f28b7d"; g.beginPath(); g.arc(r*1.6,r*0.2,r*0.36,0,TAU); g.fill();
+      g.fillStyle="#9bb0c4"; g.fillRect(r*2.2,-r*0.1,r*1.2,r*0.22); g.fillRect(r*2.2,r*0.32,r*0.9,r*0.22);
+      g.restore();
     }
     g.restore();
   }
 
   function drawFoot(g,an,footAng,H,skin,shoe,isFar){
-    const fLen=0.078*H, fH=0.026*H;
+    const fLen=0.078*H, fH=0.027*H;
     g.save();
     g.translate(an[0],an[1]);
     g.rotate(footAng);
     const col=shoe||skin;
-    const baseCol=isFar?shadeHex(col,-0.12):col;
+    const baseCol=isFar?shadeHex(col,-0.10):col;
     if(shoe){
-      // ミッドソール＋アウトソール
-      g.fillStyle="#dce4ec";
+      // 柔らかいスニーカー／ナースシューズ
+      g.fillStyle="#f7f9fb";
+      rrect(g,-fLen*0.28,fH*0.56,fLen*1.36,fH*0.56,4); g.fill();
+      g.fillStyle=baseCol;
       g.beginPath();
-      g.moveTo(-fLen*0.28,fH*0.64);
-      g.lineTo(fLen*1.05,fH*0.64);
-      g.quadraticCurveTo(fLen*1.12,fH*0.98,fLen*0.98,fH*1.04);
-      g.lineTo(-fLen*0.26,fH*1.04);
-      g.closePath(); g.fill();
-      g.fillStyle="#1f2936";
-      g.fillRect(-fLen*0.26,fH*0.98,fLen*1.26,fH*0.20);
-
-      // アッパー（立体グラデーション＋ヒールカウンター＋甲のハイライト）
-      const ug=g.createLinearGradient(0,-fH*0.4,0,fH*0.72);
-      ug.addColorStop(0,shadeHex(baseCol,0.16));
-      ug.addColorStop(1,shadeHex(baseCol,-0.20));
-      g.fillStyle=ug;
-      g.beginPath();
-      g.moveTo(-fLen*0.26,fH*0.68);
+      g.moveTo(-fLen*0.26,fH*0.66);
       g.quadraticCurveTo(-fLen*0.30,-fH*0.28,-fLen*0.02,-fH*0.42);
-      g.quadraticCurveTo(fLen*0.36,-fH*0.22,fLen*0.86,fH*0.08);
-      g.quadraticCurveTo(fLen*1.12,fH*0.28,fLen*1.05,fH*0.68);
+      g.quadraticCurveTo(fLen*0.38,-fH*0.24,fLen*0.88,fH*0.06);
+      g.quadraticCurveTo(fLen*1.14,fH*0.28,fLen*1.06,fH*0.66);
       g.closePath(); g.fill();
-      g.strokeStyle="rgba(255,255,255,.26)"; g.lineWidth=1.0;
-      g.beginPath(); g.moveTo(fLen*0.20,-fH*0.08); g.quadraticCurveTo(fLen*0.58,fH*0.05,fLen*0.88,fH*0.26); g.stroke();
+      g.strokeStyle="rgba(61,51,54,.38)"; g.lineWidth=1.0; g.stroke();
+      g.strokeStyle="rgba(255,255,255,.35)"; g.lineWidth=1.1;
+      g.beginPath(); g.moveTo(fLen*0.22,-fH*0.06); g.quadraticCurveTo(fLen*0.60,fH*0.08,fLen*0.88,fH*0.28); g.stroke();
     }else{
-      const fg=g.createLinearGradient(0,-fH*0.3,0,fH*0.8);
-      fg.addColorStop(0,shadeHex(baseCol,0.10));
-      fg.addColorStop(1,shadeHex(baseCol,-0.16));
-      g.fillStyle=fg;
+      g.fillStyle=baseCol;
       g.beginPath();
-      g.moveTo(-fLen*0.22,fH*0.74);
-      g.quadraticCurveTo(-fLen*0.26,-fH*0.14,0,-fH*0.30);
-      g.quadraticCurveTo(fLen*0.54,-fH*0.12,fLen*0.94,fH*0.20);
-      g.quadraticCurveTo(fLen*1.06,fH*0.54,fLen*0.86,fH*0.78);
-      g.quadraticCurveTo(fLen*0.30,fH*0.64,-fLen*0.22,fH*0.74);
+      g.moveTo(-fLen*0.20,fH*0.72);
+      g.quadraticCurveTo(-fLen*0.24,-fH*0.14,0,-fH*0.28);
+      g.quadraticCurveTo(fLen*0.54,-fH*0.10,fLen*0.92,fH*0.22);
+      g.quadraticCurveTo(fLen*1.04,fH*0.54,fLen*0.84,fH*0.76);
+      g.quadraticCurveTo(fLen*0.28,fH*0.64,-fLen*0.20,fH*0.72);
       g.closePath(); g.fill();
+      g.strokeStyle="rgba(61,51,54,.34)"; g.lineWidth=0.95; g.stroke();
     }
     g.restore();
   }
 
-  function drawArm(g,sh,a,H,skin,cloth,sleeve,handMode,isFar,lightDir,rimCol,gloved){
-    const el=pt(sh,a[0],0.158*H);
-    const wr=pt(el,a[1],0.142*H);
+  function drawArm(g,sh,a,H,skin,cloth,sleeve,handMode,isFar,lightDir,rimCol,gloved,bpCuff,tourniquet){
+    const el=pt(sh,a[0],0.155*H);
+    const wr=pt(el,a[1],0.140*H);
     const isLong=sleeve==="long";
     const colU=sleeve?cloth:skin;
-    // 上腕（三角筋の丸み→肘へテーパ）
-    drawAnatSeg(g,sh,el,0.028*H,0.021*H,0.16,0.12,0.34,colU,lightDir,isFar?null:rimCol);
+    drawAnatSeg(g,sh,el,0.028*H,0.021*H,0.14,0.12,0.36,colU,lightDir,isFar?null:rimCol);
     if(sleeve && !isLong){
-      const cuff=vlerp(sh,el,0.74);
+      const cuff=vlerp(sh,el,0.70);
       const ang=Math.atan2(el[1]-sh[1],el[0]-sh[0])+PI/2;
-      const cw=0.0215*H;
+      const cw=0.022*H;
       drawAnatSeg(g,cuff,el,0.0205*H,0.019*H,0.03,0.03,0.5,skin,lightDir,null);
-      g.strokeStyle=shadeHex(cloth,-0.26); g.lineWidth=Math.max(1.1,0.007*H);
+      g.strokeStyle="rgba(61,51,54,.40)"; g.lineWidth=1.15;
       const c1=pt(cuff,ang,-cw), c2=pt(cuff,ang,cw);
       g.beginPath(); g.moveTo(c1[0],c1[1]); g.lineTo(c2[0],c2[1]); g.stroke();
     }
-    drawJointAO(g,el,0.024*H,isFar?0.12:0.20);
-    // 前腕（腕橈骨筋→手首）
+    // 血圧測定マンシェット（上腕に巻いて膨張脈動！）
+    if(bpCuff && !isFar){
+      const cA=vlerp(sh,el,0.36), cB=vlerp(sh,el,0.74);
+      const pulse=1+Math.sin(bpCuff*6)*0.07;
+      drawAnatSeg(g,cA,cB,0.029*H*pulse,0.027*H*pulse,0.05,0.05,0.5,"#394f70",lightDir,null);
+    }
+    // 駆血帯（静脈路確保中）
+    if(tourniquet && !isFar){
+      const tA=vlerp(sh,el,0.72), tB=vlerp(sh,el,0.84);
+      drawAnatSeg(g,tA,tB,0.023*H,0.022*H,0,0,0.5,"#e69b4c",lightDir,null);
+    }
+
+    drawJointAO(g,el,0.023*H,isFar?0.10:0.16);
     const colF=isLong?cloth:skin;
-    drawAnatSeg(g,el,wr,0.020*H,0.0135*H,0.15,0.08,0.32,colF,lightDir,isFar?null:rimCol);
+    drawAnatSeg(g,el,wr,0.020*H,0.014*H,0.13,0.08,0.34,colF,lightDir,isFar?null:rimCol);
     if(isLong){
       const cuff=vlerp(el,wr,0.88);
       const ang=Math.atan2(wr[1]-el[1],wr[0]-el[0])+PI/2;
       const cw=0.015*H;
-      g.strokeStyle=shadeHex(cloth,-0.26); g.lineWidth=1.1;
+      g.strokeStyle="rgba(61,51,54,.40)"; g.lineWidth=1.1;
       const c1=pt(cuff,ang,-cw), c2=pt(cuff,ang,cw);
       g.beginPath(); g.moveTo(c1[0],c1[1]); g.lineTo(c2[0],c2[1]); g.stroke();
     }
@@ -2625,36 +2688,33 @@ const RIG=(()=>{
   }
 
   function drawLeg(g,hp,a,H,skin,cloth,pants,shoe,isFar,lightDir,rimCol){
-    const kn=pt(hp,a[0],0.242*H);
-    const an=pt(kn,a[1],0.232*H);
+    const kn=pt(hp,a[0],0.232*H);
+    const an=pt(kn,a[1],0.222*H);
     const footAng=a[2]===undefined?0:a[2];
     const toe=pt(an,footAng,0.078*H);
-    // 大腿（前側大腿四頭筋の厚み・後側ハムストリング）
-    drawAnatSeg(g,hp,kn,0.038*H,0.026*H,0.16,0.08,0.38,cloth,lightDir,isFar?null:rimCol);
-    drawJointAO(g,kn,0.028*H,isFar?0.14:0.22);
-    // 下腿（前側脛骨は直線的・後側腓腹筋が膨らむ解剖学シルエット）
+    drawAnatSeg(g,hp,kn,0.038*H,0.026*H,0.14,0.08,0.38,cloth,lightDir,isFar?null:rimCol);
+    drawJointAO(g,kn,0.026*H,isFar?0.10:0.16);
     const shCol=pants?cloth:skin;
-    drawAnatSeg(g,kn,an,0.026*H,0.0165*H,0.04,0.24,0.36,shCol,lightDir,isFar?null:rimCol);
+    drawAnatSeg(g,kn,an,0.026*H,0.0165*H,0.04,0.20,0.36,shCol,lightDir,isFar?null:rimCol);
     if(pants){
-      const hem=vlerp(kn,an,0.93);
+      const hem=vlerp(kn,an,0.92);
       const ang=Math.atan2(an[1]-kn[1],an[0]-kn[0])+PI/2;
-      const hw=0.0175*H;
+      const hw=0.018*H;
       const h1=pt(hem,ang,-hw), h2=pt(hem,ang,hw);
-      g.strokeStyle=shadeHex(cloth,-0.28); g.lineWidth=1.1;
+      g.strokeStyle="rgba(61,51,54,.38)"; g.lineWidth=1.1;
       g.beginPath(); g.moveTo(h1[0],h1[1]); g.lineTo(h2[0],h2[1]); g.stroke();
     }
     drawFoot(g,an,footAng,H,skin,shoe,isFar);
     return {kn,an,toe};
   }
 
-  /* ---------- リアルな7.5頭身・立体的頭部・表情・毛髪 ---------- */
+  /* ---------- リアルでかわいい3/4フェイス・光沢瞳・立体ヘア ---------- */
   function drawHead(g,head,neck,chest,p,o,H,sk,skd,hair,lightDir,rimCol){
-    const r=0.052*H; // リアルな成人頭身比率（約7.5頭身）
-    // 首（鎖骨・胸鎖乳突筋の立体陰影）
-    const neckBase=vlerp(chest,neck,0.28);
-    const neckTop=vlerp(neck,head,0.88);
-    drawAnatSeg(g,neckBase,neckTop,0.021*H,0.0185*H,0.02,0.04,0.5,skd,lightDir,null);
-    drawJointAO(g,vlerp(neck,head,0.62),r*0.42,0.22);
+    const r=0.064*H; // 親しみやすくリアルかわいい6.2頭身バランス
+    const neckBase=vlerp(chest,neck,0.22);
+    const neckTop=vlerp(neck,head,0.82);
+    drawAnatSeg(g,neckBase,neckTop,0.021*H,0.018*H,0,0.04,0.5,skd,lightDir,null);
+    drawJointAO(g,vlerp(neck,head,0.52),r*0.36,0.16);
 
     g.save();
     g.translate(head[0],head[1]);
@@ -2663,242 +2723,259 @@ const RIG=(()=>{
     const pain=o.pain||0;
     const asleep=!!o.asleep;
     const fever=o.fever||0;
-    const age=o.age||35;
+    const age=o.age||30;
+    const mood=p.mood||"calm";
     const brow=clamp(pain/10,0,1);
     const blink=asleep?1:calcBlink(o.t||0,o.seed||0);
-    const jawDrop=(p.jawRelax||0)*r*0.10+(p.talk||0)*r*0.12;
+    const hairSway=Math.sin((o.t||0)*2.4+(o.seed||0))*r*0.05;
 
-    // 長髪・まとめ髪の後方ボリューム
+    // 1) 後髪（ボブ／ロング／お団子シニヨン）
     if(o.longHair){
-      const hairSway=Math.sin((o.t||0)*2.2+(o.seed||0))*r*0.04;
-      g.fillStyle=shadeHex(hair,-0.16);
+      g.fillStyle=shadeHex(hair,-0.10);
       if(o.bun){
-        // 看護師のシニヨン（まとめ髪）
-        g.beginPath(); g.ellipse(-r*0.92,r*0.04,r*0.36,r*0.38,-0.2,0,TAU); g.fill();
-        g.strokeStyle="rgba(255,255,255,.12)"; g.lineWidth=1;
-        g.beginPath(); g.arc(-r*0.92,r*0.04,r*0.26,PI*1.1,PI*1.9); g.stroke();
+        // かわいいお団子＋ヘアクリップ
+        g.beginPath(); g.arc(-r*0.92,r*0.06,r*0.38,0,TAU); g.fill();
+        g.strokeStyle=INK; g.lineWidth=1.1; g.stroke();
+        g.fillStyle="#7bc8be";
+        g.beginPath(); g.ellipse(-r*0.72,-r*0.18,r*0.12,r*0.24,0.35,0,TAU); g.fill();
       }else{
         g.beginPath();
-        g.moveTo(-r*0.16,-r*0.72);
-        g.bezierCurveTo(-r*1.08,-r*0.20, -r*1.05,r*0.72, -r*0.72+hairSway,r*1.18);
-        g.quadraticCurveTo(-r*0.35,r*1.26, -r*0.16,r*0.76);
-        g.quadraticCurveTo(-r*0.24,r*0.24, -r*0.08,-r*0.24);
+        g.moveTo(-r*0.30,-r*0.74);
+        g.bezierCurveTo(-r*1.12,-r*0.24, -r*1.08,r*0.68, -r*0.76+hairSway,r*1.28);
+        g.quadraticCurveTo(-r*0.32,r*1.42, -r*0.06,r*1.04);
+        g.quadraticCurveTo(-r*0.20,r*0.36, -r*0.12,-r*0.20);
         g.closePath(); g.fill();
+        g.strokeStyle=INK; g.lineWidth=1.1; g.stroke();
       }
     }
 
-    // 彫刻的な横〜3/4顔シルエット（額・眉弓・鼻梁・唇・顎角）
-    const hg=g.createRadialGradient(r*0.26,-r*0.24,r*0.10,0,r*0.05,r*1.18);
-    hg.addColorStop(0,shadeHex(sk,0.13));
-    hg.addColorStop(0.55,sk);
-    hg.addColorStop(0.86,shadeHex(sk,-0.14));
-    hg.addColorStop(1,shadeHex(sk,-0.25));
+    // 2) 柔らかい3/4輪郭の顔（ふっくらした頬と上品な顎）
+    const hg=g.createRadialGradient(r*0.22,-r*0.18,r*0.12,0,r*0.08,r*1.16);
+    hg.addColorStop(0,shadeHex(sk,0.10));
+    hg.addColorStop(0.62,sk);
+    hg.addColorStop(1,shadeHex(sk,-0.12));
     g.fillStyle=hg;
     g.beginPath();
-    g.moveTo(-r*0.05,-r*1.00);
-    g.bezierCurveTo(r*0.58,-r*1.00, r*0.78,-r*0.56, r*0.76,-r*0.16); // 額〜眉弓
-    g.quadraticCurveTo(r*0.72,-r*0.02, r*0.90,r*0.18);               // 鼻梁〜鼻先
-    g.quadraticCurveTo(r*0.86,r*0.26, r*0.74,r*0.27);                // 鼻下
-    g.quadraticCurveTo(r*0.80,r*0.40, r*0.72,r*0.52+jawDrop*0.5);    // 唇
-    g.quadraticCurveTo(r*0.74,r*0.76+jawDrop, r*0.52,r*0.88+jawDrop);// 顎先
-    g.quadraticCurveTo(r*0.14,r*0.98+jawDrop*0.6, -r*0.24,r*0.82);   // 下顎角
-    g.bezierCurveTo(-r*0.82,r*0.64, -r*0.94,-r*0.10, -r*0.74,-r*0.66);
-    g.quadraticCurveTo(-r*0.52,-r*1.00, -r*0.05,-r*1.00);
+    g.moveTo(0,-r*0.96);
+    g.bezierCurveTo(r*0.64,-r*0.96, r*0.86,-r*0.42, r*0.84,r*0.10);
+    g.bezierCurveTo(r*0.82,r*0.58, r*0.54,r*0.90, r*0.16,r*0.94);
+    g.bezierCurveTo(-r*0.34,r*0.96, -r*0.76,r*0.64, -r*0.84,r*0.06);
+    g.bezierCurveTo(-r*0.90,-r*0.56, -r*0.56,-r*0.96, 0,-r*0.96);
     g.closePath();
     g.fill();
+    g.strokeStyle="rgba(61,51,54,.44)"; g.lineWidth=1.15; g.stroke();
 
-    // 頬のサブサーフェス赤み（発熱時は強く紅潮）
-    const blushA=0.11+fever*0.36;
-    const cg=g.createRadialGradient(r*0.38,r*0.22,0,r*0.38,r*0.22,r*0.34);
-    cg.addColorStop(0,`rgba(226,102,94,${blushA})`);
-    cg.addColorStop(1,"rgba(226,102,94,0)");
-    g.fillStyle=cg;
-    g.beginPath(); g.arc(r*0.38,r*0.22,r*0.34,0,TAU); g.fill();
-
-    // 強痛・疲労時の眼窩下の薄い影
-    if(brow>0.35){
-      g.fillStyle=`rgba(72,56,64,${brow*0.20})`;
-      g.beginPath(); g.ellipse(r*0.44,r*0.05,r*0.18,r*0.07,0.1,0,TAU); g.fill();
-    }
-
-    // 頬骨〜下顎の繊細なシェーディング
-    g.strokeStyle=rgbaHex(shadeHex(sk,-0.32),0.36);
-    g.lineWidth=Math.max(0.75,r*0.045);
-    g.beginPath();
-    g.moveTo(r*0.52,r*0.88+jawDrop);
-    g.quadraticCurveTo(r*0.12,r*0.96+jawDrop*0.6,-r*0.18,r*0.72);
-    g.stroke();
-
-    // 年齢表現（50歳以上の穏やかなほうれい線ヒント）
-    if(age>=48){
-      g.strokeStyle=rgbaHex(shadeHex(sk,-0.28),0.28);
-      g.lineWidth=Math.max(0.6,r*0.035);
-      g.beginPath();
-      g.moveTo(r*0.68,r*0.28);
-      g.quadraticCurveTo(r*0.58,r*0.42,r*0.56,r*0.56);
-      g.stroke();
-    }
-
-    // 耳（立体的な耳輪と耳甲介）
+    // 耳（後ろ側）
     g.fillStyle=sk;
-    g.beginPath(); g.ellipse(-r*0.12,r*0.10,r*0.15,r*0.24,-0.12,0,TAU); g.fill();
-    g.strokeStyle=shadeHex(sk,-0.28); g.lineWidth=Math.max(0.75,r*0.048);
-    g.beginPath(); g.arc(-r*0.13,r*0.10,r*0.09,0.5,4.1); g.stroke();
+    g.beginPath(); g.ellipse(-r*0.78,r*0.12,r*0.16,r*0.24,-0.12,0,TAU); g.fill();
+    g.strokeStyle="rgba(61,51,54,.40)"; g.lineWidth=1.0; g.stroke();
 
-    // 眼窩と目（リアルなアーモンド形・まぶた二重・瞳孔・視線移動・まばたき）
-    const eyeX=r*0.46, eyeY=-r*0.08;
-    const eyeOpen=asleep?0:clamp((1-blink)*(1-brow*0.52),0,1);
-    // 眼窩のほのかな陰影
-    g.fillStyle=rgbaHex(shadeHex(sk,-0.26),0.22);
-    g.beginPath(); g.ellipse(eyeX,eyeY-r*0.03,r*0.17,r*0.11,0,0,TAU); g.fill();
+    // 発熱時のひんやり冷却シート（おでこに可愛くペタッ！）
+    if(fever>0.42){
+      g.fillStyle="#8ad8f8";
+      rrect(g,-r*0.08,-r*0.54,r*0.66,r*0.24,3); g.fill();
+      g.strokeStyle="rgba(255,255,255,.72)"; g.lineWidth=0.9; g.stroke();
+    }
 
-    if(eyeOpen<0.14 || pain>8.5){
-      g.strokeStyle="#2e231c"; g.lineWidth=Math.max(1.0,r*0.064); g.lineCap="round";
-      g.beginPath();
-      if(asleep){
-        g.moveTo(eyeX-r*0.15,eyeY-r*0.01);
-        g.quadraticCurveTo(eyeX,eyeY+r*0.09,eyeX+r*0.15,eyeY);
+    // 3) ほんのりピンクの頬チーク（発熱時は濃い紅潮）
+    const blushA=0.22+fever*0.34;
+    const drawBlush=(bx,by,rx,ry)=>{
+      const bg=g.createRadialGradient(bx,by,0,bx,by,rx);
+      bg.addColorStop(0,`rgba(244,128,128,${blushA})`);
+      bg.addColorStop(1,"rgba(244,128,128,0)");
+      g.fillStyle=bg;
+      g.beginPath(); g.ellipse(bx,by,rx,ry,0,0,TAU); g.fill();
+    };
+    drawBlush(-r*0.12,r*0.26,r*0.24,r*0.14);
+    drawBlush(r*0.58,r*0.25,r*0.20,r*0.13);
+
+    // 4) 3/4ビューの両目（光沢キャッチライト2点・豊かな表情）
+    const eyeOpen=asleep?0:clamp((1-blink)*(1-brow*0.42),0,1);
+    const gx=clamp((p.glanceX||0)*r*0.14,-r*0.05,r*0.06);
+    const gy=clamp((p.glanceY||0)*r*0.12,-r*0.04,r*0.05);
+
+    const drawOneEye=(ex,ey,scaleX)=>{
+      const ew=r*0.19*scaleX, eh=r*0.18*eyeOpen;
+      if(mood==="wince" || pain>6.8){
+        // ぎゅっと痛い・チクッとする「＞ ＜」表情
+        g.strokeStyle=INK; g.lineWidth=Math.max(1.3,r*0.08); g.lineCap="round"; g.lineJoin="round";
+        g.beginPath();
+        const dir=scaleX<0.9?-1:1;
+        g.moveTo(ex-ew*0.7*dir,ey-r*0.08);
+        g.lineTo(ex+ew*0.5*dir,ey+r*0.01);
+        g.lineTo(ex-ew*0.7*dir,ey+r*0.10);
+        g.stroke();
+      }else if(eyeOpen<0.14){
+        // すやすや閉眼／まばたき
+        g.strokeStyle=INK; g.lineWidth=Math.max(1.3,r*0.075); g.lineCap="round";
+        g.beginPath();
+        g.moveTo(ex-ew*0.85,ey+r*0.02);
+        g.quadraticCurveTo(ex,ey+(asleep?r*0.12:r*0.06), ex+ew*0.85,ey+r*0.01);
+        g.stroke();
+      }else if(mood==="happy"){
+        // にっこり笑顔の目
+        g.strokeStyle=INK; g.lineWidth=Math.max(1.4,r*0.082); g.lineCap="round";
+        g.beginPath();
+        g.moveTo(ex-ew*0.85,ey+r*0.05);
+        g.quadraticCurveTo(ex,ey-r*0.14, ex+ew*0.85,ey+r*0.05);
+        g.stroke();
       }else{
-        g.moveTo(eyeX-r*0.15,eyeY-r*0.03);
-        g.quadraticCurveTo(eyeX,eyeY+r*0.02,eyeX+r*0.14,eyeY-r*0.02);
+        // 白目＋うるうるグラデーション瞳＋2点キャッチライト
+        g.fillStyle="#ffffff";
+        g.beginPath(); g.ellipse(ex,ey,ew,eh,0,0,TAU); g.fill();
+        const ir=Math.min(ew*0.74,eh*0.92);
+        const ix=ex+r*0.02+gx, iy=ey+gy;
+        const ig=g.createLinearGradient(ix,iy-ir,ix,iy+ir);
+        ig.addColorStop(0,"#2a201b");
+        ig.addColorStop(0.62,"#4b3428");
+        ig.addColorStop(1,"#7a543f");
+        g.fillStyle=ig;
+        g.beginPath(); g.ellipse(ix,iy,ir*scaleX*1.04,ir,0,0,TAU); g.fill();
+        // 瞳孔
+        g.fillStyle="#1f1612";
+        g.beginPath(); g.arc(ix,iy,ir*0.44,0,TAU); g.fill();
+        // 2点ハイライト（可愛さと生き生き感の決め手！）
+        g.fillStyle="#ffffff";
+        g.beginPath(); g.arc(ix-ir*0.28,iy-ir*0.30,Math.max(0.9,ir*0.30),0,TAU); g.fill();
+        g.beginPath(); g.arc(ix+ir*0.26,iy+ir*0.28,Math.max(0.55,ir*0.16),0,TAU); g.fill();
+        // 上まつげライン
+        g.strokeStyle=INK; g.lineWidth=Math.max(1.5,r*0.088); g.lineCap="round";
+        g.beginPath();
+        g.moveTo(ex-ew*1.08,ey-eh*0.18);
+        g.quadraticCurveTo(ex,ey-eh*1.28, ex+ew*1.06,ey-eh*0.15);
+        g.stroke();
       }
-      g.stroke();
-    }else{
-      const ew=r*0.13, eh=r*0.095*eyeOpen;
-      g.fillStyle="#f4f6f9";
-      g.beginPath(); g.ellipse(eyeX,eyeY,ew,eh,0,0,TAU); g.fill();
-      const gx=clamp((p.glanceX||0)*r*0.18,-r*0.04,r*0.045);
-      const gy=clamp((p.glanceY||0)*r*0.14,-r*0.03,r*0.03);
-      g.fillStyle="#241b15";
-      g.beginPath(); g.arc(eyeX+r*0.025+gx,eyeY+gy,Math.max(1.0,r*0.056*Math.min(1,eyeOpen+0.35)),0,TAU); g.fill();
-      g.fillStyle="rgba(255,255,255,.82)";
-      g.beginPath(); g.arc(eyeX+r*0.045+gx,eyeY-r*0.018+gy,Math.max(0.55,r*0.020),0,TAU); g.fill();
-      // 上まぶたのまつげライン＋薄い二重線
-      g.strokeStyle="#2c211a"; g.lineWidth=Math.max(1.0,r*0.056); g.lineCap="round";
-      g.beginPath();
-      g.moveTo(eyeX-ew*1.08,eyeY-eh*0.15);
-      g.quadraticCurveTo(eyeX,eyeY-eh*1.32,eyeX+ew*1.04,eyeY-eh*0.10);
-      g.stroke();
-      g.strokeStyle=rgbaHex(shadeHex(sk,-0.32),0.45); g.lineWidth=0.65;
-      g.beginPath();
-      g.moveTo(eyeX-ew*0.9,eyeY-eh*1.15);
-      g.quadraticCurveTo(eyeX,eyeY-eh*1.85,eyeX+ew*0.85,eyeY-eh*1.05);
-      g.stroke();
-    }
+    };
+    drawOneEye(-r*0.04, r*0.03, 1.0);
+    drawOneEye( r*0.50, r*0.02, 0.84);
 
-    // 眉（痛みで皺眉）
-    g.strokeStyle=shadeHex(hair,0.08); g.lineWidth=Math.max(1.0,r*0.070); g.lineCap="round";
+    // 5) 眉毛（感情連動）
+    g.strokeStyle=shadeHex(hair,0.06); g.lineWidth=Math.max(1.2,r*0.072); g.lineCap="round";
+    const bTilt=(brow>0.25 || mood==="wince")?0.13:-0.05;
+    // 手前眉
     g.beginPath();
-    g.moveTo(r*0.24,-r*(0.28+brow*0.05));
-    g.quadraticCurveTo(r*0.44,-r*(0.31-brow*0.07), r*0.62,-r*(0.24-brow*0.16));
+    g.moveTo(-r*0.22,-r*(0.24-bTilt*0.5));
+    g.quadraticCurveTo(-r*0.04,-r*(0.30-bTilt*0.4), r*0.12,-r*(0.25+bTilt*0.7));
     g.stroke();
-    if(brow>0.38 && !asleep){
-      g.strokeStyle=shadeHex(sk,-0.30); g.lineWidth=Math.max(0.75,r*0.040);
-      g.beginPath(); g.moveTo(r*0.61,-r*0.22); g.lineTo(r*0.56,-r*0.35); g.stroke();
-    }
-
-    // 鼻翼の繊細な陰影
-    g.strokeStyle=rgbaHex(shadeHex(sk,-0.30),0.65); g.lineWidth=Math.max(0.8,r*0.044); g.lineCap="round";
+    // 奥眉
     g.beginPath();
-    g.moveTo(r*0.74,r*0.22); g.quadraticCurveTo(r*0.66,r*0.25,r*0.62,r*0.20);
+    g.moveTo(r*0.36,-r*(0.24+bTilt*0.7));
+    g.quadraticCurveTo(r*0.50,-r*(0.29-bTilt*0.4), r*0.64,-r*(0.23-bTilt*0.5));
     g.stroke();
 
-    // 口・唇（会話・微笑・鎮静弛緩・強痛食いしばり）
-    const my=r*0.49+jawDrop*0.55;
+    // 6) 繊細な鼻のハイライトと小さな影
+    g.strokeStyle=rgbaHex(shadeHex(sk,-0.34),0.65); g.lineWidth=Math.max(0.9,r*0.048); g.lineCap="round";
+    g.beginPath(); g.moveTo(r*0.30,r*0.10); g.lineTo(r*0.34,r*0.20); g.lineTo(r*0.27,r*0.22); g.stroke();
+
+    // 7) 表情豊かな口
+    const my=r*0.44;
     if(asleep){
-      g.fillStyle="rgba(148,88,82,.52)";
-      g.beginPath(); g.ellipse(r*0.60,my+r*0.02,r*0.10,r*0.048,0.08,0,TAU); g.fill();
-    }else if(brow>0.60){
-      g.fillStyle="rgba(244,240,235,.88)";
+      g.fillStyle="rgba(210,126,122,.55)";
+      g.beginPath(); g.ellipse(r*0.26,my,r*0.08,r*0.05,0,0,TAU); g.fill();
+    }else if(brow>0.48 || mood==="wince"){
+      g.strokeStyle="#8f4c48"; g.lineWidth=Math.max(1.2,r*0.064); g.lineCap="round";
       g.beginPath();
-      g.moveTo(r*0.42,my+r*0.04);
-      g.quadraticCurveTo(r*0.58,my-r*0.08,r*0.72,my+r*0.01);
-      g.quadraticCurveTo(r*0.58,my+r*0.08,r*0.42,my+r*0.04);
-      g.fill();
-      g.strokeStyle="#8b4d45"; g.lineWidth=Math.max(0.95,r*0.052); g.stroke();
-    }else if((p.talk||0)>0.15){
-      g.fillStyle="#7e4540";
-      g.beginPath(); g.ellipse(r*0.58,my+r*0.02,r*0.11,r*0.055*(p.talk||0.3),0,0,TAU); g.fill();
-    }else{
-      // 上唇＋下唇の自然なトーン
-      g.strokeStyle="#9a5d54"; g.lineWidth=Math.max(1.0,r*0.056); g.lineCap="round";
-      g.beginPath();
-      g.moveTo(r*0.44,my);
-      g.quadraticCurveTo(r*0.59,my+r*(0.06-brow*0.20),r*0.72,my-r*0.02);
+      g.moveTo(r*0.10,my+r*0.06);
+      g.quadraticCurveTo(r*0.26,my-r*0.08, r*0.42,my+r*0.06);
       g.stroke();
-      g.fillStyle="rgba(190,115,108,.26)";
-      g.beginPath(); g.ellipse(r*0.58,my+r*0.055,r*0.11,r*0.035,0,0,TAU); g.fill();
+    }else if((p.talk||0)>0.15){
+      g.fillStyle="#d4726e";
+      g.beginPath(); g.ellipse(r*0.26,my+r*0.02,r*0.12,r*0.095*(p.talk||0.4),0,0,TAU); g.fill();
+      g.strokeStyle=INK; g.lineWidth=0.9; g.stroke();
+    }else if(mood==="smile" || mood==="happy"){
+      g.strokeStyle="#9a5652"; g.lineWidth=Math.max(1.2,r*0.064); g.lineCap="round";
+      g.beginPath();
+      g.moveTo(r*0.10,my-r*0.02);
+      g.quadraticCurveTo(r*0.26,my+r*0.14, r*0.43,my-r*0.03);
+      g.stroke();
+    }else{
+      g.strokeStyle="#9a5652"; g.lineWidth=Math.max(1.1,r*0.060); g.lineCap="round";
+      g.beginPath();
+      g.moveTo(r*0.12,my);
+      g.quadraticCurveTo(r*0.26,my+r*0.06, r*0.40,my-r*0.01);
+      g.stroke();
     }
 
-    // 発汗（強痛・発熱時）
-    if((pain>5.5 || fever>0.4) && !asleep){
-      const sw=((o.t||0)*0.85)%1;
-      g.fillStyle=`rgba(205,238,255,${0.82*(1-sw*0.6)})`;
-      g.beginPath(); g.ellipse(r*0.22,-r*0.24+sw*r*0.22,r*0.036,r*0.062,0.08,0,TAU); g.fill();
+    // 汗滴（強痛・発熱時）
+    if((pain>5.0 || fever>0.4) && !asleep){
+      const sw=((o.t||0)*0.9)%1;
+      g.fillStyle=`rgba(148,220,255,${0.88*(1-sw*0.5)})`;
+      g.beginPath();
+      g.moveTo(-r*0.42,-r*0.28+sw*r*0.22);
+      g.quadraticCurveTo(-r*0.50,-r*0.14+sw*r*0.22,-r*0.42,-r*0.12+sw*r*0.22);
+      g.quadraticCurveTo(-r*0.34,-r*0.14+sw*r*0.22,-r*0.42,-r*0.28+sw*r*0.22);
+      g.fill();
     }
 
-    // 立体的な毛髪（グラデーション＋前髪房＋クラウンハイライト＋年齢による白髪差し色）
-    const hrg=g.createLinearGradient(-r*0.6,-r*1.0,r*0.5,r*0.2);
-    hrg.addColorStop(0,shadeHex(hair,0.14));
+    // 8) ふんわりレイヤー前髪＆クラウン艶ハイライト
+    const hrg=g.createLinearGradient(-r*0.6,-r*1.0,r*0.6,r*0.1);
+    hrg.addColorStop(0,shadeHex(hair,0.16));
     hrg.addColorStop(0.55,hair);
-    hrg.addColorStop(1,shadeHex(hair,-0.22));
+    hrg.addColorStop(1,shadeHex(hair,-0.16));
     g.fillStyle=hrg;
     g.beginPath();
-    g.moveTo(-r*0.78,r*0.24);
-    g.bezierCurveTo(-r*1.02,-r*0.36, -r*0.68,-r*1.08, r*0.06,-r*1.06);
-    g.bezierCurveTo(r*0.62,-r*1.04, r*0.82,-r*0.68, r*0.72,-r*0.42);
-    // 前髪の自然な毛束
-    g.quadraticCurveTo(r*0.52,-r*0.56, r*0.32,-r*0.42);
-    g.quadraticCurveTo(r*0.18,-r*0.54, -r*0.02,-r*0.42);
-    g.quadraticCurveTo(-r*0.28,-r*0.26, -r*0.28,r*0.14);
-    g.quadraticCurveTo(-r*0.54,r*0.38, -r*0.78,r*0.24);
+    g.moveTo(-r*0.86,r*0.18);
+    g.bezierCurveTo(-r*1.04,-r*0.44, -r*0.68,-r*1.12, r*0.06,-r*1.10);
+    g.bezierCurveTo(r*0.68,-r*1.08, r*0.96,-r*0.62, r*0.86,-r*0.24);
+    // 柔らかな前髪の毛先（自然な透け感）
+    g.quadraticCurveTo(r*0.72,-r*0.46, r*0.56,-r*0.22);
+    g.quadraticCurveTo(r*0.42,-r*0.52, r*0.22,-r*0.24);
+    g.quadraticCurveTo(r*0.04,-r*0.52, -r*0.16,-r*0.22);
+    g.quadraticCurveTo(-r*0.40,-r*0.34, -r*0.50,r*0.16);
+    g.quadraticCurveTo(-r*0.68,r*0.34, -r*0.86,r*0.18);
     g.closePath();
     g.fill();
+    g.strokeStyle="rgba(61,51,54,.44)"; g.lineWidth=1.1; g.stroke();
 
-    // 50代以上の自然なロマンスグレーのもみあげハイライト
+    // 50歳以上の優しい銀髪差し色
     if(age>=50 && !o.cap){
-      g.strokeStyle="rgba(210,218,228,.35)"; g.lineWidth=Math.max(1.1,r*0.07); g.lineCap="round";
-      g.beginPath(); g.moveTo(-r*0.24,-r*0.05); g.lineTo(-r*0.28,r*0.18); g.stroke();
+      g.strokeStyle="rgba(225,230,238,.55)"; g.lineWidth=Math.max(1.2,r*0.075); g.lineCap="round";
+      g.beginPath(); g.moveTo(-r*0.58,-r*0.06); g.lineTo(-r*0.64,r*0.18); g.stroke();
     }
 
-    // 髪の天使の輪ハイライト
-    g.strokeStyle="rgba(255,255,255,.17)"; g.lineWidth=Math.max(1.0,r*0.085); g.lineCap="round";
-    g.beginPath(); g.arc(-r*0.05,-r*0.28,r*0.66,PI*1.16,PI*1.68); g.stroke();
+    // 天使の輪ハイライト
+    g.strokeStyle="rgba(255,255,255,.32)"; g.lineWidth=Math.max(1.3,r*0.10); g.lineCap="round";
+    g.beginPath(); g.arc(0,-r*0.28,r*0.66,PI*1.18,PI*1.76); g.stroke();
 
-    // 医療・手術キャップ
+    // ナースキャップ／サージカルキャップ
     if(o.cap){
-      const cg2=g.createLinearGradient(-r,-r*1.0,r,-r*0.2);
+      const cg2=g.createLinearGradient(-r,-r*1.08,r,-r*0.3);
       cg2.addColorStop(0,shadeHex(o.cap,0.22));
-      cg2.addColorStop(1,shadeHex(o.cap,-0.16));
+      cg2.addColorStop(1,shadeHex(o.cap,-0.10));
       g.fillStyle=cg2;
       g.beginPath();
-      g.ellipse(-r*0.04,-r*0.44,r*1.00,r*0.66,-0.08,PI*0.95,PI*2.05);
+      g.ellipse(-r*0.02,-r*0.54,r*0.96,r*0.58,-0.06,PI*0.96,PI*2.04);
       g.closePath(); g.fill();
-      g.fillStyle=shadeHex(o.cap,-0.22);
-      rrect(g,-r*1.02,-r*0.50,r*1.98,r*0.16,r*0.07); g.fill();
-    }
-
-    // 頭部リムライト
-    if(rimCol){
-      g.strokeStyle=rimCol; g.lineWidth=Math.max(0.9,r*0.07);
-      g.beginPath(); g.arc(0,-r*0.04,r*0.94,PI*1.42,PI*1.94); g.stroke();
+      g.strokeStyle="rgba(61,51,54,.38)"; g.lineWidth=1.0; g.stroke();
+      g.fillStyle=shadeHex(o.cap,-0.14);
+      rrect(g,-r*0.98,-r*0.58,r*1.92,r*0.16,r*0.08); g.fill();
     }
 
     g.restore();
+
+    // すやすや睡眠の小さな「z」吹き出し
+    if(asleep){
+      const zt=((o.t||0)*0.45)%1;
+      g.save();
+      g.fillStyle=`rgba(120,152,188,${0.75*(1-zt)})`;
+      g.font="bold 11px sans-serif";
+      g.fillText("z",head[0]-8-zt*10,head[1]-r*1.2-zt*18);
+      g.restore();
+    }
   }
 
-  /* ---------- 人物本体描画（床面反射・接地影・2節脊柱・衣服・聴診器/エプロン） ---------- */
+  /* ---------- 人物本体描画 ---------- */
   function drawPerson(g,o){
     const H=o.h;
     const rawScale=(o.faceScale!==undefined?o.faceScale:(o.facing===undefined?1:o.facing));
     const f=rawScale>=0?1:-1;
     const sx=Math.abs(rawScale)<0.12?0.12*f:rawScale;
     const p=o.pose;
-    const sk=o.skin||"#ebcaa9", skd=o.skinD||shadeHex(sk,-0.14);
-    const cl=o.cloth||"#a9cfe1", cld=o.clothD||shadeHex(cl,-0.17);
+    const sk=o.skin||"#fde0ca", skd=o.skinD||shadeHex(sk,-0.10);
+    const cl=o.cloth||"#a8d5ea", cld=o.clothD||shadeHex(cl,-0.15);
     const pantsCol=o.pantsCol||cl, pantsColD=o.pantsColD||cld;
-    const hair=o.hair||"#251e19";
-    const rimCol=o.rim||"rgba(225,244,255,.24)";
+    const hair=o.hair||"#3b2e2a";
+    const rimCol=o.rim||"rgba(255,252,240,.36)";
 
     let ldx=0.35, ldy=-0.92;
     if(o.light){
@@ -2908,80 +2985,68 @@ const RIG=(()=>{
     }
     const lightDir=[ldx,ldy];
 
-    // 2節脊柱と関節位置の計算（ローカル鏡像前座標）
     const hip=[o.x+(p.shiftX||0)*H, o.y+(p.bob||0)*H];
-    const waist=pt(hip,p.spineLo,0.125*H);
-    const chest=pt(waist,p.spineHi,0.155*H);
-    const neck=pt(chest,p.spineHi,0.038*H);
-    const head=pt(neck,p.head,0.068*H);
+    const waist=pt(hip,p.spineLo,0.122*H);
+    const chest=pt(waist,p.spineHi,0.150*H);
+    const neck=pt(chest,p.spineHi,0.036*H);
+    const head=pt(neck,p.head,0.072*H);
 
     const perpLo=p.spineLo+PI/2;
     const perpHi=p.spineHi+PI/2;
-    const hipYawOff=(0.014+(p.pelvisYaw||0)*0.018)*H;
-    const shYawOff=(0.017+(p.shoulderYaw||0)*0.022)*H;
+    const hipYawOff=(0.015+(p.pelvisYaw||0)*0.017)*H;
+    const shYawOff=(0.018+(p.shoulderYaw||0)*0.020)*H;
     const hpF=pt(hip,perpLo,-hipYawOff),  hpN=pt(hip,perpLo,hipYawOff);
     const shF=pt(chest,perpHi,-shYawOff), shN=pt(chest,perpHi,shYawOff);
 
     g.save();
     if(sx!==1){ g.translate(o.x,0); g.scale(sx,1); g.translate(-o.x,0); }
 
-    // 接地影＋磨かれた病院床の淡い反射シルエット
+    // 接地影＋床面淡い反射
     if(o.shadow!==false && o.shadowY!==undefined){
-      const knF0=pt(hpF,p.legF[0],0.242*H), anF0=pt(knF0,p.legF[1],0.232*H);
-      const knN0=pt(hpN,p.legN[0],0.242*H), anN0=pt(knN0,p.legN[1],0.232*H);
+      const knF0=pt(hpF,p.legF[0],0.232*H), anF0=pt(knF0,p.legF[1],0.222*H);
+      const knN0=pt(hpN,p.legN[0],0.232*H), anN0=pt(knN0,p.legN[1],0.222*H);
       const midX=(anF0[0]+anN0[0])*0.5;
       const spread=Math.abs(anF0[0]-anN0[0])*0.5+0.11*H;
       const sy=o.shadowY;
-
-      // 床面へのほのかな縦反射（ロビーや磨き床の奥行き感）
       if(o.floorReflect){
-        g.save();
-        g.globalAlpha*=0.085;
-        g.fillStyle=shadeHex(pantsCol,-0.2);
-        g.beginPath(); g.ellipse(anF0[0],sy+18,0.028*H,22,0,0,TAU); g.fill();
-        g.beginPath(); g.ellipse(anN0[0],sy+18,0.028*H,22,0,0,TAU); g.fill();
+        g.save(); g.globalAlpha*=0.08;
+        g.fillStyle=shadeHex(pantsCol,-0.15);
+        g.beginPath(); g.ellipse(anF0[0],sy+16,0.026*H,20,0,0,TAU); g.fill();
+        g.beginPath(); g.ellipse(anN0[0],sy+16,0.026*H,20,0,0,TAU); g.fill();
         g.restore();
       }
-
-      const sg=g.createRadialGradient(midX,sy,2,midX,sy,spread*1.28);
-      sg.addColorStop(0,"rgba(5,9,16,.40)");
-      sg.addColorStop(0.55,"rgba(5,9,16,.18)");
-      sg.addColorStop(1,"rgba(5,9,16,0)");
+      const sg=g.createRadialGradient(midX,sy,2,midX,sy,spread*1.22);
+      sg.addColorStop(0,"rgba(46,42,52,.28)");
+      sg.addColorStop(0.58,"rgba(46,42,52,.12)");
+      sg.addColorStop(1,"rgba(46,42,52,0)");
       g.fillStyle=sg;
-      g.beginPath(); g.ellipse(midX,sy,spread*1.28,0.030*H,0,0,TAU); g.fill();
-
-      [anF0,anN0].forEach(an=>{
-        const lift=clamp((sy-an[1])/(0.12*H),0,1);
-        g.fillStyle=`rgba(4,8,14,${0.30*(1-lift*0.78)})`;
-        g.beginPath(); g.ellipse(an[0]+0.02*H,sy,0.052*H,0.012*H,0,0,TAU); g.fill();
-      });
+      g.beginPath(); g.ellipse(midX,sy,spread*1.22,0.028*H,0,0,TAU); g.fill();
     }
 
     // 1) 奥側の腕・脚
-    const armFRes=drawArm(g,shF,p.armF,H,skd,cld,o.sleeve!==undefined?o.sleeve:true,p.handF,true,lightDir,null,o.gloved);
+    const armFRes=drawArm(g,shF,p.armF,H,skd,cld,o.sleeve!==undefined?o.sleeve:true,p.handF,true,lightDir,null,o.gloved,0,false);
     const legFRes=drawLeg(g,hpF,p.legF,H,skd,pantsColD,o.pants,o.shoeD||o.shoe,true,lightDir,null);
-    drawJointAO(g,hpF,0.042*H,0.20);
-    drawJointAO(g,shF,0.038*H,0.18);
+    drawJointAO(g,hpF,0.038*H,0.14);
+    drawJointAO(g,shF,0.035*H,0.12);
 
-    // 2) 胴体（有機的ベジェ輪郭＋呼吸膨張＋衣服ディテール）
-    const bAb=(p.breathAbdom||0)*0.015*H;
-    const bCh=(p.breathChest||0)*0.017*H;
-    const wHipB=0.054*H, wHipF=0.052*H;
-    const wWaiB=0.046*H, wWaiF=0.050*H+bAb;
-    const wChB =0.058*H, wChF =0.068*H+bCh;
+    // 2) 胴体（柔らかい丸み＋呼吸膨張＋衣服スタイル）
+    const bAb=(p.breathAbdom||0)*0.014*H;
+    const bCh=(p.breathChest||0)*0.016*H;
+    const wHipB=0.056*H, wHipF=0.054*H;
+    const wWaiB=0.047*H, wWaiF=0.051*H+bAb;
+    const wChB =0.059*H, wChF =0.068*H+bCh;
 
     const pHB=pt(hip,perpLo,-wHipB),   pHF=pt(hip,perpLo,wHipF);
     const pWB=pt(waist,perpLo,-wWaiB), pWF=pt(waist,perpLo,wWaiF);
     const pCB=pt(chest,perpHi,-wChB),  pCF=pt(chest,perpHi,wChF);
-    const pTop=pt(chest,p.spineHi,0.036*H);
-    const pBot=pt(hip,p.spineLo,-0.038*H);
-    const pTopB=pt(pTop,perpHi,-0.032*H), pTopF=pt(pTop,perpHi,0.034*H);
+    const pTop=pt(chest,p.spineHi,0.035*H);
+    const pBot=pt(hip,p.spineLo,-0.040*H);
+    const pTopB=pt(pTop,perpHi,-0.033*H), pTopF=pt(pTop,perpHi,0.035*H);
 
     const tg=g.createLinearGradient(pCF[0],pCF[1],pCB[0],pCB[1]);
     tg.addColorStop(0,shadeHex(cl,0.16));
-    tg.addColorStop(0.50,cl);
-    tg.addColorStop(0.86,shadeHex(cl,-0.16));
-    tg.addColorStop(1,shadeHex(cl,-0.26));
+    tg.addColorStop(0.55,cl);
+    tg.addColorStop(1,shadeHex(cl,-0.16));
     g.fillStyle=tg;
     g.beginPath();
     g.moveTo(pHB[0],pHB[1]);
@@ -2991,101 +3056,102 @@ const RIG=(()=>{
     g.quadraticCurveTo(pBot[0],pBot[1], pHB[0],pHB[1]);
     g.closePath();
     g.fill();
+    g.strokeStyle="rgba(61,51,54,.38)"; g.lineWidth=1.1; g.stroke();
 
-    // 衣服スタイル別ディテール
+    // 衣服スタイルディテール
     if(o.style==="scrub" || o.style==="gown" || o.style==="reception"){
       const colTop=vlerp(pTop,pTopF,0.44);
-      const colV=pt(chest,perpHi,wChF*0.50);
-      g.fillStyle=shadeHex(sk,-0.04);
+      const colV=pt(chest,perpHi,wChF*0.52);
+      g.fillStyle=shadeHex(sk,-0.03);
       g.beginPath();
       g.moveTo(colTop[0],colTop[1]); g.lineTo(colV[0],colV[1]); g.lineTo(pTopF[0],pTopF[1]);
       g.closePath(); g.fill();
-      g.strokeStyle=shadeHex(cl,-0.28); g.lineWidth=Math.max(1.1,0.007*H);
+      g.strokeStyle=shadeHex(cl,-0.26); g.lineWidth=1.4;
       g.beginPath(); g.moveTo(colTop[0],colTop[1]); g.lineTo(colV[0],colV[1]); g.stroke();
     }
+    if(o.style==="gown"){
+      // 病衣のかわいい合わせ紐リボン＆ストライプアクセント
+      const tie=pt(waist,perpLo,wWaiF*0.55);
+      g.fillStyle="#ffffff"; g.beginPath(); g.arc(tie[0],tie[1],2.4,0,TAU); g.fill();
+    }
     if(o.style==="reception"){
-      // 受付ベスト＋ネックスカーフアクセント
-      const vestCol="#3c4c64";
-      g.fillStyle=vestCol;
+      g.fillStyle="#455b78";
       g.beginPath();
       g.moveTo(pHB[0],pHB[1]);
       g.bezierCurveTo(pWB[0],pWB[1], pCB[0],pCB[1], vlerp(pTopB,pCB,0.4)[0],vlerp(pTopB,pCB,0.4)[1]);
-      g.lineTo(pt(chest,perpHi,wChF*0.52)[0],pt(chest,perpHi,wChF*0.52)[1]);
+      g.lineTo(pt(chest,perpHi,wChF*0.50)[0],pt(chest,perpHi,wChF*0.50)[1]);
       g.bezierCurveTo(pCF[0],pCF[1], pWF[0],pWF[1], pHF[0],pHF[1]);
       g.quadraticCurveTo(pBot[0],pBot[1], pHB[0],pHB[1]);
       g.closePath(); g.fill();
-      // スカーフ
-      const sc=pt(chest,perpHi,wChF*0.44);
-      g.fillStyle="#57a8a2";
-      g.beginPath(); g.ellipse(sc[0],sc[1]-2,0.018*H,0.009*H,0.4,0,TAU); g.fill();
+      const sc=pt(chest,perpHi,wChF*0.46);
+      g.fillStyle="#f29a8f"; g.beginPath(); g.ellipse(sc[0],sc[1]-2,0.019*H,0.010*H,0.4,0,TAU); g.fill();
     }
     if(o.style==="leadApron"){
-      // ESWL室のX線防護プロテクタ（鉛エプロン）
       const apg=g.createLinearGradient(pCF[0],pCF[1],pCB[0],pCB[1]);
-      apg.addColorStop(0,"#3c6c7d"); apg.addColorStop(1,"#254452");
+      apg.addColorStop(0,"#5898b0"); apg.addColorStop(1,"#3a6f85");
       g.fillStyle=apg;
       g.beginPath();
-      g.moveTo(vlerp(pHB,pWB,0.2)[0],vlerp(pHB,pWB,0.2)[1]);
-      g.lineTo(vlerp(pTopB,pCB,0.35)[0],vlerp(pTopB,pCB,0.35)[1]);
-      g.lineTo(vlerp(pTopF,pCF,0.35)[0],vlerp(pTopF,pCF,0.35)[1]);
+      g.moveTo(vlerp(pHB,pWB,0.18)[0],vlerp(pHB,pWB,0.18)[1]);
+      g.lineTo(vlerp(pTopB,pCB,0.34)[0],vlerp(pTopB,pCB,0.34)[1]);
+      g.lineTo(vlerp(pTopF,pCF,0.34)[0],vlerp(pTopF,pCF,0.34)[1]);
       g.bezierCurveTo(pCF[0],pCF[1], pWF[0],pWF[1], pHF[0],pHF[1]);
-      g.quadraticCurveTo(pBot[0],pBot[1], vlerp(pHB,pWB,0.2)[0],vlerp(pHB,pWB,0.2)[1]);
+      g.quadraticCurveTo(pBot[0],pBot[1], vlerp(pHB,pWB,0.18)[0],vlerp(pHB,pWB,0.18)[1]);
       g.closePath(); g.fill();
-      // 腰ベルト＋線量計バッジ
       const b1=pt(waist,perpLo,-wWaiB*0.95), b2=pt(waist,perpLo,wWaiF*0.98);
-      g.strokeStyle="#1b2d38"; g.lineWidth=3.4;
+      g.strokeStyle="#274656"; g.lineWidth=3.4;
       g.beginPath(); g.moveTo(b1[0],b1[1]); g.lineTo(b2[0],b2[1]); g.stroke();
       const badge=pt(chest,perpHi,wChF*0.56);
-      g.fillStyle="#f0a83e"; g.fillRect(badge[0]-3,badge[1]-4,6,8);
+      g.fillStyle="#f5b84c"; rrect(g,badge[0]-3,badge[1]-4,6,8,1.5); g.fill();
     }
     if(o.style==="scrub"){
-      // 胸ポケット＋ネームカード＋聴診器
-      const pk=pt(vlerp(waist,chest,0.68),perpHi,wChF*0.36);
-      g.fillStyle=shadeHex(cl,-0.12);
+      const pk=pt(vlerp(waist,chest,0.65),perpHi,wChF*0.36);
+      g.fillStyle=shadeHex(cl,-0.10);
       g.save(); g.translate(pk[0],pk[1]); g.rotate(p.spineHi+PI/2);
-      rrect(g,-0.014*H,-0.016*H,0.028*H,0.032*H,2); g.fill();
-      g.fillStyle="#eef5fa"; g.fillRect(-0.008*H,-0.020*H,0.014*H,0.009*H);
+      rrect(g,-0.015*H,-0.017*H,0.030*H,0.034*H,2.5); g.fill();
+      g.fillStyle="#fffdf9"; g.fillRect(-0.009*H,-0.021*H,0.015*H,0.010*H);
       g.restore();
       if(o.stethoscope){
-        const nBase=vlerp(pTop,pTopF,0.25);
-        const stEnd=pt(vlerp(waist,chest,0.52),perpHi,wChF*0.62);
-        g.strokeStyle="#283546"; g.lineWidth=1.8; g.lineCap="round";
+        const nBase=vlerp(pTop,pTopF,0.22);
+        const stEnd=pt(vlerp(waist,chest,0.48),perpHi,wChF*0.64);
+        g.strokeStyle="#3d4d60"; g.lineWidth=2.0; g.lineCap="round";
         g.beginPath();
         g.moveTo(nBase[0],nBase[1]);
-        g.quadraticCurveTo(pt(chest,perpHi,wChF*0.80)[0],pt(chest,perpHi,wChF*0.80)[1], stEnd[0],stEnd[1]);
+        g.quadraticCurveTo(pt(chest,perpHi,wChF*0.82)[0],pt(chest,perpHi,wChF*0.82)[1], stEnd[0],stEnd[1]);
         g.stroke();
-        g.fillStyle="#c9d6e4"; g.beginPath(); g.arc(stEnd[0],stEnd[1],3.4,0,TAU); g.fill();
+        g.fillStyle="#e2ecf5"; g.beginPath(); g.arc(stEnd[0],stEnd[1],3.8,0,TAU); g.fill();
+        g.strokeStyle=INK; g.lineWidth=0.9; g.stroke();
       }
     }
     if(o.style==="casual"){
-      // 退院時・来院時のシャツ襟ヒント
+      // 丸襟シャツ＋やさしいカーディガン風ボタン
       const colTop=vlerp(pTop,pTopF,0.40);
-      g.fillStyle="#edf2f7";
+      g.fillStyle="#fffdf8";
       g.beginPath();
       g.moveTo(colTop[0],colTop[1]);
       g.lineTo(pt(chest,perpHi,wChF*0.48)[0],pt(chest,perpHi,wChF*0.48)[1]);
       g.lineTo(pTopF[0],pTopF[1]);
       g.closePath(); g.fill();
+      g.fillStyle="rgba(255,255,255,.72)";
+      for(let i=0;i<3;i++){
+        const bp=pt(vlerp(waist,chest,0.18+i*0.26),perpLo,wWaiF*0.76);
+        g.beginPath(); g.arc(bp[0],bp[1],1.9,0,TAU); g.fill();
+      }
     }
 
-    // 衣服の動的ドレープ皺
+    // 衣服の柔らかいドレープ皺
     const bend=wrapAngle(p.spineHi-p.spineLo);
-    g.strokeStyle=rgbaHex(cld,0.46); g.lineWidth=Math.max(0.85,0.0055*H); g.lineCap="round";
-    for(let i=0;i<3;i++){
-      const u=(i+1)/4;
+    g.strokeStyle=rgbaHex(cld,0.42); g.lineWidth=1.0; g.lineCap="round";
+    for(let i=0;i<2;i++){
+      const u=0.35+i*0.30;
       const base=vlerp(hip,chest,u);
-      const wB=lerp(wHipB,wChB,u)*0.58, wF=lerp(wHipF,wChF,u)*0.60;
+      const wB=lerp(wHipB,wChB,u)*0.55, wF=lerp(wHipF,wChF,u)*0.58;
       const f1=pt(base,perpLo,-wB), f2=pt(base,perpLo,wF);
-      const mid=pt(vlerp(f1,f2,0.5),p.spineHi,(bend*0.16+0.009*(i-1))*H);
+      const mid=pt(vlerp(f1,f2,0.5),p.spineHi,(bend*0.16+0.008*(i-0.5))*H);
       g.beginPath(); g.moveTo(f1[0],f1[1]); g.quadraticCurveTo(mid[0],mid[1],f2[0],f2[1]); g.stroke();
     }
-    // 裾エッジ
-    g.strokeStyle=shadeHex(cl,-0.25); g.lineWidth=Math.max(1.0,0.0075*H);
-    g.beginPath(); g.moveTo(pHB[0],pHB[1]); g.quadraticCurveTo(pBot[0],pBot[1],pHF[0],pHF[1]); g.stroke();
 
-    // 胴体前面リムライト（前面ベジェに厳密一致）
     if(rimCol){
-      g.strokeStyle=rimCol; g.lineWidth=Math.max(0.95,0.0075*H);
+      g.strokeStyle=rimCol; g.lineWidth=1.2;
       g.beginPath(); g.moveTo(pTopF[0],pTopF[1]); g.bezierCurveTo(pCF[0],pCF[1],pWF[0],pWF[1],pHF[0],pHF[1]); g.stroke();
     }
 
@@ -3093,10 +3159,10 @@ const RIG=(()=>{
     drawHead(g,head,neck,chest,p,o,H,sk,skd,hair,lightDir,rimCol);
 
     // 4) 手前側の脚・腕
-    drawJointAO(g,hpN,0.034*H,0.16);
+    drawJointAO(g,hpN,0.032*H,0.12);
     const legNRes=drawLeg(g,hpN,p.legN,H,sk,pantsCol,o.pants,o.shoe,false,lightDir,rimCol);
-    drawJointAO(g,shN,0.036*H,0.22);
-    const armNRes=drawArm(g,shN,p.armN,H,sk,cl,o.sleeve!==undefined?o.sleeve:true,p.handN,false,lightDir,rimCol,o.gloved);
+    drawJointAO(g,shN,0.034*H,0.16);
+    const armNRes=drawArm(g,shN,p.armN,H,sk,cl,o.sleeve!==undefined?o.sleeve:true,p.handN,false,lightDir,rimCol,o.gloved,o.bpCuff,o.tourniquet);
 
     g.restore();
 
@@ -3113,7 +3179,7 @@ const RIG=(()=>{
   }
 
   /* ============================================================
-     建築・背景キャッシュ・医療設備描画
+     温かみのある病院インテリア・オフスクリーンキャッシュ・備品
      ============================================================ */
   function timeBucket(hour){
     if(hour>=6 && hour<16.5) return "day";
@@ -3132,244 +3198,202 @@ const RIG=(()=>{
     return cv;
   }
 
-  // 共通のリアルな医療建築ベース（天井LED照明・腰壁・透視床タイル・周囲ビネット）
-  function paintBaseRoom(c,o){
+  function paintWarmRoom(c,o){
     const wg=c.createLinearGradient(0,0,0,FLOOR);
-    wg.addColorStop(0,o.w0); wg.addColorStop(0.68,o.w1); wg.addColorStop(1,o.w2||o.w1);
+    wg.addColorStop(0,o.w0); wg.addColorStop(1,o.w1);
     c.fillStyle=wg; c.fillRect(0,0,SW,FLOOR);
 
-    // 腰壁（チェアレール＋下部やや濃いトーン）
-    const railY=FLOOR-112;
-    c.fillStyle=o.wainscot||"rgba(10,16,26,.16)";
-    c.fillRect(0,railY,SW,FLOOR-railY);
-    c.fillStyle=o.rail||"rgba(255,255,255,.08)";
-    c.fillRect(0,railY,SW,3);
-    c.fillStyle="rgba(0,0,0,.18)";
-    c.fillRect(0,railY+3,SW,2);
+    // 温かみのある腰壁＋木調チェアレール
+    const railY=FLOOR-108;
+    c.fillStyle=o.wainscot; c.fillRect(0,railY,SW,FLOOR-railY);
+    c.fillStyle=o.rail; c.fillRect(0,railY,SW,5);
+    c.fillStyle="rgba(60,48,40,.12)"; c.fillRect(0,railY+5,SW,2);
 
-    // 壁面パネル目地
-    c.strokeStyle="rgba(255,255,255,.028)"; c.lineWidth=1;
-    for(let x=85;x<SW;x+=115){ c.beginPath(); c.moveTo(x,0); c.lineTo(x,FLOOR-7); c.stroke(); }
+    // 壁の柔らかいパネル目地
+    c.strokeStyle=o.panelLine||"rgba(80,70,60,.05)"; c.lineWidth=1;
+    for(let x=90;x<SW;x+=120){ c.beginPath(); c.moveTo(x,0); c.lineTo(x,railY); c.stroke(); }
 
-    // 天井埋め込み照明＋壁への柔らかい照射光プール
-    const lights=o.ceilLights||[220,590];
-    for(const lx of lights){
-      const pl=c.createRadialGradient(lx,16,12,lx,110,220);
-      pl.addColorStop(0,o.ceilGlow||"rgba(235,244,255,.11)");
-      pl.addColorStop(1,"rgba(235,244,255,0)");
-      c.fillStyle=pl; c.fillRect(lx-230,0,460,FLOOR);
-      c.fillStyle="rgba(225,238,252,.55)";
-      rrect(c,lx-42,2,84,5,2); c.fill();
+    // 天井LEDパネルと柔らかな照射光
+    for(const lx of (o.ceilLights||[240,580])){
+      const pl=c.createRadialGradient(lx,18,12,lx,110,240);
+      pl.addColorStop(0,o.ceilGlow||"rgba(255,250,238,.28)");
+      pl.addColorStop(1,"rgba(255,250,238,0)");
+      c.fillStyle=pl; c.fillRect(lx-250,0,500,FLOOR);
+      c.fillStyle=o.lampBar||"#ffffff";
+      rrect(c,lx-44,3,88,6,3); c.fill();
     }
 
-    // 床面（磨きリノリウム／テラゾーのグラデーション＋透視タイル）
+    // 明るい木調／リノリウム床＋透視目地
     const fg=c.createLinearGradient(0,FLOOR,0,SH);
     fg.addColorStop(0,o.f0); fg.addColorStop(1,o.f1);
     c.fillStyle=fg; c.fillRect(0,FLOOR,SW,SH-FLOOR);
-    c.fillStyle=o.base||"#3d4c60"; c.fillRect(0,FLOOR-7,SW,7);
-    c.fillStyle="rgba(0,0,0,.28)"; c.fillRect(0,FLOOR,SW,5);
+    c.fillStyle=o.base; c.fillRect(0,FLOOR-7,SW,7);
+    c.fillStyle="rgba(40,34,30,.12)"; c.fillRect(0,FLOOR,SW,4);
 
-    c.strokeStyle="rgba(255,255,255,.042)"; c.lineWidth=1;
-    for(let i=-6;i<18;i++){
-      c.beginPath(); c.moveTo(i*68,FLOOR); c.lineTo(i*68-195,SH); c.stroke();
-    }
+    c.strokeStyle=o.tileLine||"rgba(80,68,56,.08)"; c.lineWidth=1;
+    for(let i=-6;i<18;i++){ c.beginPath(); c.moveTo(i*70,FLOOR); c.lineTo(i*70-190,SH); c.stroke(); }
     for(let i=1;i<5;i++){
       const y=FLOOR+(SH-FLOOR)*(i/5)*(i/5);
       c.beginPath(); c.moveTo(0,y); c.lineTo(SW,y); c.stroke();
     }
 
-    // 控えめなシネマティックビネット
-    const vig=c.createRadialGradient(SW*0.5,SH*0.44,SW*0.28,SW*0.5,SH*0.52,SW*0.72);
+    // ごく控えめな周囲フレーム影
+    const vig=c.createRadialGradient(SW*0.5,SH*0.44,SW*0.32,SW*0.5,SH*0.5,SW*0.72);
     vig.addColorStop(0,"rgba(0,0,0,0)");
-    vig.addColorStop(1,"rgba(4,7,14,.34)");
+    vig.addColorStop(1,o.vig||"rgba(35,30,32,.18)");
     c.fillStyle=vig; c.fillRect(0,0,SW,SH);
   }
 
-  // 窓（空・街並みシルエット・雲/月星・ブラインド枠・ボリューメトリック光束）
   function drawWindow(g,x,y,w,h,hour,t){
     const tb=timeBucket(hour);
-    g.fillStyle="rgba(0,0,0,.25)"; g.fillRect(x-5,y-3,w+14,h+14);
-    g.fillStyle="#495a73"; rrect(g,x-6,y-6,w+12,h+12,3); g.fill();
+    g.fillStyle="rgba(45,38,34,.14)"; rrect(g,x-4,y-2,w+12,h+12,4); g.fill();
+    g.fillStyle=tb==="night"?"#5c6b82":"#ffffff"; rrect(g,x-6,y-6,w+12,h+12,4); g.fill();
+    g.strokeStyle="rgba(61,51,54,.22)"; g.lineWidth=1; g.stroke();
 
     const sky=g.createLinearGradient(0,y,0,y+h);
-    let beamCol="rgba(215,240,255,.10)";
+    let beamCol="rgba(255,250,232,.22)";
     if(tb==="day"){
-      sky.addColorStop(0,"#5da2db"); sky.addColorStop(0.65,"#a8d3ef"); sky.addColorStop(1,"#e0effa");
+      sky.addColorStop(0,"#6ebcf2"); sky.addColorStop(0.65,"#bae2fb"); sky.addColorStop(1,"#eef8ff");
     }else if(tb==="sunset"){
-      sky.addColorStop(0,"#3e4d78"); sky.addColorStop(0.58,"#b9756e"); sky.addColorStop(1,"#efb785");
-      beamCol="rgba(255,198,142,.11)";
+      sky.addColorStop(0,"#6675a6"); sky.addColorStop(0.55,"#e89880"); sky.addColorStop(1,"#fde0a8");
+      beamCol="rgba(255,208,148,.22)";
     }else{
-      sky.addColorStop(0,"#0f192d"); sky.addColorStop(1,"#233250");
-      beamCol="rgba(148,180,232,.05)";
+      sky.addColorStop(0,"#14213b"); sky.addColorStop(1,"#2a3c62");
+      beamCol="rgba(165,196,245,.07)";
     }
     g.fillStyle=sky; g.fillRect(x,y,w,h);
 
     g.save();
     g.beginPath(); g.rect(x,y,w,h); g.clip();
     if(tb!=="night"){
-      const drift=((t||0)*2.2)%(w+95);
-      g.fillStyle=tb==="day"?"rgba(255,255,255,.52)":"rgba(255,226,204,.32)";
-      g.beginPath(); g.ellipse(x+((w*0.24+drift)%(w+80))-40,y+h*0.26,w*0.20,h*0.095,0,0,TAU); g.fill();
-      g.beginPath(); g.ellipse(x+((w*0.70+drift*0.65)%(w+80))-40,y+h*0.18,w*0.14,h*0.070,0,0,TAU); g.fill();
+      const drift=((t||0)*2.4)%(w+95);
+      g.fillStyle=tb==="day"?"rgba(255,255,255,.82)":"rgba(255,235,215,.55)";
+      g.beginPath(); g.ellipse(x+((w*0.24+drift)%(w+80))-40,y+h*0.26,w*0.20,h*0.10,0,0,TAU); g.fill();
+      g.beginPath(); g.ellipse(x+((w*0.70+drift*0.65)%(w+80))-40,y+h*0.18,w*0.14,h*0.075,0,0,TAU); g.fill();
     }else{
-      // 三日月と星
-      g.fillStyle="rgba(238,246,255,.84)";
-      g.beginPath(); g.arc(x+w*0.74,y+h*0.26,7.5,0,TAU); g.fill();
-      g.fillStyle="#16233c";
-      g.beginPath(); g.arc(x+w*0.74+3.4,y+h*0.26-1.6,6.6,0,TAU); g.fill();
-      g.fillStyle="rgba(225,238,255,.65)";
-      [[0.16,0.20],[0.34,0.14],[0.52,0.28],[0.24,0.40],[0.86,0.44],[0.60,0.16]].forEach(s=>{
-        g.fillRect(x+w*s[0],y+h*s[1],1.6,1.6);
+      g.fillStyle="#fff6cc";
+      g.beginPath(); g.arc(x+w*0.74,y+h*0.26,8,0,TAU); g.fill();
+      g.fillStyle="#1b2b4a";
+      g.beginPath(); g.arc(x+w*0.74+3.6,y+h*0.26-1.6,7.0,0,TAU); g.fill();
+      g.fillStyle="rgba(255,250,220,.80)";
+      [[0.16,0.20],[0.34,0.14],[0.52,0.28],[0.24,0.40],[0.86,0.44]].forEach(s=>{
+        g.beginPath(); g.arc(x+w*s[0],y+h*s[1],1.2,0,TAU); g.fill();
       });
     }
-    // 遠景の街並み・並木シルエット
-    g.fillStyle=tb==="day"?"rgba(105,136,166,.40)":tb==="sunset"?"rgba(72,56,74,.52)":"rgba(14,22,38,.78)";
-    const bld=[[0.02,0.34,0.14],[0.18,0.24,0.12],[0.34,0.42,0.16],[0.54,0.28,0.15],[0.72,0.38,0.14],[0.88,0.22,0.12]];
-    for(const b of bld){
+    // 遠景のやさしい街並みと緑の並木
+    g.fillStyle=tb==="day"?"rgba(130,164,194,.42)":tb==="sunset"?"rgba(104,78,86,.45)":"rgba(18,28,48,.82)";
+    [[0.02,0.34,0.14],[0.18,0.24,0.12],[0.34,0.40,0.16],[0.54,0.28,0.15],[0.72,0.36,0.14],[0.88,0.22,0.12]].forEach(b=>{
       const bx=x+w*b[0], bh=h*b[1], bw=w*b[2];
       g.fillRect(bx,y+h-bh,bw,bh);
       if(tb==="night"){
-        g.fillStyle="rgba(255,226,158,.45)";
-        for(let wy=y+h-bh+6;wy<y+h-6;wy+=9){
-          g.fillRect(bx+3,wy,3,4); g.fillRect(bx+bw-6,wy,3,4);
-        }
-        g.fillStyle="rgba(14,22,38,.78)";
+        g.fillStyle="rgba(255,230,158,.65)";
+        for(let wy=y+h-bh+6;wy<y+h-6;wy+=9){ g.fillRect(bx+3,wy,3,4); g.fillRect(bx+bw-6,wy,3,4); }
+        g.fillStyle="rgba(18,28,48,.82)";
       }
-    }
-    // 手前の木々
-    g.fillStyle=tb==="day"?"rgba(74,116,96,.48)":tb==="sunset"?"rgba(58,64,62,.55)":"rgba(16,28,34,.75)";
-    for(let i=0;i<6;i++){
-      g.beginPath(); g.arc(x+w*(0.10+i*0.18),y+h+2,16+(i%2)*5,0,TAU); g.fill();
-    }
-    // 上部のロールスクリーン／カーテンひだ
-    g.fillStyle="rgba(225,234,244,.16)";
-    g.fillRect(x,y,w,10);
+    });
+    g.fillStyle=tb==="day"?"#77b88d":tb==="sunset"?"#6a8872":"#213a40";
+    for(let i=0;i<6;i++){ g.beginPath(); g.arc(x+w*(0.10+i*0.18),y+h+2,16+(i%2)*5,0,TAU); g.fill(); }
     g.restore();
 
-    // アルミサッシ
-    g.fillStyle="#52657f";
-    g.fillRect(x+w/2-3,y,6,h); g.fillRect(x,y+h*0.54-2.5,w,5);
-    g.strokeStyle="rgba(255,255,255,.16)"; g.lineWidth=1;
-    g.strokeRect(x-6,y-6,w+12,h+12);
+    // 窓サッシ＋ふんわり白レースカーテン
+    g.fillStyle=tb==="night"?"#65758c":"#eef2f5";
+    g.fillRect(x+w/2-2.5,y,5,h); g.fillRect(x,y+h*0.54-2,w,4);
+    const sw=Math.sin((t||0)*0.9)*2;
+    g.fillStyle=tb==="night"?"rgba(220,232,248,.22)":"rgba(255,255,255,.65)";
+    g.beginPath(); g.moveTo(x,y); g.lineTo(x+22,y); g.quadraticCurveTo(x+16+sw,y+h*0.6,x+8+sw,y+h); g.lineTo(x,y+h); g.closePath(); g.fill();
+    g.beginPath(); g.moveTo(x+w,y); g.lineTo(x+w-22,y); g.quadraticCurveTo(x+w-16-sw,y+h*0.6,x+w-8-sw,y+h); g.lineTo(x+w,y+h); g.closePath(); g.fill();
 
-    // 差し込む自然光の光束
+    // 太陽光束
     const bg=g.createLinearGradient(x+w*0.5,y+h,x+w*0.5,FLOOR);
     bg.addColorStop(0,beamCol); bg.addColorStop(1,"rgba(255,255,255,0)");
     g.fillStyle=bg;
-    g.beginPath();
-    g.moveTo(x,y+h); g.lineTo(x+w,y+h);
-    g.lineTo(x+w+84,FLOOR); g.lineTo(x-52,FLOOR);
-    g.closePath(); g.fill();
-
-    // 日中の光束内を漂う微細な光の粒
-    if(tb!=="night"){
-      g.fillStyle="rgba(255,250,235,.22)";
-      for(let i=0;i<6;i++){
-        const mx=x+w*0.15+((i*37+(t||0)*(4+i%3))%(w+40))-20;
-        const my=y+h+18+((i*23+Math.sin((t||0)*0.7+i)*14)%(FLOOR-y-h-24));
-        g.beginPath(); g.arc(mx,my,1.2,0,TAU); g.fill();
-      }
-    }
+    g.beginPath(); g.moveTo(x,y+h); g.lineTo(x+w,y+h); g.lineTo(x+w+82,FLOOR); g.lineTo(x-52,FLOOR); g.closePath(); g.fill();
   }
 
-  // 壁掛けアナログ時計（P.clock に同期）
   function drawWallClock(g,cx,cy,r,hour){
-    g.fillStyle="rgba(0,0,0,.22)"; g.beginPath(); g.arc(cx+1.5,cy+2,r+2,0,TAU); g.fill();
-    g.fillStyle="#dce5ef"; g.beginPath(); g.arc(cx,cy,r,0,TAU); g.fill();
-    g.strokeStyle="#566880"; g.lineWidth=2.5; g.stroke();
-    const hAng=((hour%12)/12)*TAU-PI/2;
-    const mAng=((hour%1)*TAU)-PI/2;
-    g.strokeStyle="#263344"; g.lineCap="round";
+    g.fillStyle="rgba(45,38,34,.14)"; g.beginPath(); g.arc(cx+1.5,cy+2,r+2,0,TAU); g.fill();
+    g.fillStyle="#ffffff"; g.beginPath(); g.arc(cx,cy,r,0,TAU); g.fill();
+    g.strokeStyle="#8b9bae"; g.lineWidth=2.6; g.stroke();
+    const hAng=((hour%12)/12)*TAU-PI/2, mAng=((hour%1)*TAU)-PI/2;
+    g.strokeStyle=INK; g.lineCap="round";
     g.lineWidth=1.8; g.beginPath(); g.moveTo(cx,cy); g.lineTo(cx+Math.cos(hAng)*r*0.52,cy+Math.sin(hAng)*r*0.52); g.stroke();
     g.lineWidth=1.2; g.beginPath(); g.moveTo(cx,cy); g.lineTo(cx+Math.cos(mAng)*r*0.74,cy+Math.sin(mAng)*r*0.74); g.stroke();
-    g.fillStyle="#d8584e"; g.beginPath(); g.arc(cx,cy,1.6,0,TAU); g.fill();
+    g.fillStyle="#e26d63"; g.beginPath(); g.arc(cx,cy,1.7,0,TAU); g.fill();
   }
 
-  // 医療用プライバシーカーテン（空調で微かに揺れる）
   function drawCurtain(g,x,yTop,w,h,t,col){
-    const sway=Math.sin(t*0.75)*2.2;
-    g.fillStyle="#708299"; g.fillRect(x-2,yTop,w+14,4);
+    const sway=Math.sin(t*0.75)*2.0;
+    g.fillStyle="#9aaab8"; g.fillRect(x-2,yTop,w+14,4);
     const cg=g.createLinearGradient(x,yTop,x+w,yTop);
-    cg.addColorStop(0,shadeHex(col,-0.12));
-    cg.addColorStop(0.5,col);
-    cg.addColorStop(1,shadeHex(col,-0.18));
+    cg.addColorStop(0,shadeHex(col,-0.08)); cg.addColorStop(0.5,col); cg.addColorStop(1,shadeHex(col,-0.12));
     g.fillStyle=cg;
     g.beginPath();
     g.moveTo(x,yTop+4); g.lineTo(x+w,yTop+4);
     g.quadraticCurveTo(x+w+sway,yTop+h*0.55, x+w+sway*1.2,yTop+h);
-    g.lineTo(x,yTop+h);
-    g.closePath(); g.fill();
-    g.strokeStyle="rgba(20,30,45,.20)"; g.lineWidth=1.3;
+    g.lineTo(x,yTop+h); g.closePath(); g.fill();
+    g.strokeStyle="rgba(60,55,58,.14)"; g.lineWidth=1.2;
     for(let i=1;i<=3;i++){
       const px=x+(w*i)/4;
       g.beginPath(); g.moveTo(px,yTop+5); g.quadraticCurveTo(px+sway*0.6,yTop+h*0.55,px+sway,yTop+h); g.stroke();
     }
   }
 
-  // リアルな病床ベッド（木目調ヘッドボード・マットレス・枕・スリッパ）
   function drawBed(g,x,y,w,o){
     o=o||{};
-    const h=w*0.056, legY=FLOOR+3;
-    g.fillStyle="rgba(4,8,14,.34)";
-    g.beginPath(); g.ellipse(x+w*0.5,legY+1,w*0.53,12,0,0,TAU); g.fill();
-
-    // ベッド下に揃えた入院スリッパ（病室・回復室）
+    const h=w*0.055, legY=FLOOR+3;
+    g.fillStyle="rgba(45,38,34,.18)";
+    g.beginPath(); g.ellipse(x+w*0.5,legY+1,w*0.52,11,0,0,TAU); g.fill();
     if(o.slippers){
-      g.fillStyle="#5f748d";
-      rrect(g,x+w*0.56,FLOOR-5,22,7,3); g.fill();
-      rrect(g,x+w*0.64,FLOOR-3,22,7,3); g.fill();
+      g.fillStyle="#8ab3c7"; rrect(g,x+w*0.56,FLOOR-5,22,7,3.5); g.fill();
+      rrect(g,x+w*0.64,FLOOR-3,22,7,3.5); g.fill();
     }
+    g.fillStyle="#7e8ea0";
+    g.fillRect(x+14,y+h,10,legY-y-h-5); g.fillRect(x+w-24,y+h,10,legY-y-h-5);
+    g.fillStyle="#485564";
+    g.beginPath(); g.arc(x+19,legY-2,5,0,TAU); g.arc(x+w-19,legY-2,5,0,TAU); g.fill();
 
-    // 脚とロックキャスター
-    g.fillStyle="#334357";
-    g.fillRect(x+14,y+h,10,legY-y-h-5);
-    g.fillRect(x+w-24,y+h,10,legY-y-h-5);
-    g.fillStyle="#222d3c";
-    g.beginPath(); g.arc(x+19,legY-2,5.2,0,TAU); g.arc(x+w-19,legY-2,5.2,0,TAU); g.fill();
-    g.fillStyle="#7c91a8";
-    g.beginPath(); g.arc(x+19,legY-2,2.0,0,TAU); g.arc(x+w-19,legY-2,2.0,0,TAU); g.fill();
-
-    // フレーム
     const fg=g.createLinearGradient(0,y,0,y+h);
-    fg.addColorStop(0,"#5f748c"); fg.addColorStop(1,"#3a4a5e");
+    fg.addColorStop(0,"#eef2f6"); fg.addColorStop(1,"#c8d2dc");
     g.fillStyle=fg; rrect(g,x,y,w,h,3); g.fill();
+    g.strokeStyle="rgba(61,51,54,.24)"; g.lineWidth=1; g.stroke();
 
-    // マットレス
-    const sh=o.sheet||"#e4ebf2";
+    const sh=o.sheet||"#ffffff";
     const mg=g.createLinearGradient(0,y-16,0,y+2);
-    mg.addColorStop(0,shadeHex(sh,0.08)); mg.addColorStop(0.68,sh); mg.addColorStop(1,shadeHex(sh,-0.16));
-    g.fillStyle=mg; rrect(g,x+4,y-16,w-8,18,5); g.fill();
+    mg.addColorStop(0,"#ffffff"); mg.addColorStop(0.75,sh); mg.addColorStop(1,shadeHex(sh,-0.10));
+    g.fillStyle=mg; rrect(g,x+4,y-16,w-8,18,6); g.fill();
+    g.strokeStyle="rgba(61,51,54,.18)"; g.lineWidth=0.9; g.stroke();
 
-    // 枕
+    // ふかふかの枕
     const px=x+w*0.18, py=y-20;
-    const pg=g.createLinearGradient(px,py-12,px,py+10);
-    pg.addColorStop(0,"#f9fbfd"); pg.addColorStop(1,"#ccd7e4");
+    const pg=g.createLinearGradient(px,py-13,px,py+10);
+    pg.addColorStop(0,"#ffffff"); pg.addColorStop(1,"#e2ebf3");
     g.fillStyle=pg;
-    g.beginPath(); g.ellipse(px,py,w*0.115,12,-0.04,0,TAU); g.fill();
+    g.beginPath(); g.ellipse(px,py,w*0.118,13,-0.04,0,TAU); g.fill();
+    g.strokeStyle="rgba(61,51,54,.20)"; g.lineWidth=0.9; g.stroke();
 
-    // 木目調ヘッドボード／フットボード
-    const wood=o.wood?"#6e5a49":"#546982";
-    const woodHi=o.wood?"#856e5a":"#6c829b";
+    // 温かみある木目ヘッドボード・フットボード
+    const wood=o.wood?"#b8926e":"#8fa3b8", woodHi=o.wood?"#d2ae8a":"#acc0d4";
     g.fillStyle=wood; rrect(g,x-14,y-82,14,84,4); g.fill();
     g.fillStyle=woodHi; rrect(g,x-14,y-82,14,12,3); g.fill();
+    g.strokeStyle="rgba(61,51,54,.26)"; g.lineWidth=1; rrect(g,x-14,y-82,14,84,4); g.stroke();
     if(o.wood){
       g.fillStyle=wood; rrect(g,x+w-2,y-44,10,46,3); g.fill();
       g.fillStyle=woodHi; rrect(g,x+w-2,y-44,10,8,2); g.fill();
+      g.strokeStyle="rgba(61,51,54,.26)"; g.lineWidth=1; rrect(g,x+w-2,y-44,10,46,3); g.stroke();
     }
     if(o.rail && !o.deferRail) drawBedRail(g,x,y,w);
   }
 
   function drawBedRail(g,x,y,w){
-    g.strokeStyle="rgba(154,174,198,.78)"; g.lineWidth=3.6; g.lineCap="round"; g.lineJoin="round";
+    g.strokeStyle="rgba(162,178,196,.88)"; g.lineWidth=3.6; g.lineCap="round"; g.lineJoin="round";
     g.beginPath();
-    g.moveTo(x+w*0.30,y-2); g.lineTo(x+w*0.30,y-42);
-    g.lineTo(x+w*0.62,y-42); g.lineTo(x+w*0.62,y-2);
-    g.moveTo(x+w*0.46,y-2); g.lineTo(x+w*0.46,y-42);
+    g.moveTo(x+w*0.30,y-2); g.lineTo(x+w*0.30,y-40);
+    g.lineTo(x+w*0.62,y-40); g.lineTo(x+w*0.62,y-2);
+    g.moveTo(x+w*0.46,y-2); g.lineTo(x+w*0.46,y-40);
     g.stroke();
   }
 
-  // 骨格シルエット追従の掛け布団（呼吸で上下・膝立てテント変形・柔らかキルト陰影）
-  function drawBlanket(g,skel,bedX,bedY,bedW,light){
+  function drawBlanket(g,skel,bedX,bedY,bedW,colTop,colBot){
     const xL=skel.chest[0]+18;
     const xR=Math.min(bedX+bedW-6, Math.max(skel.anN[0],skel.anF[0])+34);
     const botY=bedY-2;
@@ -3379,161 +3403,98 @@ const RIG=(()=>{
     const footTopY=Math.min(skel.anN[1],skel.anF[1],skel.toeN[1],skel.toeF[1])-9;
     const tent=clamp((botY-kneeTopY-34)/40,0,1);
 
-    // 掛け布団のドロップシャドウ
-    g.fillStyle="rgba(8,14,22,.22)";
-    g.fillRect(xL+4,botY-7,xR-xL,9);
-
     const bg=g.createLinearGradient(xL,Math.min(abdomY,kneeTopY),xL,botY);
-    bg.addColorStop(0,"#d2e1ef");
-    bg.addColorStop(0.30,"#b0c8de");
-    bg.addColorStop(0.75,"#8ca7c2");
-    bg.addColorStop(1,"#7590ac");
+    bg.addColorStop(0,colTop||"#d7eef9");
+    bg.addColorStop(0.55,shadeHex(colTop||"#d7eef9",-0.08));
+    bg.addColorStop(1,colBot||"#9ec6dd");
     g.fillStyle=bg;
     g.beginPath();
     g.moveTo(xL,botY);
     g.quadraticCurveTo(xL-4,lerp(botY,abdomY,0.6), xL+6,abdomY);
-    g.bezierCurveTo(
-      lerp(xL,kneeTopX,0.45), abdomY-3,
-      lerp(xL,kneeTopX,0.78), kneeTopY-2,
-      kneeTopX, kneeTopY
-    );
-    g.bezierCurveTo(
-      lerp(kneeTopX,xR,0.42), lerp(kneeTopY,footTopY,0.42),
-      xR-10, footTopY-4,
-      xR, lerp(footTopY,botY,0.52)
-    );
+    g.bezierCurveTo(lerp(xL,kneeTopX,0.45),abdomY-3, lerp(xL,kneeTopX,0.78),kneeTopY-2, kneeTopX,kneeTopY);
+    g.bezierCurveTo(lerp(kneeTopX,xR,0.42),lerp(kneeTopY,footTopY,0.42), xR-10,footTopY-4, xR,lerp(footTopY,botY,0.52));
     g.quadraticCurveTo(xR+4,botY-4, xR-4,botY);
     g.closePath();
     g.fill();
+    g.strokeStyle="rgba(61,51,54,.26)"; g.lineWidth=1.0; g.stroke();
 
-    // 上辺シーツ折り返し
-    g.strokeStyle="rgba(238,245,252,.95)"; g.lineWidth=9.5; g.lineCap="round";
-    g.beginPath();
-    g.moveTo(xL+3,botY-4);
-    g.quadraticCurveTo(xL-1,lerp(botY,abdomY,0.58), xL+7,abdomY+1);
-    g.stroke();
+    // 白いふっくらシーツ折り返し
+    g.strokeStyle="#ffffff"; g.lineWidth=9.5; g.lineCap="round";
+    g.beginPath(); g.moveTo(xL+3,botY-4); g.quadraticCurveTo(xL-1,lerp(botY,abdomY,0.58), xL+7,abdomY+1); g.stroke();
 
-    // 動的ドレープ皺
-    g.strokeStyle=`rgba(82,110,138,${0.46+tent*0.28})`; g.lineWidth=1.5;
-    const folds=[
+    // 柔らかいキルト皺
+    g.strokeStyle=`rgba(90,126,154,${0.36+tent*0.26})`; g.lineWidth=1.35;
+    [
       [lerp(xL,kneeTopX,0.48), lerp(abdomY,kneeTopY,0.35)+8, lerp(xL,kneeTopX,0.36), botY-4],
       [kneeTopX-4, kneeTopY+7, kneeTopX-18-tent*10, botY-3],
       [kneeTopX+8, kneeTopY+9, kneeTopX+26+tent*8, botY-3],
       [lerp(kneeTopX,xR,0.55), lerp(kneeTopY,footTopY,0.55)+8, lerp(kneeTopX,xR,0.66), botY-4],
-    ];
-    for(const f of folds){
-      g.beginPath();
-      g.moveTo(f[0],f[1]);
-      g.quadraticCurveTo((f[0]+f[2])*0.5+4,(f[1]+f[3])*0.5,f[2],f[3]);
-      g.stroke();
-    }
-
-    // 上辺のベジェ輪郭に厳密一致するリムライト
-    if(light){
-      g.strokeStyle="rgba(240,248,255,.35)"; g.lineWidth=1.4; g.lineCap="round";
-      g.beginPath();
-      g.moveTo(xL+6,abdomY);
-      g.bezierCurveTo(
-        lerp(xL,kneeTopX,0.45), abdomY-3,
-        lerp(xL,kneeTopX,0.78), kneeTopY-2,
-        kneeTopX, kneeTopY
-      );
-      g.bezierCurveTo(
-        lerp(kneeTopX,xR,0.42), lerp(kneeTopY,footTopY,0.42),
-        xR-10, footTopY-4,
-        xR-2, lerp(footTopY,botY,0.45)
-      );
-      g.stroke();
-    }
+    ].forEach(f=>{
+      g.beginPath(); g.moveTo(f[0],f[1]); g.quadraticCurveTo((f[0]+f[2])*0.5+4,(f[1]+f[3])*0.5,f[2],f[3]); g.stroke();
+    });
   }
 
   function drawIVStand(g,x,yTop,t){
-    g.fillStyle="rgba(4,8,14,.28)";
-    g.beginPath(); g.ellipse(x,FLOOR+24,26,6,0,0,TAU); g.fill();
-    g.strokeStyle="#94a8c0"; g.lineWidth=4.4; g.lineCap="round";
+    g.fillStyle="rgba(45,38,34,.18)"; g.beginPath(); g.ellipse(x,FLOOR+24,25,5.5,0,0,TAU); g.fill();
+    g.strokeStyle="#9aaec2"; g.lineWidth=4.2; g.lineCap="round";
     g.beginPath(); g.moveTo(x,yTop); g.lineTo(x,FLOOR+20); g.stroke();
-    g.lineWidth=3.4;
+    g.lineWidth=3.2;
     g.beginPath();
-    g.moveTo(x-22,FLOOR+20); g.lineTo(x+22,FLOOR+20);
+    g.moveTo(x-21,FLOOR+20); g.lineTo(x+21,FLOOR+20);
     g.moveTo(x,FLOOR+20); g.lineTo(x,FLOOR+26);
     g.moveTo(x-15,yTop); g.lineTo(x+18,yTop);
     g.stroke();
-    g.fillStyle="#6c7f96";
-    g.beginPath(); g.arc(x-22,FLOOR+24,4.2,0,TAU); g.arc(x+22,FLOOR+24,4.2,0,TAU); g.fill();
+    g.fillStyle="#6c7d90"; g.beginPath(); g.arc(x-21,FLOOR+24,4,0,TAU); g.arc(x+21,FLOOR+24,4,0,TAU); g.fill();
 
-    // 輸液バッグ（目盛り・液面メニスカス・光沢）
-    g.fillStyle="rgba(205,232,244,.70)";
-    rrect(g,x+6,yTop+6,34,62,8); g.fill();
+    g.fillStyle="rgba(225,244,254,.84)"; rrect(g,x+6,yTop+6,34,62,8); g.fill();
     const liqY=yTop+6+62*0.28;
-    const lg=g.createLinearGradient(x+6,liqY,x+40,liqY+44);
-    lg.addColorStop(0,"rgba(150,208,234,.60)"); lg.addColorStop(1,"rgba(116,178,208,.48)");
-    g.fillStyle=lg;
-    rrect(g,x+7,liqY,32,62*0.72-1,5); g.fill();
-    g.strokeStyle="rgba(255,255,255,.45)"; g.lineWidth=1.2;
-    rrect(g,x+6,yTop+6,34,62,8); g.stroke();
-    // 目盛り線
-    g.strokeStyle="rgba(255,255,255,.32)"; g.lineWidth=0.9;
-    for(let i=1;i<=4;i++){
-      const my=yTop+14+i*11;
-      g.beginPath(); g.moveTo(x+29,my); g.lineTo(x+36,my); g.stroke();
-    }
-    g.fillStyle="rgba(255,255,255,.26)"; g.fillRect(x+10,yTop+12,4,46);
+    g.fillStyle="rgba(146,210,238,.66)"; rrect(g,x+7,liqY,32,62*0.72-1,5); g.fill();
+    g.strokeStyle="rgba(78,108,132,.46)"; g.lineWidth=1.1; rrect(g,x+6,yTop+6,34,62,8); g.stroke();
+    g.fillStyle="rgba(255,255,255,.55)"; g.fillRect(x+10,yTop+12,4,46);
 
-    // 点滴筒＋滴下アニメーション＋クレンメ
     const cy=yTop+77;
-    g.fillStyle="rgba(220,240,248,.42)"; rrect(g,x+18,cy,10,23,3); g.fill();
-    g.strokeStyle="rgba(255,255,255,.44)"; g.lineWidth=1; rrect(g,x+18,cy,10,23,3); g.stroke();
-    const dp=(t*0.88)%1;
+    g.fillStyle="rgba(235,248,255,.68)"; rrect(g,x+18,cy,10,23,3); g.fill();
+    g.strokeStyle="rgba(78,108,132,.46)"; g.lineWidth=1; rrect(g,x+18,cy,10,23,3); g.stroke();
+    const dp=(t*0.9)%1;
     if(dp<0.58){
       const p=dp/0.58;
-      g.fillStyle="rgba(212,240,255,.96)";
-      g.beginPath(); g.ellipse(x+23,cy+3+p*p*15,1.8,2.6,0,0,TAU); g.fill();
+      g.fillStyle="#7ecdf2";
+      g.beginPath(); g.ellipse(x+23,cy+3+p*p*15,2.0,2.8,0,0,TAU); g.fill();
     }
-    g.fillStyle="rgba(148,202,226,.65)"; g.fillRect(x+19,cy+17,8,5);
+    g.fillStyle="rgba(136,204,234,.75)"; g.fillRect(x+19,cy+17,8,5);
     return [x+23,cy+23];
   }
 
   function drawIVTube(g,from,to){
     if(!from||!to) return;
-    const midX=lerp(from[0],to[0],0.42);
-    const sagY=Math.max(from[1],to[1])+32;
-    g.strokeStyle="rgba(215,240,250,.58)"; g.lineWidth=1.9; g.lineCap="round";
-    g.beginPath();
-    g.moveTo(from[0],from[1]);
-    g.bezierCurveTo(from[0]+6,from[1]+54, midX-8,sagY, to[0],to[1]);
-    g.stroke();
-    g.fillStyle="rgba(238,246,252,.80)";
-    g.fillRect(to[0]-4,to[1]-2,8,4);
+    const midX=lerp(from[0],to[0],0.42), sagY=Math.max(from[1],to[1])+30;
+    g.strokeStyle="rgba(142,196,222,.78)"; g.lineWidth=2.0; g.lineCap="round";
+    g.beginPath(); g.moveTo(from[0],from[1]); g.bezierCurveTo(from[0]+6,from[1]+52, midX-8,sagY, to[0],to[1]); g.stroke();
+    g.fillStyle="#ffffff"; g.fillRect(to[0]-5,to[1]-2.5,10,5);
+    g.strokeStyle="rgba(80,108,130,.4)"; g.lineWidth=0.8; g.strokeRect(to[0]-5,to[1]-2.5,10,5);
   }
 
   function drawMonitor(g,x,y,w,h,t,o){
     o=o||{};
-    g.fillStyle="rgba(54,216,166,.055)";
-    rrect(g,x-12,y-12,w+24,h+24,10); g.fill();
-    g.fillStyle="#18202b"; rrect(g,x-6,y-6,w+12,h+12,6); g.fill();
-    g.strokeStyle="#485a72"; g.lineWidth=2; rrect(g,x-6,y-6,w+12,h+12,6); g.stroke();
-    g.fillStyle="#040c09"; g.fillRect(x,y,w,h);
-
-    g.strokeStyle="rgba(78,224,138,.08)"; g.lineWidth=0.7;
+    g.fillStyle="#283444"; rrect(g,x-6,y-6,w+12,h+12,7); g.fill();
+    g.strokeStyle="#5c7088"; g.lineWidth=1.8; g.stroke();
+    g.fillStyle="#06120e"; rrect(g,x,y,w,h,3); g.fill();
+    g.strokeStyle="rgba(78,224,138,.09)"; g.lineWidth=0.7;
     for(let gy=y+18;gy<y+h;gy+=18){ g.beginPath(); g.moveTo(x,gy); g.lineTo(x+w,gy); g.stroke(); }
 
     const hr=o.hr||75, sp=(t*hr/60);
-    // 心拍同期LED
     const beatPulse=Math.exp(-Math.pow(((sp%1)-0.08)/0.10,2));
-    g.fillStyle=`rgba(78,224,138,${0.25+0.75*beatPulse})`;
+    g.fillStyle=`rgba(78,224,138,${0.3+0.7*beatPulse})`;
     g.beginPath(); g.arc(x+8,y+8,2.6,0,TAU); g.fill();
 
-    // ECG
-    g.strokeStyle="#4ee08a"; g.lineWidth=1.6; g.beginPath();
+    g.strokeStyle="#52e894"; g.lineWidth=1.6; g.beginPath();
     for(let i=0;i<w-28;i++){
       const ph=sp-(w-i)/w*2.4;
-      const v=ecgSample(ph<0?ph+100:ph);
-      const yy=y+h*0.30-v*h*0.22;
+      const yy=y+h*0.30-ecgSample(ph<0?ph+100:ph)*h*0.22;
       i?g.lineTo(x+i,yy):g.moveTo(x+i,yy);
     }
     g.stroke();
-    // SpO2 脈波
-    g.strokeStyle="#58c8e8"; g.lineWidth=1.4; g.beginPath();
+    g.strokeStyle="#60d2f0"; g.lineWidth=1.4; g.beginPath();
     for(let i=0;i<w-28;i++){
       const ph=((sp-(w-i)/w*2.4)%1+1)%1;
       const v=Math.exp(-Math.pow((ph-0.18)/0.11,2))+0.42*Math.exp(-Math.pow((ph-0.40)/0.14,2));
@@ -3543,408 +3504,583 @@ const RIG=(()=>{
     g.stroke();
 
     g.font="bold 13px monospace"; g.textAlign="right";
-    g.fillStyle="#4ee08a"; g.fillText(String(Math.round(hr)),x+w-5,y+18);
-    g.fillStyle="#58c8e8"; g.fillText(String(Math.round(o.spo2||98)),x+w-5,y+h*0.70+4);
-    g.fillStyle="#e8d06a"; g.font="bold 11px monospace";
+    g.fillStyle="#52e894"; g.fillText(String(Math.round(hr)),x+w-5,y+18);
+    g.fillStyle="#60d2f0"; g.fillText(String(Math.round(o.spo2||98)),x+w-5,y+h*0.70+4);
+    g.fillStyle="#f2d974"; g.font="bold 11px monospace";
     g.fillText(`${Math.round(o.sbp||130)}/${Math.round(o.dbp||80)}`,x+w-5,y+h-6);
     g.textAlign="left";
   }
 
   function urineColor(h){
     const ch=clamp(h||0,0,1);
-    const r=Math.round(lerp(232,146,ch)), gg=Math.round(lerp(214,42,ch)), b=Math.round(lerp(126,38,ch));
+    const r=Math.round(lerp(244,162,ch)), gg=Math.round(lerp(220,52,ch)), b=Math.round(lerp(122,46,ch));
     return `rgb(${r},${gg},${b})`;
   }
 
+  // キラキラ演出＆行動キャプション吹き出し
+  function drawSparkles(g,cx,cy,t,col){
+    g.save();
+    g.fillStyle=col||"#ffe680";
+    for(let i=0;i<4;i++){
+      const ang=i*PI/2+t*1.6, dist=24+Math.sin(t*4+i)*8;
+      const sx=cx+Math.cos(ang)*dist, sy=cy+Math.sin(ang)*dist*0.7;
+      const sz=3.5+Math.sin(t*6+i*2)*2;
+      g.beginPath();
+      g.moveTo(sx,sy-sz); g.lineTo(sx+sz*0.35,sy-sz*0.35); g.lineTo(sx+sz,sy);
+      g.lineTo(sx+sz*0.35,sy+sz*0.35); g.lineTo(sx,sy+sz); g.lineTo(sx-sz*0.35,sy+sz*0.35);
+      g.lineTo(sx-sz,sy); g.lineTo(sx-sz*0.35,sy-sz*0.35); g.closePath(); g.fill();
+    }
+    g.restore();
+  }
+
+  function drawActionBubble(g,x,y,text,alpha){
+    if(!text || alpha<=0.02) return;
+    g.save();
+    g.globalAlpha=alpha;
+    g.font="bold 11px sans-serif";
+    const tw=g.measureText(text).width+22;
+    const bx=clamp(x-tw/2,12,SW-tw-12);
+    g.fillStyle="rgba(255,253,248,.94)";
+    rrect(g,bx,y-24,tw,22,11); g.fill();
+    g.strokeStyle="rgba(96,158,154,.65)"; g.lineWidth=1.3; g.stroke();
+    g.fillStyle="#2c444e"; g.textAlign="center";
+    g.fillText(text,bx+tw/2,y-9);
+    g.restore();
+  }
+
   function drawAlertBadge(g,x,y,text,t){
-    const pulse=0.82+0.18*Math.sin(t*4.8);
+    const pulse=0.84+0.16*Math.sin(t*4.8);
     g.save();
     g.font="bold 12px sans-serif";
     const tw=g.measureText(text).width+26;
-    g.fillStyle=`rgba(226,87,76,${0.24*pulse})`;
-    rrect(g,x-tw/2-5,y-18,tw+10,28,14); g.fill();
-    g.fillStyle=`rgba(214,72,62,${0.94*pulse})`;
-    rrect(g,x-tw/2,y-14,tw,21,10.5); g.fill();
-    g.fillStyle="#fff"; g.textAlign="center";
-    g.fillText(text,x,y+1);
+    g.fillStyle=`rgba(230,86,74,${0.25*pulse})`; rrect(g,x-tw/2-5,y-18,tw+10,28,14); g.fill();
+    g.fillStyle=`rgba(220,74,64,${0.95*pulse})`; rrect(g,x-tw/2,y-14,tw,21,10.5); g.fill();
+    g.fillStyle="#fff"; g.textAlign="center"; g.fillText(text,x,y+1);
     g.restore();
   }
 
   /* ============================================================
-     各シーン描画＋シーン固有の動的コレオグラフィ
+     1. 病室（入院・術前評価 / 病棟観察・排石）
+        具体的動き：回診歩行、問診・お薬/CT説明、飲水ゴクゴク、
+        病棟内歩行、疝痛発作ケア＆鎮痛投与、ストレーナー排石
      ============================================================ */
-
-  /* ---------- 1. 病室（入院・術前評価 / 病棟観察・排石） ---------- */
   function sceneWard(g,t,dt,hour,poseSpeed){
-    const bg=getCachedBg("ward",c=>{
-      paintBaseRoom(c,{w0:"#323f52",w1:"#253040",w2:"#202a39",f0:"#2d3748",f1:"#1a212c",ceilLights:[280,620]});
-      // ヘッドウォール（医療ガスアウトレット：酸素・吸引＋読書灯＋ナースコール）
-      c.fillStyle="#3c4b60"; rrect(c,188,FLOOR-182,300,32,4); c.fill();
-      c.fillStyle="#4c5d75"; c.fillRect(188,FLOOR-182,300,5);
-      // 酸素(緑)・吸引(黄)アウトレット
-      c.fillStyle="#4db884"; c.beginPath(); c.arc(240,FLOOR-166,6,0,TAU); c.fill();
-      c.fillStyle="#e2b44c"; c.beginPath(); c.arc(262,FLOOR-166,6,0,TAU); c.fill();
-      c.fillStyle="#cfd9e6"; rrect(c,284,FLOOR-173,26,14,2); c.fill();
-      // ベッド頭上読書灯の温かみある光
-      const rg=c.createRadialGradient(296,FLOOR-156,6,296,FLOOR-110,95);
-      rg.addColorStop(0,"rgba(255,232,188,.18)"); rg.addColorStop(1,"rgba(255,232,188,0)");
-      c.fillStyle=rg; c.fillRect(190,FLOOR-160,220,140);
+    const tb=timeBucket(hour);
+    const isNight=tb==="night";
+    const bg=getCachedBg("ward_"+tb,c=>{
+      if(isNight){
+        paintWarmRoom(c,{
+          w0:"#263148",w1:"#1e273a",wainscot:"#192133",rail:"#48566d",
+          f0:"#252e40",f1:"#171e2b",base:"#3a465c",
+          ceilLights:[290],ceilGlow:"rgba(255,222,168,.12)",lampBar:"rgba(255,230,180,.35)",
+          panelLine:"rgba(255,255,255,.03)",tileLine:"rgba(255,255,255,.04)",vig:"rgba(5,8,16,.38)",
+        });
+      }else{
+        paintWarmRoom(c,{
+          w0:"#f5f0e6",w1:"#ebe3d5",wainscot:"#dfd5c3",rail:"#c5a987",
+          f0:"#e2d6c3",f1:"#cbbba3",base:"#ad9374",
+          ceilLights:[280,610],ceilGlow:"rgba(255,252,240,.42)",
+        });
+      }
+      // ヘッドウォール＋読書灯
+      c.fillStyle=isNight?"#39475e":"#e5dfd4"; rrect(c,188,FLOOR-182,300,30,5); c.fill();
+      c.strokeStyle="rgba(61,51,54,.18)"; c.lineWidth=1; c.stroke();
+      c.fillStyle="#52bd8c"; c.beginPath(); c.arc(240,FLOOR-167,5.5,0,TAU); c.fill();
+      c.fillStyle="#f0ba4e"; c.beginPath(); c.arc(260,FLOOR-167,5.5,0,TAU); c.fill();
+      c.fillStyle="#ffffff"; rrect(c,280,FLOOR-174,26,14,3); c.fill();
+      // 暖かい読書灯の光
+      const rg=c.createRadialGradient(293,FLOOR-158,6,293,FLOOR-110,110);
+      rg.addColorStop(0,isNight?"rgba(255,222,155,.32)":"rgba(255,238,195,.22)");
+      rg.addColorStop(1,"rgba(255,222,155,0)");
+      c.fillStyle=rg; c.fillRect(180,FLOOR-162,240,145);
       // 患者ネームプレート
-      c.fillStyle="#1d2634"; rrect(c,380,FLOOR-174,84,16,3); c.fill();
-      c.fillStyle="rgba(210,226,242,.6)"; c.fillRect(388,FLOOR-168,52,4);
+      c.fillStyle=isNight?"#212b3d":"#ffffff"; rrect(c,382,FLOOR-174,82,16,3); c.fill();
+      c.fillStyle="#7ca8c4"; c.fillRect(390,FLOOR-168,48,4);
     });
     g.drawImage(bg,0,0);
 
     drawWallClock(g,528,108,16,hour);
-    drawWindow(g,592,66,174,132,hour,t);
-    drawCurtain(g,26,34,52,FLOOR-40,t,"#51677f");
+    drawWindow(g,592,64,174,132,hour,t);
+    drawCurtain(g,22,36,54,FLOOR-42,t,isNight?"#485d76":"#b5d6cc");
     const light={x:678,y:132};
-    const tb=timeBucket(hour);
-    const rim=tb==="day"?"rgba(220,242,255,.28)":tb==="sunset"?"rgba(255,214,168,.26)":"rgba(175,205,240,.18)";
+    const rim=isNight?"rgba(195,218,248,.22)":"rgba(255,252,240,.42)";
 
-    // 床頭台（木目＋引き出し＋ティッシュ箱＋水差し＆コップ）
-    g.fillStyle="rgba(4,8,14,.28)"; g.fillRect(92,FLOOR-1,86,6);
-    g.fillStyle="#505e70"; rrect(g,96,FLOOR-96,78,96,3); g.fill();
-    g.fillStyle="#735f4d"; rrect(g,94,FLOOR-99,82,9,2); g.fill();
-    g.strokeStyle="rgba(255,255,255,.10)"; g.lineWidth=1;
+    // 床頭台（温かみのある木目＋ティッシュ＋一輪挿し花瓶＋水差し＆コップ）
+    g.fillStyle="rgba(45,38,34,.16)"; g.fillRect(92,FLOOR-1,86,6);
+    g.fillStyle=isNight?"#505a6a":"#d8c2a6"; rrect(g,96,FLOOR-96,78,96,4); g.fill();
+    g.fillStyle=isNight?"#6b5b4d":"#c19e78"; rrect(g,94,FLOOR-99,82,9,3); g.fill();
+    g.strokeStyle="rgba(61,51,54,.22)"; g.lineWidth=1; rrect(g,96,FLOOR-96,78,96,4); g.stroke();
     g.strokeRect(102,FLOOR-82,66,24); g.strokeRect(102,FLOOR-52,66,42);
-    g.fillStyle="#a6b6c9"; g.fillRect(128,FLOOR-72,14,3); g.fillRect(128,FLOOR-34,14,3);
-    // ティッシュ箱
-    g.fillStyle="#dce5ef"; rrect(g,100,FLOOR-111,26,12,2); g.fill();
-    g.fillStyle="#f4f8fc"; g.beginPath(); g.moveTo(109,FLOOR-111); g.lineTo(114,FLOOR-121); g.lineTo(118,FLOOR-111); g.fill();
-    // 水差し（飲水促進時は液量変化＋コップ）
-    g.fillStyle="rgba(168,224,208,.80)";
-    g.beginPath(); g.ellipse(142,FLOOR-110,11,12,0,0,TAU); g.fill();
-    g.fillStyle="rgba(128,202,255,.78)"; rrect(g,135,FLOOR-126,14,14,3); g.fill();
-    g.fillStyle="rgba(225,245,255,.55)"; g.fillRect(158,FLOOR-113,11,14);
-    if(P.hydrating){
-      g.fillStyle="rgba(130,210,255,.68)"; g.fillRect(159,FLOOR-108,9,8);
-    }
+    g.fillStyle="#ffffff"; rrect(g,128,FLOOR-72,14,3,1); g.fill(); rrect(g,128,FLOOR-34,14,3,1); g.fill();
+    // ちょこんと可愛い一輪挿し（小さな花）
+    g.fillStyle="#f4e6d8"; rrect(g,102,FLOOR-116,12,17,4); g.fill();
+    g.strokeStyle="#62a876"; g.lineWidth=1.5; g.beginPath(); g.moveTo(108,FLOOR-116); g.lineTo(108,FLOOR-126); g.stroke();
+    g.fillStyle="#f79ca8"; g.beginPath(); g.arc(108,FLOOR-128,4.2,0,TAU); g.fill();
+    g.fillStyle="#ffe47a"; g.beginPath(); g.arc(108,FLOOR-128,1.8,0,TAU); g.fill();
+    // 水差しとコップ
+    g.fillStyle="rgba(165,226,220,.88)"; g.beginPath(); g.ellipse(138,FLOOR-110,11,12,0,0,TAU); g.fill();
+    g.fillStyle="rgba(116,198,246,.82)"; rrect(g,131,FLOOR-126,14,14,3); g.fill();
+    g.fillStyle="rgba(225,245,255,.70)"; g.fillRect(156,FLOOR-113,11,14);
 
     drawBed(g,215,FLOOR-52,330,{rail:true,deferRail:true,wood:true,slippers:true});
-    const ivOut=drawIVStand(g,196,94,t);
 
-    // 病室コレオグラフィ（看護師がベッドサイドへ歩いて回診・会話・記録、疝痛時は即駆け寄り！）
+    // 病室の具体的アクション判定
+    const act=ST.action;
     const post=JI>=4;
-    const pain=P.pain||0;
-    const colic=P.colic||0;
-    const asleep=pain<2.2 && post && colic<0.3;
+    const pain=P.pain||0, colic=P.colic||0;
     const urgentColic=colic>0.4;
+    const isWardWalk=(act && act.id==="wwalk");
+    const isDrinking=(act && act.id==="whydr") || (!act && P.hydrating && !urgentColic && (ST.sceneLocalT%18)>12.0 && (ST.sceneLocalT%18)<15.2);
+    const isExplainCT=(act && (act.id==="img" || act.id==="wimg"));
+    const isGiveMed=(act && (act.id==="wcolic" || act.id==="wabx" || act.id==="abx"));
+    const isExplainDoc=(act && (act.id==="hx" || act.id==="meds" || act.id==="consent" || act.id==="npo" || act.id==="stopac"));
+    const asleep=pain<2.2 && post && !urgentColic && !isWardWalk && !isDrinking && !act;
 
-    const cyc=ST.sceneLocalT%16;
-    let nurseGoalX=670, nurseFace=-1, nurseMode="idle";
-    if(urgentColic){
-      nurseGoalX=556; nurseFace=-1; nurseMode="comfort";
-    }else if(cyc<3.4){
-      nurseGoalX=568; nurseFace=-1; nurseMode="walkIn";
-    }else if(cyc<8.6){
-      nurseGoalX=568; nurseFace=-1; nurseMode="talk";
-    }else if(cyc<12.0){
-      nurseGoalX=568; nurseFace=-1; nurseMode="chart";
-    }else if(cyc<15.0){
-      nurseGoalX=672; nurseFace=1; nurseMode="walkOut";
+    const ivOut=drawIVStand(g, isWardWalk ? 430+Math.sin(ST.sceneLocalT*1.1)*95 : 196, 94, t);
+
+    // 患者が「病棟内歩行」中なら実際にベッド脇を点滴スタンドと一緒に歩く！
+    let pSkel=null;
+    if(isWardWalk){
+      // 空ベッドに掛け布団を軽くめくって表示
+      const walkU=(act.t/act.dur);
+      const px=lerp(560,680,Math.sin(walkU*PI));
+      const pFace=walkU<0.5?1:-1;
+      const pm=stepMover("wardPatWalk",560,px,pFace,48,256*0.48,dt);
+      const pw=poseWalk(pm.walkPhase,t,{strideScale:0.84, mood:"smile", armF:[PI/2-0.46,PI/2-1.15]});
+      const pp=blendPose("patient",pw,dt,9.0);
+      pSkel=drawPerson(g,{
+        x:pm.x, y:FLOOR-125, h:255, faceScale:pm.faceScale, shadowY:FLOOR+2, floorReflect:true,
+        pose:pp, cloth:"#a8d5ea", clothD:"#83b6d0", pants:true, style:"gown",
+        shoe:"#8ab3c7", age:P.age, longHair:P.sex==="F", t, seed:1.3, light, rim,
+      });
+      drawIVTube(g,ivOut,pSkel.wrF);
+      drawBedRail(g,215,FLOOR-52,330);
     }else{
-      nurseGoalX=672; nurseFace=-1; nurseMode="idle";
+      const cyc=ST.sceneLocalT%16;
+      const patientAck=(!asleep && !urgentColic && (isExplainCT||isExplainDoc||(!act && cyc>=3.4 && cyc<8.5)))?1:0;
+      const pTarget=poseSupine(t,{
+        pain, colic, asleep,
+        fever:clamp(((P.temp||36.5)-37.4)/1.4,0,1),
+        ack:patientAck,
+        propUp:(isExplainCT||isExplainDoc)?1:0,
+        drink:isDrinking?1:0,
+      });
+      const pPose=blendPose("patient",pTarget,dt,poseSpeed);
+      pSkel=drawPerson(g,{
+        x:396, y:FLOOR-74, h:258, facing:1, shadow:false,
+        pose:pPose, cloth:"#a8d5ea", clothD:"#83b6d0", pants:true, style:"gown",
+        pain, asleep, fever:clamp(((P.temp||36.5)-37.4)/1.4,0,1),
+        age:P.age, longHair:P.sex==="F", t, seed:1.3, light, rim,
+      });
+      drawIVTube(g,ivOut,vlerp(pSkel.elF,pSkel.wrF,0.65));
+      drawBlanket(g,pSkel,215,FLOOR-52,330,"#d7eef9","#9ec6dd");
+      drawBedRail(g,215,FLOOR-52,330);
+      if(isGiveMed && act.t>1.4) drawSparkles(g,390,FLOOR-125,t,"#7ee8d6");
     }
 
-    const nm=stepMover("wardNurse",670,nurseGoalX,nurseFace,46,256*0.48,dt);
-    const patientAck=(!asleep && !urgentColic && nm.moving<0.2 && Math.abs(nm.x-568)<16 && nurseMode==="talk") ? 1 : 0;
-
-    // 患者（臥床）
-    const pTarget=poseSupine(t,{pain,colic,asleep,fever:clamp(((P.temp||36.5)-37.4)/1.4,0,1),ack:patientAck});
-    const pPose=blendPose("patient",pTarget,dt,poseSpeed);
-    const pSkel=drawPerson(g,{
-      x:396, y:FLOOR-74, h:260, facing:1, shadow:false,
-      pose:pPose, cloth:"#b7d5e6", clothD:"#8eb3c8", pants:true, style:"gown",
-      pain, asleep, fever:clamp(((P.temp||36.5)-37.4)/1.4,0,1),
-      age:P.age, longHair:P.sex==="F", t, seed:1.3, light, rim,
-    });
-    drawIVTube(g,ivOut,vlerp(pSkel.elF,pSkel.wrF,0.65));
-    drawBlanket(g,pSkel,215,FLOOR-52,330,light);
-    drawBedRail(g,215,FLOOR-52,330);
-
-    // 採尿容器（血尿の色・ストレーナー）
+    // 採尿容器＋ストレーナー＋排出された小さな結石破片！
     if(P.know && P.know.hematuria){
       const ux=572;
-      g.fillStyle="rgba(4,8,14,.24)"; g.beginPath(); g.ellipse(ux+18,FLOOR+2,20,4,0,0,TAU); g.fill();
-      g.fillStyle="rgba(232,240,248,.30)"; rrect(g,ux,FLOOR-36,36,36,4); g.fill();
-      g.fillStyle=urineColor(P.hematuria); rrect(g,ux+2,FLOOR-21,32,19,2); g.fill();
-      g.strokeStyle="rgba(255,255,255,.45)"; g.lineWidth=1.3; rrect(g,ux,FLOOR-36,36,36,4); g.stroke();
+      g.fillStyle="rgba(45,38,34,.16)"; g.beginPath(); g.ellipse(ux+18,FLOOR+2,20,4,0,0,TAU); g.fill();
+      g.fillStyle="rgba(255,255,255,.55)"; rrect(g,ux,FLOOR-36,36,36,5); g.fill();
+      g.fillStyle=urineColor(P.hematuria); rrect(g,ux+2,FLOOR-21,32,19,3); g.fill();
+      g.strokeStyle="rgba(61,51,54,.36)"; g.lineWidth=1.2; rrect(g,ux,FLOOR-36,36,36,5); g.stroke();
       if(P.strainer){
-        g.fillStyle="rgba(208,222,236,.48)"; g.fillRect(ux-2,FLOOR-38,40,4);
-        g.strokeStyle="#d8e2ec"; g.lineWidth=1;
+        g.fillStyle="rgba(228,238,248,.85)"; rrect(g,ux-2,FLOOR-39,40,5,2); g.fill();
+        g.strokeStyle="#8fa4ba"; g.lineWidth=1;
         for(let i=0;i<5;i++){ g.beginPath(); g.moveTo(ux+4+i*7,FLOOR-36); g.lineTo(ux+4+i*7,FLOOR-28); g.stroke(); }
+        if((P.passed||0)>0){
+          g.fillStyle="#d4b06a"; g.beginPath(); g.arc(ux+18,FLOOR-34,3.0,0,TAU); g.fill();
+          g.strokeStyle=INK; g.lineWidth=0.7; g.stroke();
+        }
       }
-      g.fillStyle="rgba(200,218,236,.88)"; g.font="10px monospace";
-      g.fillText(P.strainer?"採尿（ストレーナー）":"採尿",ux-14,FLOOR+15);
+      g.fillStyle=isNight?"rgba(220,234,248,.90)":"#3d4b58"; g.font="bold 10px monospace";
+      g.fillText(P.strainer?"採尿（ストレーナー）":"採尿",ux-16,FLOOR+15);
     }
 
-    // 看護師（歩行⇔ベッドサイド会話・カルテ記録・疝痛ケアの滑らかなブレンド）
-    const nWalk=poseWalk(nm.walkPhase,t,{
-      strideScale:0.86,
-      armF:[PI/2-0.34,PI/2-1.36], handF:"clipboard",
-    });
-    let nStandOpts={seed:2.1, armF:[PI/2-0.34,PI/2-1.38], handF:"clipboard", armN:[PI/2-0.08,PI/2-0.34]};
-    if(nurseMode==="talk"){
-      nStandOpts={
-        seed:2.1, lean:0.12, headOff:0.16+Math.sin(t*2.1)*0.04,
-        talk:Math.abs(Math.sin(t*5.4))*0.55, glanceX:0.16, glanceY:0.15,
+    // 看護師コレオグラフィ
+    const cyc=ST.sceneLocalT%16;
+    let nGoalX=670, nFace=-1, nMode="idle";
+    if(isWardWalk){ nGoalX=520; nFace=1; nMode="cheer"; }
+    else if(urgentColic || isGiveMed){ nGoalX=552; nFace=-1; nMode=isGiveMed?"giveMed":"comfort"; }
+    else if(isExplainCT){ nGoalX=558; nFace=-1; nMode="explainCT"; }
+    else if(isExplainDoc){ nGoalX=560; nFace=-1; nMode="talk"; }
+    else if(cyc<3.4){ nGoalX=568; nFace=-1; nMode="walkIn"; }
+    else if(cyc<8.6){ nGoalX=568; nFace=-1; nMode="talk"; }
+    else if(cyc<12.0){ nGoalX=568; nFace=-1; nMode="chart"; }
+    else if(cyc<15.0){ nGoalX=672; nFace=1; nMode="walkOut"; }
+    else{ nGoalX=672; nFace=-1; nMode="idle"; }
+
+    const nm=stepMover("wardNurse",670,nGoalX,nFace,48,255*0.48,dt);
+    const nWalk=poseWalk(nm.walkPhase,t,{strideScale:0.86, armF:[PI/2-0.34,PI/2-1.36], handF:"clipboard"});
+    let nOpts={seed:2.1, armF:[PI/2-0.34,PI/2-1.38], handF:"clipboard", armN:[PI/2-0.08,PI/2-0.34], mood:"smile"};
+    if(nMode==="talk" || nMode==="cheer"){
+      nOpts={
+        seed:2.1, lean:0.10, headOff:0.14+Math.sin(t*2.2)*0.04,
+        talk:Math.abs(Math.sin(t*5.6))*0.55, glanceX:0.18, glanceY:0.12, mood:"happy",
         armF:[PI/2-0.36,PI/2-1.42], handF:"clipboard",
-        armN:[PI/2-0.30+Math.sin(t*1.9)*0.06, PI/2-0.96+Math.sin(t*2.5)*0.08],
+        armN:[PI/2-0.32+Math.sin(t*2.0)*0.07, PI/2-1.02+Math.sin(t*2.6)*0.08],
       };
-    }else if(nurseMode==="chart"){
-      const wr=Math.sin(t*7.8)*0.04;
-      nStandOpts={
-        seed:2.1, lean:0.06, headOff:0.26, glanceY:0.25,
+    }else if(nMode==="explainCT"){
+      nOpts={
+        seed:2.1, lean:0.12, headOff:0.14, talk:Math.abs(Math.sin(t*5.4))*0.5, mood:"smile",
+        armF:[PI/2-0.54,PI/2-1.36], handF:"tablet",
+        armN:[PI/2-0.40,PI/2-1.26+Math.sin(t*3)*0.05],
+      };
+    }else if(nMode==="giveMed"){
+      nOpts={
+        seed:2.1, lean:0.18, headOff:0.18, mood:"calm",
+        armF:[PI/2-0.34,PI/2-1.24],
+        armN:[PI/2-0.66,PI/2-1.28+Math.sin(t*4)*0.04], handN:"syringe",
+      };
+    }else if(nMode==="chart"){
+      nOpts={
+        seed:2.1, lean:0.06, headOff:0.24, glanceY:0.22, mood:"calm",
         armF:[PI/2-0.42,PI/2-1.46], handF:"clipboard",
-        armN:[PI/2-0.48,PI/2-1.38+wr], handN:"pen",
-        shoulderYaw:0.20,
+        armN:[PI/2-0.48,PI/2-1.38+Math.sin(t*7.8)*0.04], handN:"pen", shoulderYaw:0.20,
       };
-    }else if(nurseMode==="comfort"){
-      nStandOpts={
-        seed:2.1, lean:0.24, headOff:0.22,
-        talk:Math.abs(Math.sin(t*4.2))*0.45, glanceX:0.20, glanceY:0.22,
-        armF:[PI/2-0.52,PI/2-1.18],
-        armN:[PI/2-0.66+Math.sin(t*2.2)*0.04, PI/2-1.02+Math.sin(t*2.2)*0.05],
-        shoulderYaw:0.24,
+    }else if(nMode==="comfort"){
+      nOpts={
+        seed:2.1, lean:0.22, headOff:0.20, talk:Math.abs(Math.sin(t*4.4))*0.45, mood:"calm",
+        armF:[PI/2-0.52,PI/2-1.18], armN:[PI/2-0.66+Math.sin(t*2.2)*0.04, PI/2-1.02], shoulderYaw:0.24,
       };
     }
-    const nStand=poseStand(t,nStandOpts);
-    const nPose=blendPose("wardNurse",mixPoses(nStand,nWalk,nm.moving),dt,9.0);
+    const nPose=blendPose("wardNurse",mixPoses(poseStand(t,nOpts),nWalk,nm.moving),dt,9.0);
     drawPerson(g,{
-      x:nm.x, y:FLOOR-130, h:256, faceScale:nm.faceScale, shadowY:FLOOR+2, floorReflect:true,
-      pose:nPose, cloth:"#4a9690", clothD:"#367670",
-      pantsCol:"#3a6670", pantsColD:"#2c5058", pants:true, style:"scrub", stethoscope:true,
-      shoe:"#ebf1f6", shoeD:"#cfdbe6",
-      skin:"#f0d0b0", hair:"#241c17", longHair:true, bun:true, cap:"#6fb8b0",
+      x:nm.x, y:FLOOR-125, h:254, faceScale:nm.faceScale, shadowY:FLOOR+2, floorReflect:true,
+      pose:nPose, cloth:"#69bdb3", clothD:"#4d9c93",
+      pantsCol:"#eef5f5", pantsColD:"#d2e0e0", pants:true, style:"scrub", stethoscope:true,
+      shoe:"#ffffff", shoeD:"#dde6ee",
+      skin:"#fde0ca", hair:"#45342d", longHair:true, bun:true, cap:"#f7fbfb",
       t, seed:2.1, light, rim,
     });
 
-    if(urgentColic){
-      drawAlertBadge(g,400,FLOOR-174,"疝痛発作",t);
+    if(urgentColic) drawAlertBadge(g,400,FLOOR-176,"疝痛発作",t);
+    if(act && act.label){
+      const a=smoothstep(0,0.25,act.t)*(1-smoothstep(act.dur-0.4,act.dur,act.t));
+      drawActionBubble(g,470,FLOOR-182,act.label,a);
+    }else if(isDrinking){
+      drawActionBubble(g,380,FLOOR-166,"水分補給中",0.9);
     }
   }
 
-  /* ---------- 2. 処置室（術前処置） ---------- */
+  /* ============================================================
+     2. 処置室（術前処置）
+        具体的動き：カーテン閉鎖＆着替えアニメーション（服の着脱シルエット→
+        着替え完了キラキラ）、駆血帯＆消毒＆点滴確保、血圧マンシェット測定、坐薬処置
+     ============================================================ */
   function scenePrep(g,t,dt,hour,poseSpeed){
     const bg=getCachedBg("prep",c=>{
-      paintBaseRoom(c,{w0:"#354256",w1:"#283344",w2:"#222d3d",f0:"#2e3848",f1:"#1c2430",ceilLights:[240,560]});
-      // 壁掛けガラス医療棚
-      c.fillStyle="#3e4f66"; rrect(c,76,72,112,86,4); c.fill();
-      c.fillStyle="rgba(180,215,238,.12)"; c.fillRect(82,78,46,74); c.fillRect(134,78,48,74);
-      c.strokeStyle="rgba(220,236,250,.22)"; c.lineWidth=1; c.strokeRect(82,78,46,74); c.strokeRect(134,78,48,74);
-      c.fillStyle="#52657e"; c.fillRect(82,114,100,3);
-      // 棚の中の薬瓶・ガーゼパック
-      c.fillStyle="#7cc7bc"; rrect(c,88,92,12,21,2); c.fill();
-      c.fillStyle="#c9d7e6"; rrect(c,104,96,18,17,2); c.fill();
-      c.fillStyle="#8ab4d8"; rrect(c,140,94,14,19,2); c.fill();
-      c.fillStyle="#e2e9f0"; rrect(c,158,100,18,13,2); c.fill();
-      c.fillStyle="#dce5ef"; rrect(c,88,128,28,18,2); c.fill();
+      paintWarmRoom(c,{
+        w0:"#eef5f3",w1:"#dfece8",wainscot:"#cfe2dd",rail:"#9fc2b9",
+        f0:"#dce5e3",f1:"#c2d2cf",base:"#8da9a3",
+        ceilLights:[240,560],ceilGlow:"rgba(255,255,250,.45)",
+      });
+      // 明るいガラス医療棚
+      c.fillStyle="#ffffff"; rrect(c,74,72,114,88,5); c.fill();
+      c.strokeStyle="rgba(61,51,54,.24)"; c.lineWidth=1.1; c.stroke();
+      c.fillStyle="rgba(166,220,235,.22)"; c.fillRect(80,78,48,76); c.fillRect(134,78,48,76);
+      c.fillStyle="#c9d8d5"; c.fillRect(80,115,102,3);
+      c.fillStyle="#7bd4c6"; rrect(c,88,92,13,22,2); c.fill();
+      c.fillStyle="#f2a79b"; rrect(c,105,96,17,18,2); c.fill();
+      c.fillStyle="#8bc5eb"; rrect(c,140,94,14,20,2); c.fill();
+      c.fillStyle="#ffe299"; rrect(c,158,100,18,14,2); c.fill();
+      c.fillStyle="#eef4f8"; rrect(c,88,128,28,18,2); c.fill();
       c.fillStyle="#8ad5c3"; rrect(c,142,126,26,20,2); c.fill();
-      // 手指消毒ディスペンサー＋針捨てBOX
-      c.fillStyle="#dde6ef"; rrect(c,292,144,18,32,3); c.fill();
-      c.fillStyle="#d46358"; rrect(c,322,148,22,28,3); c.fill();
-      c.fillStyle="#f2d675"; c.fillRect(322,148,22,5);
+      // アルコール消毒＆針捨てBOX
+      c.fillStyle="#ffffff"; rrect(c,290,144,18,32,3); c.fill();
+      c.strokeStyle="rgba(61,51,54,.24)"; c.stroke();
+      c.fillStyle="#ec7b6e"; rrect(c,320,148,22,28,3); c.fill();
+      c.fillStyle="#ffe078"; c.fillRect(320,148,22,6);
     });
     g.drawImage(bg,0,0);
 
     drawWallClock(g,574,104,15,hour);
-    drawWindow(g,636,74,144,114,hour,t);
+    drawWindow(g,636,72,144,114,hour,t);
     const light={x:708,y:130};
-    const rim="rgba(225,244,255,.26)";
+    const rim="rgba(255,253,245,.42)";
 
-    // ステンレス器材ワゴン（膿盆・坐薬・留置針セット・手袋箱）
-    g.fillStyle="rgba(4,8,14,.28)"; g.beginPath(); g.ellipse(139,FLOOR+2,49,6,0,0,TAU); g.fill();
-    g.fillStyle="#6c7f96";
-    g.fillRect(99,FLOOR-82,5,78); g.fillRect(174,FLOOR-82,5,78);
-    const wg=g.createLinearGradient(92,FLOOR-90,186,FLOOR-80);
-    wg.addColorStop(0,"#8498b0"); wg.addColorStop(1,"#576a82");
-    g.fillStyle=wg; rrect(g,92,FLOOR-90,94,10,2); g.fill();
-    g.fillStyle="#5d7088"; rrect(g,95,FLOOR-46,88,8,2); g.fill();
-    g.fillStyle="#222d3c";
-    g.beginPath(); g.arc(102,FLOOR-2,4.2,0,TAU); g.arc(176,FLOOR-2,4.2,0,TAU); g.fill();
-    // トレイ器材
-    g.fillStyle="#dce4ed"; rrect(g,100,FLOOR-98,30,8,2); g.fill();  // 坐薬
-    g.fillStyle="#8ad5c3"; rrect(g,134,FLOOR-98,34,8,2); g.fill();  // 留置針セット
-    g.fillStyle="#f4f8fc"; g.beginPath(); g.arc(176,FLOOR-94,4.2,0,TAU); g.fill(); // 消毒綿
-    g.fillStyle="#8cbfe0"; rrect(g,104,FLOOR-62,36,16,2); g.fill(); // グローブ箱
+    // ステンレス器材ワゴン（坐薬・留置針・消毒綿・グローブ箱・脱衣カゴ）
+    g.fillStyle="rgba(45,38,34,.16)"; g.beginPath(); g.ellipse(139,FLOOR+2,49,6,0,0,TAU); g.fill();
+    g.fillStyle="#8fa2b4"; g.fillRect(99,FLOOR-82,5,78); g.fillRect(174,FLOOR-82,5,78);
+    g.fillStyle="#d8e3ec"; rrect(g,92,FLOOR-90,94,10,3); g.fill();
+    g.strokeStyle="rgba(61,51,54,.26)"; g.lineWidth=1; g.stroke();
+    g.fillStyle="#c2d1de"; rrect(g,95,FLOOR-46,88,8,2); g.fill();
+    g.fillStyle="#526070"; g.beginPath(); g.arc(102,FLOOR-2,4.2,0,TAU); g.arc(176,FLOOR-2,4.2,0,TAU); g.fill();
+    g.fillStyle="#ffffff"; rrect(g,100,FLOOR-98,30,8,2); g.fill();    // 坐薬パック
+    g.fillStyle="#7ad4c2"; rrect(g,134,FLOOR-98,34,8,2); g.fill();    // 留置針キット
+    g.fillStyle="#ffffff"; g.beginPath(); g.arc(176,FLOOR-94,4.2,0,TAU); g.fill();
+    g.fillStyle="#9ad0f0"; rrect(g,104,FLOOR-62,36,16,3); g.fill();   // ニトリルグローブ箱
 
-    // 処置台
-    drawBed(g,250,FLOOR-56,280,{sheet:"#e8eef4"});
+    // 処置台＋着替え用カゴ（着替え前：青い術衣が畳まれている／着替え後：脱いだ私服が入る！）
+    drawBed(g,250,FLOOR-56,280,{sheet:"#ffffff"});
+    // ベッド足元脇の脱衣カゴ
+    g.fillStyle="#d9c09e"; rrect(g,268,FLOOR-34,42,32,5); g.fill();
+    g.strokeStyle="rgba(61,51,54,.28)"; g.lineWidth=1; g.stroke();
+    g.fillStyle=P.gown?"#b89e86":"#9ed0e8"; // 着替え前は術衣、着替え後は脱いだ私服！
+    rrect(g,273,FLOOR-42,32,12,4); g.fill();
+
     const ivOut=drawIVStand(g,214,90,t);
 
-    // 処置室の動的コレオグラフィ（14秒周期：接近して前腕処置→点滴滴下確認→会話・バイタル確認）
-    const cyc=ST.sceneLocalT%14;
-    let nGoalX=538, nMode="stand";
-    if(cyc<2.2){ nGoalX=496; nMode="stepIn"; }
-    else if(cyc<7.0){ nGoalX=496; nMode="ivCare"; }
-    else if(cyc<10.2){ nGoalX=526; nMode="checkIV"; }
+    // 具体的な処置アクション制御
+    const act=ST.action;
+    const isChanging=(act && (act.id==="gown" || act.id==="premed"));
+    const isIVProc=(act && act.id==="iv");
+    const isVitals=(act && act.id==="vitals");
+
+    // 着替え・坐薬処置時のカーテン開閉（0..0.7s閉じる → 0.7..3.1s処置/着替え → 3.1..4.2s開く）
+    let targetCurtain=0;
+    let showGown=!!P.gown;
+    let smoothSleeve=0;
+    if(isChanging){
+      if(act.t<0.75) targetCurtain=smoothstep(0,0.75,act.t);
+      else if(act.t<3.0) targetCurtain=1;
+      else targetCurtain=1-smoothstep(3.0,3.8,act.t);
+      // 着替えの真ん中（カーテン閉鎖中）で衣服が切り替わる！
+      if(act.id==="gown" && act.t<1.9) showGown=false;
+      if(act.id==="gown" && act.t>=3.1) smoothSleeve=1;
+    }
+    ST.gownCurtain=lerp(ST.gownCurtain,targetCurtain,1-Math.exp(-12*dt));
+
+    // アクション未実行時の通常循環（血圧チェック → 点滴/前腕確認 → 会話）
+    const cyc=ST.sceneLocalT%15;
+    let nGoalX=538, nMode="talk";
+    if(isChanging){ nGoalX=590; nMode="waitPrivacy"; }
+    else if(isIVProc){ nGoalX=492; nMode="ivProc"; }
+    else if(isVitals){ nGoalX=496; nMode="vitals"; }
+    else if(cyc<4.8){ nGoalX=496; nMode="ivCare"; }
+    else if(cyc<9.2){ nGoalX=498; nMode="vitals"; }
+    else if(cyc<11.8){ nGoalX=526; nMode="checkIV"; }
     else{ nGoalX=542; nMode="talk"; }
 
-    const nm=stepMover("prepNurse",538,nGoalX,-1,44,256*0.48,dt);
-    const doingIV=(nMode==="ivCare" && nm.moving<0.25);
+    const nm=stepMover("prepNurse",538,nGoalX,-1,46,254*0.48,dt);
+    const activeIV=(nMode==="ivProc" || nMode==="ivCare") && nm.moving<0.25;
+    const activeVitals=(nMode==="vitals") && nm.moving<0.25;
     const talking=(nMode==="talk" && nm.moving<0.25);
 
-    // 患者（処置台マット上に着座・処置に連動して腕を差し出し視線を向ける）
+    // 患者（処置台にしっかり着座）
     const pain=P.pain||0;
+    const wince=(isIVProc && act.t>1.8 && act.t<3.2);
     const pTarget=poseSitEdge(t,{
-      pain, hasIV:!!P.iv,
-      holdOut:doingIV?1:0,
-      lookArm:doingIV?1:0,
+      pain, hasIV:!!P.iv || activeIV,
+      holdOut:(activeIV || activeVitals)?1:0,
+      lookArm:(activeIV || activeVitals)?1:0,
+      smoothSleeve,
+      wince,
       nod:talking?Math.sin(t*2.8)*0.06:0,
       talk:talking?Math.abs(Math.sin(t*4.8))*0.35:0,
+      mood:smoothSleeve>0.2?"happy":wince?"wince":"smile",
     });
     const pPose=blendPose("patient",pTarget,dt,poseSpeed);
-    g.fillStyle="rgba(16,26,40,.22)";
-    g.beginPath(); g.ellipse(402,FLOOR-72,32,5,0,0,TAU); g.fill();
+    g.fillStyle="rgba(45,38,34,.14)"; g.beginPath(); g.ellipse(402,FLOOR-72,32,5,0,0,TAU); g.fill();
     const pSkel=drawPerson(g,{
-      x:388, y:FLOOR-84, h:258, facing:1, shadow:false,
+      x:388, y:FLOOR-84, h:254, facing:1, shadow:false,
       pose:pPose,
-      cloth:P.gown?"#aad0e3":"#c2cbd9", clothD:P.gown?"#84adc2":"#96a0b0",
-      pantsCol:P.gown?"#9bc1d6":"#5a677c", pantsColD:P.gown?"#7da3b8":"#444f62",
-      pants:true, style:P.gown?"gown":"casual", sleeve:P.gown?true:"long",
+      cloth:showGown?"#a8d5ea":"#d8bea6", clothD:showGown?"#83b6d0":"#b99d84",
+      pantsCol:showGown?"#98c7df":"#5e6e82", pantsColD:showGown?"#78a9c2":"#475566",
+      pants:true, style:showGown?"gown":"casual", sleeve:showGown?true:"long",
+      bpCuff:activeVitals?t:0,
+      tourniquet:(isIVProc && act.t>0.6 && act.t<3.6),
       pain, age:P.age, longHair:P.sex==="F", t, seed:1.3, light, rim,
     });
-    drawIVTube(g,ivOut,vlerp(pSkel.elN,pSkel.wrN,0.58));
+    if(P.iv || (isIVProc && act.t>2.6)){
+      drawIVTube(g,ivOut,vlerp(pSkel.elN,pSkel.wrN,0.58));
+    }
 
-    // 処置する看護師（ニトリル手袋装着・歩行〜処置〜点滴確認）
+    // 着替え／坐薬処置のカーテン演出（閉鎖中はシルエット＆キラキラ！）
+    if(ST.gownCurtain>0.02){
+      const cw=195*ST.gownCurtain;
+      const cx=300;
+      g.fillStyle="#8fa5a0"; g.fillRect(296,42,204,5);
+      const cg=g.createLinearGradient(cx,47,cx+cw,47);
+      cg.addColorStop(0,"#bce0d6"); cg.addColorStop(0.5,"#d6efe8"); cg.addColorStop(1,"#a8d0c5");
+      g.fillStyle=cg;
+      rrect(g,cx,47,cw,FLOOR-56,4); g.fill();
+      g.strokeStyle="rgba(61,51,54,.24)"; g.lineWidth=1.1; g.stroke();
+      // ひだライン
+      g.strokeStyle="rgba(85,126,116,.24)"; g.lineWidth=1.2;
+      for(let i=1;i<6;i++){
+        const px=cx+(cw*i)/6;
+        g.beginPath(); g.moveTo(px,49); g.lineTo(px,FLOOR-11); g.stroke();
+      }
+      // カーテン越しの可愛い着替えモーションシルエット（腕を上げて着替える動き！）
+      if(ST.gownCurtain>0.85 && isChanging){
+        const wiggle=Math.sin(t*7.5)*6;
+        g.fillStyle="rgba(76,112,108,.18)";
+        g.beginPath(); g.arc(392+wiggle*0.4,FLOOR-192,16,0,TAU); g.fill();
+        g.beginPath(); g.ellipse(392,FLOOR-142,24+Math.abs(wiggle)*0.7,34,0,0,TAU); g.fill();
+        drawSparkles(g,392,FLOOR-168,t,"#ffffff");
+      }
+    }
+    if(smoothSleeve>0.2) drawSparkles(g,392,FLOOR-168,t,"#ffe67a");
+
+    // 処置室看護師
     const nWalk=poseWalk(nm.walkPhase,t,{strideScale:0.82});
-    let nOpts={seed:3.4, armF:[PI/2-0.16,PI/2-0.54], armN:[PI/2-0.14,PI/2-0.46]};
-    if(doingIV){
-      const w=Math.sin(t*3.2)*0.045;
+    let nOpts={seed:3.4, armF:[PI/2-0.16,PI/2-0.54], armN:[PI/2-0.14,PI/2-0.46], mood:"smile"};
+    if(activeIV){
+      const w=Math.sin(t*3.6)*0.05;
       nOpts={
-        seed:3.4, lean:0.16, headOff:0.24, glanceX:0.18, glanceY:0.25,
-        armF:[PI/2-0.60, PI/2-1.12+w], handF:"swab",
-        armN:[PI/2-0.52, PI/2-1.02-w*0.8],
-        shoulderYaw:0.24,
+        seed:3.4, lean:0.16, headOff:0.22, glanceX:0.18, glanceY:0.22, mood:"calm",
+        armF:[PI/2-0.60, PI/2-1.12+w], handF:(isIVProc && act.t>1.8)?"syringe":"swab",
+        armN:[PI/2-0.52, PI/2-1.02-w*0.8], shoulderYaw:0.24,
+      };
+    }else if(activeVitals){
+      nOpts={
+        seed:3.4, lean:0.12, headOff:0.18, glanceX:0.18, glanceY:0.16, mood:"smile",
+        armF:[PI/2-0.46, PI/2-1.22], handF:"clipboard",
+        armN:[PI/2-0.56, PI/2-1.16+Math.sin(t*3)*0.04], handN:"thermo",
       };
     }else if(nMode==="checkIV"){
       nOpts={
-        seed:3.4, lean:0.04, headOff:-0.20, glanceX:0.14, glanceY:-0.24,
-        armF:[PI/2-0.24,PI/2-0.78],
-        armN:[PI/2-0.62,PI/2-1.46+Math.sin(t*2.4)*0.03],
+        seed:3.4, lean:0.04, headOff:-0.18, glanceY:-0.22, mood:"calm",
+        armF:[PI/2-0.24,PI/2-0.78], armN:[PI/2-0.64,PI/2-1.46+Math.sin(t*2.4)*0.03],
       };
     }else if(talking){
       nOpts={
-        seed:3.4, lean:0.07, headOff:0.08+Math.sin(t*2.4)*0.04,
-        talk:Math.abs(Math.sin(t*5.6))*0.52, glanceX:0.18,
+        seed:3.4, lean:0.06, headOff:0.08+Math.sin(t*2.4)*0.04,
+        talk:Math.abs(Math.sin(t*5.6))*0.52, mood:"happy",
         armF:[PI/2-0.34,PI/2-1.32], handF:"clipboard",
-        armN:[PI/2-0.28+Math.sin(t*2.0)*0.06, PI/2-0.96+Math.sin(t*2.4)*0.07],
+        armN:[PI/2-0.30+Math.sin(t*2.0)*0.06, PI/2-0.96+Math.sin(t*2.4)*0.07],
+      };
+    }else if(nMode==="waitPrivacy"){
+      nOpts={
+        seed:3.4, headOff:0.06, mood:"smile",
+        armF:[PI/2-0.30,PI/2-1.26], handF:"clipboard",
+        armN:[PI/2-0.18,PI/2-0.88],
       };
     }
     const nPose=blendPose("prepNurse",mixPoses(poseStand(t,nOpts),nWalk,nm.moving),dt,9.0);
     drawPerson(g,{
-      x:nm.x, y:FLOOR-130, h:256, faceScale:nm.faceScale, shadowY:FLOOR+2, floorReflect:true,
-      pose:nPose, cloth:"#4a9690", clothD:"#367670",
-      pantsCol:"#3a6670", pantsColD:"#2c5058", pants:true, style:"scrub", gloved:doingIV,
-      shoe:"#ebf1f6", shoeD:"#cfdbe6",
-      skin:"#f0d0b0", hair:"#241c17", longHair:true, bun:true, cap:"#6fb8b0",
+      x:nm.x, y:FLOOR-125, h:254, faceScale:nm.faceScale, shadowY:FLOOR+2, floorReflect:true,
+      pose:nPose, cloth:"#69bdb3", clothD:"#4d9c93",
+      pantsCol:"#eef5f5", pantsColD:"#d2e0e0", pants:true, style:"scrub", gloved:activeIV,
+      shoe:"#ffffff", shoeD:"#dde6ee",
+      skin:"#fde0ca", hair:"#45342d", longHair:true, bun:true, cap:"#f7fbfb",
       t, seed:3.4, light, rim,
     });
+
+    if(act && act.label){
+      const a=smoothstep(0,0.22,act.t)*(1-smoothstep(act.dur-0.38,act.dur,act.t));
+      const lbl=(act.id==="gown" && act.t>=3.0)?"お着替え完了！":act.label;
+      drawActionBubble(g,445,FLOOR-224,lbl,a);
+    }else if(activeVitals){
+      drawActionBubble(g,445,FLOOR-220,`バイタル測定 ${P.temp.toFixed(1)}℃ / ${Math.round(P.sbp)}-${Math.round(P.dbp)}`,0.88);
+    }
   }
 
-  /* ---------- 3. ESWL室（入室・体位・カップリング / 破砕） ---------- */
+  /* ============================================================
+     3. ESWL室（入室・体位・カップリング / 破砕）
+        具体的動き：ジェルボトル塗布＆水クッション上昇密着、モニタ装着、
+        タイムアウト確認、Cアーム微動、鉛エプロンスタッフ操作
+     ============================================================ */
   function sceneOR(g,t,dt,poseSpeed){
-    const bg=getCachedBg("or",c=>{
-      paintBaseRoom(c,{w0:"#212c3c",w1:"#17202d",w2:"#131b26",f0:"#212938",f1:"#131923",base:"#2c384a",ceilLights:[180,640]});
-      // 操作室の鉛ガラス観察窓（背面の奥行き演出）
-      c.fillStyle="#324156"; rrect(c,176,74,166,78,4); c.fill();
-      const wg=c.createLinearGradient(182,80,182,146);
-      wg.addColorStop(0,"#142030"); wg.addColorStop(1,"#0d1522");
-      c.fillStyle=wg; c.fillRect(182,80,154,66);
-      // 観察窓の奥にうっすら光るコンソール画面
-      c.fillStyle="rgba(68,180,170,.22)"; c.fillRect(202,114,32,20);
-      c.fillStyle="rgba(90,150,210,.20)"; c.fillRect(242,116,28,18);
-      c.strokeStyle="rgba(180,220,245,.12)"; c.lineWidth=1;
-      c.beginPath(); c.moveTo(192,140); c.lineTo(230,84); c.stroke();
-      // 操作コンソール（左側）
-      c.fillStyle="#2a3648"; rrect(c,42,FLOOR-116,56,116,4); c.fill();
-      c.fillStyle="#3b4c63"; rrect(c,38,FLOOR-122,66,10,2); c.fill();
-      c.fillStyle="#121c29"; rrect(c,48,FLOOR-156,48,32,3); c.fill();
-      c.fillStyle="#285866"; c.fillRect(52,FLOOR-152,40,24);
+    const bg=getCachedBg("or_v3",c=>{
+      paintWarmRoom(c,{
+        w0:"#dde8f0",w1:"#cad9e4",wainscot:"#b7cbd9",rail:"#7ea4bd",
+        f0:"#cfdbe3",f1:"#b3c4d0",base:"#7c96aa",
+        ceilLights:[180,640],ceilGlow:"rgba(255,255,255,.45)",
+      });
+      // 操作室観察窓
+      c.fillStyle="#5f758a"; rrect(c,174,72,168,78,5); c.fill();
+      const wg=c.createLinearGradient(180,78,180,144);
+      wg.addColorStop(0,"#1f3044"); wg.addColorStop(1,"#132030");
+      c.fillStyle=wg; c.fillRect(180,78,156,66);
+      c.fillStyle="rgba(96,214,200,.34)"; c.fillRect(200,112,34,22);
+      c.fillStyle="rgba(120,185,245,.30)"; c.fillRect(242,114,30,20);
+      c.strokeStyle="rgba(255,255,255,.16)"; c.lineWidth=1.2;
+      c.beginPath(); c.moveTo(192,138); c.lineTo(234,82); c.stroke();
+      // 左側操作コンソール（クリーンホワイト×ブルー）
+      c.fillStyle="#eef4f8"; rrect(c,40,FLOOR-118,58,118,5); c.fill();
+      c.strokeStyle="rgba(61,51,54,.24)"; c.lineWidth=1; c.stroke();
+      c.fillStyle="#9cb8cc"; rrect(c,36,FLOOR-124,66,10,3); c.fill();
+      c.fillStyle="#182738"; rrect(c,46,FLOOR-158,48,32,4); c.fill();
+      c.fillStyle="#2d6e7e"; c.fillRect(50,FLOOR-154,40,24);
     });
     g.drawImage(bg,0,0);
 
-    const light={x:398,y:62};
-    const rim="rgba(255,248,220,.32)";
+    const light={x:398,y:60};
+    const rim="rgba(255,252,235,.46)";
+    const act=ST.action;
+    const isCoupling=(act && act.id==="couple");
+    const isAttachingMon=(act && act.id==="monitor");
+    const isTimeout=(act && act.id==="timeout");
 
-    // 壁面「X線照射」警告灯（照射・稼働時アンバー点灯）
+    // X線照射ランプ
     const xrayOn=!!(S && (S.fluoro || S.flash>0));
-    g.fillStyle=xrayOn?"rgba(244,168,54,.92)":"#2b3646";
-    rrect(g,520,86,78,22,4); g.fill();
-    g.strokeStyle="#4b5e76"; g.lineWidth=1.2; g.stroke();
-    g.fillStyle=xrayOn?"#1b1408":"rgba(170,190,210,.50)";
-    g.font="bold 10px monospace"; g.textAlign="center";
-    g.fillText("X-RAY / X線",559,101); g.textAlign="left";
+    g.fillStyle=xrayOn?"#f5a638":"#e6eef4";
+    rrect(g,520,84,82,22,5); g.fill();
+    g.strokeStyle="rgba(61,51,54,.28)"; g.lineWidth=1.1; g.stroke();
+    g.fillStyle=xrayOn?"#2c1b06":"#6c7f92";
+    g.font="bold 10px monospace"; g.textAlign="center"; g.fillText("X-RAY / X線",561,99); g.textAlign="left";
 
-    // 左操作コンソールの動的UI表示
-    const scanY=FLOOR-150+((t*14)%18);
-    g.strokeStyle="rgba(90,230,210,.55)"; g.lineWidth=1;
-    g.beginPath(); g.moveTo(54,scanY); g.lineTo(90,scanY); g.stroke();
+    // コンソール走査線
+    const scanY=FLOOR-152+((t*14)%18);
+    g.strokeStyle="rgba(110,242,224,.75)"; g.lineWidth=1.2;
+    g.beginPath(); g.moveTo(52,scanY); g.lineTo(88,scanY); g.stroke();
 
-    // 無影灯（関節アーム＋多灯LEDハウジング＋照射光コーン）
-    g.fillStyle="#35465d"; g.fillRect(392,0,12,42);
+    // 無影灯＋暖かいスポット光
+    g.fillStyle="#7f96ab"; g.fillRect(392,0,12,42);
     const lg=g.createLinearGradient(346,64,346,FLOOR);
-    lg.addColorStop(0,"rgba(255,250,218,.18)");
-    lg.addColorStop(0.62,"rgba(255,248,215,.06)");
-    lg.addColorStop(1,"rgba(255,248,215,0)");
+    lg.addColorStop(0,"rgba(255,252,224,.34)");
+    lg.addColorStop(0.65,"rgba(255,252,224,.10)");
+    lg.addColorStop(1,"rgba(255,252,224,0)");
     g.fillStyle=lg;
-    g.beginPath(); g.moveTo(344,64); g.lineTo(452,64); g.lineTo(556,FLOOR); g.lineTo(240,FLOOR); g.closePath(); g.fill();
-    g.fillStyle="#889eb6"; g.beginPath(); g.ellipse(398,53,60,17,0,0,TAU); g.fill();
-    g.fillStyle="#fffce6"; g.beginPath(); g.ellipse(398,60,46,7.5,0,0,TAU); g.fill();
-    g.fillStyle="rgba(255,240,180,.9)";
-    for(let i=-2;i<=2;i++){ g.beginPath(); g.arc(398+i*15,60,2.5,0,TAU); g.fill(); }
+    g.beginPath(); g.moveTo(344,64); g.lineTo(452,64); g.lineTo(558,FLOOR); g.lineTo(238,FLOOR); g.closePath(); g.fill();
+    g.fillStyle="#eef4f8"; g.beginPath(); g.ellipse(398,53,60,17,0,0,TAU); g.fill();
+    g.strokeStyle="rgba(61,51,54,.26)"; g.lineWidth=1; g.stroke();
+    g.fillStyle="#fffbe0"; g.beginPath(); g.ellipse(398,60,46,7.5,0,0,TAU); g.fill();
 
-    // Cアーム（テーブル背面・わずかな位置合わせ微動）
+    // Cアーム（白とブルーの清潔な現代ESWL装置）
     const ty=FLOOR-72, headX=430;
-    const cArmDrift=P.coupled?0:Math.sin(t*0.65)*0.035;
+    const cArmDrift=P.coupled?0:Math.sin(t*0.65)*0.032;
     g.save();
     g.translate(headX,ty-14); g.rotate(cArmDrift); g.translate(-headX,-(ty-14));
-    g.strokeStyle="#586e8e"; g.lineWidth=14; g.lineCap="round";
+    g.strokeStyle="#8aa6be"; g.lineWidth=14; g.lineCap="round";
     g.beginPath(); g.arc(headX,ty-14,142,PI*1.12,PI*1.88); g.stroke();
-    g.strokeStyle="rgba(255,255,255,.16)"; g.lineWidth=2.5;
-    g.beginPath(); g.arc(headX,ty-14,146,PI*1.18,PI*1.82); g.stroke();
-    // 上部イメージインテンシファイア
-    g.fillStyle="#42536b"; rrect(g,headX-30,ty-180,60,30,5); g.fill();
-    g.fillStyle="#667c99"; g.fillRect(headX-22,ty-150,44,6);
-    // 左側X線管球ハウジング
-    g.fillStyle="#667b98"; rrect(g,headX-162,ty-66,22,34,4); g.fill();
+    g.strokeStyle="#eef5fa"; g.lineWidth=4;
+    g.beginPath(); g.arc(headX,ty-14,144,PI*1.16,PI*1.84); g.stroke();
+    g.fillStyle="#e2ecf4"; rrect(g,headX-30,ty-180,60,30,6); g.fill();
+    g.strokeStyle="rgba(61,51,54,.28)"; g.lineWidth=1; g.stroke();
+    g.fillStyle="#6ca4c4"; g.fillRect(headX-22,ty-150,44,6);
+    g.fillStyle="#cfe0ec"; rrect(g,headX-162,ty-66,22,34,4); g.fill();
+    g.strokeStyle="rgba(61,51,54,.24)"; g.stroke();
     g.restore();
 
-    // ESWL 治療テーブル＋油圧支柱＋フットペダル
-    g.fillStyle="rgba(3,6,12,.42)";
-    g.beginPath(); g.ellipse(382,FLOOR+4,216,13,0,0,TAU); g.fill();
-    g.fillStyle="#283444"; rrect(g,296,ty+14,66,FLOOR-ty-14,3); g.fill();
-    g.fillStyle="#50637c"; rrect(g,170,ty,420,16,3); g.fill();
-    g.fillStyle="#3a4a5f"; g.fillRect(170,ty+16,420,6);
-    g.fillStyle="#e2e9f0"; rrect(g,176,ty-10,408,12,4); g.fill();
-    // 頭部クッション
-    g.fillStyle="#d0dbe6"; g.beginPath(); g.ellipse(286,ty-13,26,8.5,0,0,TAU); g.fill();
-    // フットペダル
-    g.fillStyle="#45556a"; rrect(g,246,FLOOR-8,26,8,2); g.fill();
+    // ESWL 治療テーブル
+    g.fillStyle="rgba(45,38,34,.18)"; g.beginPath(); g.ellipse(382,FLOOR+4,216,13,0,0,TAU); g.fill();
+    g.fillStyle="#9eb4c8"; rrect(g,296,ty+14,66,FLOOR-ty-14,4); g.fill();
+    g.fillStyle="#d5e2ec"; rrect(g,170,ty,420,16,4); g.fill();
+    g.strokeStyle="rgba(61,51,54,.24)"; g.lineWidth=1; g.stroke();
+    g.fillStyle="#9eb4c8"; g.fillRect(170,ty+16,420,5);
+    g.fillStyle="#ffffff"; rrect(g,176,ty-10,408,12,5); g.fill();
+    g.fillStyle="#e8f1f8"; g.beginPath(); g.ellipse(286,ty-13,26,9,0,0,TAU); g.fill();
+    g.fillStyle="#708498"; rrect(g,246,FLOOR-8,26,8,2); g.fill();
 
     // 衝撃波源ハウジング
-    g.fillStyle="#273343"; rrect(g,headX-36,ty+16,72,48,5); g.fill();
-    g.fillStyle="#3a4b62"; rrect(g,headX-30,ty+2,60,18,3); g.fill();
+    g.fillStyle="#738ba0"; rrect(g,headX-36,ty+16,72,48,5); g.fill();
+    g.fillStyle="#9eb6ca"; rrect(g,headX-30,ty+2,60,18,3); g.fill();
 
-    // 生体情報モニタカート＋センサケーブル
+    // 生体モニタカート＋ケーブル
     drawMonitor(g,650,FLOOR-214,134,88,t,{
       hr:(S?S.hr:P.hr), spo2:(S?S.spo2:P.spo2),
       sbp:(S?S.sbp:P.sbp), dbp:(S?S.dbp:P.dbp),
     });
-    g.fillStyle="#3b4a5f"; g.fillRect(712,FLOOR-120,10,120);
-    g.fillStyle="#44536a"; rrect(g,674,FLOOR-8,86,8,2); g.fill();
+    g.fillStyle="#8da0b2"; g.fillRect(712,FLOOR-120,10,120);
+    g.fillStyle="#a8b8c8"; rrect(g,674,FLOOR-8,86,8,3); g.fill();
     if(P.monitor || S){
-      g.strokeStyle="rgba(120,165,198,.42)"; g.lineWidth=1.4;
+      g.strokeStyle="rgba(90,145,178,.58)"; g.lineWidth=1.6;
       g.beginPath(); g.moveTo(652,FLOOR-162); g.bezierCurveTo(605,FLOOR-126, 540,ty-6, 446,ty-26); g.stroke();
     }
 
-    // ORスタッフの動的コレオグラフィ（カップリング前はテーブル際で調整⇔完了後はコンソール操作・モニタ確認）
+    // ORスタッフの具体的アクション（カップリングジェル塗布／モニタ装着／タイムアウト／コンソール操作）
     const cyc=ST.sceneLocalT%14;
     let sGoalX=124, sFace=1, sMode="console";
-    if(!P.coupled){
-      if(cyc<4.0){ sGoalX=228; sFace=1; sMode="walkTable"; }
-      else if(cyc<9.2){ sGoalX=228; sFace=1; sMode="couplePrep"; }
+    if(isCoupling){ sGoalX=486; sFace=-1; sMode="applyGel"; }
+    else if(isAttachingMon){ sGoalX=520; sFace=-1; sMode="attachMon"; }
+    else if(isTimeout){ sGoalX=236; sFace=1; sMode="timeout"; }
+    else if(!P.coupled){
+      if(cyc<4.2){ sGoalX=238; sFace=1; sMode="walkTable"; }
+      else if(cyc<9.2){ sGoalX=238; sFace=1; sMode="couplePrep"; }
       else{ sGoalX=124; sFace=-1; sMode="walkConsole"; }
     }else{
       sGoalX=126;
@@ -3952,395 +4088,421 @@ const RIG=(()=>{
       else if(cyc<10.5){ sFace=1; sMode="watchPatient"; }
       else{ sFace=1; sMode="watchMonitor"; }
     }
-    const sm=stepMover("orStaff",124,sGoalX,sFace,48,256*0.48,dt);
+    const sm=stepMover("orStaff",124,sGoalX,sFace,54,254*0.48,dt);
     const sWalk=poseWalk(sm.walkPhase,t,{strideScale:0.84});
-    let sOpts={seed:4.2};
-    if(sMode==="couplePrep" && sm.moving<0.2){
+    let sOpts={seed:4.2, mood:"smile"};
+    if(sMode==="applyGel" && sm.moving<0.2){
       sOpts={
-        seed:4.2, lean:0.14, headOff:0.16, glanceX:0.18, glanceY:0.18,
-        armF:[PI/2-0.46, PI/2-1.08],
-        armN:[PI/2-0.56+Math.sin(t*2.6)*0.04, PI/2-1.18+Math.sin(t*2.6)*0.05],
-        shoulderYaw:0.22,
+        seed:4.2, lean:0.18, headOff:0.20, mood:"calm",
+        armF:[PI/2-0.46, PI/2-1.10],
+        armN:[PI/2-0.64, PI/2-1.12+Math.sin(t*5)*0.06], handN:"gel", shoulderYaw:0.22,
+      };
+    }else if(sMode==="attachMon" && sm.moving<0.2){
+      sOpts={
+        seed:4.2, lean:0.16, headOff:0.18, mood:"smile",
+        armF:[PI/2-0.52, PI/2-1.18], armN:[PI/2-0.58, PI/2-1.16+Math.sin(t*4)*0.05],
+      };
+    }else if(sMode==="timeout" && sm.moving<0.2){
+      sOpts={
+        seed:4.2, lean:0.08, headOff:0.12, talk:Math.abs(Math.sin(t*5.4))*0.5, mood:"happy",
+        armF:[PI/2-0.38, PI/2-1.36], handF:"clipboard",
+        armN:[PI/2-0.34, PI/2-1.08+Math.sin(t*2.6)*0.06],
+      };
+    }else if(sMode==="couplePrep" && sm.moving<0.2){
+      sOpts={
+        seed:4.2, lean:0.14, headOff:0.16, mood:"calm",
+        armF:[PI/2-0.46, PI/2-1.08], armN:[PI/2-0.56+Math.sin(t*2.6)*0.04, PI/2-1.18], shoulderYaw:0.22,
       };
     }else if(sMode==="console" && sm.moving<0.2){
       sOpts={
-        seed:4.2, lean:0.06, headOff:0.12, glanceX:0.15, glanceY:0.12,
-        armF:[PI/2-0.42, PI/2-1.26],
-        armN:[PI/2-0.54+Math.sin(t*3.8)*0.03, PI/2-1.34+Math.sin(t*4.2)*0.04],
-      };
-    }else if(sMode==="watchMonitor"){
-      sOpts={
-        seed:4.2, headOff:-0.08, glanceX:0.22, glanceY:-0.10,
-        armF:[PI/2-0.14,PI/2-0.44], armN:[PI/2-0.22,PI/2-0.68],
+        seed:4.2, lean:0.06, headOff:0.12, mood:"calm",
+        armF:[PI/2-0.42, PI/2-1.26], armN:[PI/2-0.54+Math.sin(t*3.8)*0.03, PI/2-1.34],
       };
     }else{
-      sOpts={
-        seed:4.2, headOff:0.06, glanceX:0.16,
-        armF:[PI/2-0.20,PI/2-0.64], armN:[PI/2-0.26,PI/2-0.88],
-      };
+      sOpts={seed:4.2, headOff:0.04, mood:"smile", armF:[PI/2-0.18,PI/2-0.58], armN:[PI/2-0.22,PI/2-0.78]};
     }
     const sPose=blendPose("orStaff",mixPoses(poseStand(t,sOpts),sWalk,sm.moving),dt,9.0);
     drawPerson(g,{
-      x:sm.x, y:FLOOR-130, h:256, faceScale:sm.faceScale, shadowY:FLOOR+2, floorReflect:true,
-      pose:sPose, cloth:"#457182", clothD:"#335562",
-      pantsCol:"#335360", pantsColD:"#26404a", pants:true, style:"leadApron",
-      shoe:"#e2eaf2", shoeD:"#c6d2de",
-      skin:"#e8c5a2", hair:"#1f1814", cap:"#5e94a4",
+      x:sm.x, y:FLOOR-125, h:254, faceScale:sm.faceScale, shadowY:FLOOR+2, floorReflect:true,
+      pose:sPose, cloth:"#629cb3", clothD:"#467b90",
+      pantsCol:"#4d7284", pantsColD:"#3a5a6a", pants:true, style:"leadApron", gloved:isCoupling||isAttachingMon,
+      shoe:"#ffffff", shoeD:"#dce4ec",
+      skin:"#fde0ca", hair:"#342a26", cap:"#88c2d6",
       t, seed:4.2, light, rim,
     });
 
-    // 患者（ESWLテーブル上に仰臥位・S.rr連動呼吸・鎮静時は脱力閉眼）
+    // 患者（ESWLテーブル上に仰臥位）
     const pain=P.pain||0;
     const asleep=(S && S.mida>0)||false;
-    const pTarget=poseSupine(t,{pain,colic:0,asleep});
+    const pTarget=poseSupine(t,{pain,colic:0,asleep,ack:isTimeout?1:0});
     const pPose=blendPose("patient",pTarget,dt,poseSpeed);
     drawPerson(g,{
-      x:398, y:ty-30, h:262, facing:1, shadow:false,
-      pose:pPose, cloth:"#a9cfe1", clothD:"#84acc0", pants:true, style:"gown",
+      x:398, y:ty-30, h:258, facing:1, shadow:false,
+      pose:pPose, cloth:"#a8d5ea", clothD:"#83b6d0", pants:true, style:"gown",
       pain, asleep, age:P.age, longHair:P.sex==="F", t, seed:1.3, light, rim,
     });
 
-    // 水クッション（体側面に密着＋水面コースティクスの微細な揺らぎ）
-    const shim=Math.sin(t*2.6)*2.5;
-    const cg=g.createRadialGradient(headX-8+shim*0.4,ty-22,4,headX,ty-16,36);
-    cg.addColorStop(0,"rgba(195,238,255,.68)");
-    cg.addColorStop(0.55,"rgba(78,166,222,.56)");
-    cg.addColorStop(1,"rgba(42,116,172,.64)");
+    // 水クッション（カップリング操作でスッと上昇して体側面に密着＋キラキラ密着エフェクト！）
+    const targetCoup=(P.coupled || (isCoupling && act.t>1.6))?1:0.35;
+    ST.coupledAnim=lerp(ST.coupledAnim,targetCoup,1-Math.exp(-5*dt));
+    const cushY=lerp(ty-6, ty-17, ST.coupledAnim);
+    const shim=Math.sin(t*2.8)*2.4;
+    const cg=g.createRadialGradient(headX-8+shim*0.4,cushY-6,4,headX,cushY,36);
+    cg.addColorStop(0,"rgba(218,248,255,.78)");
+    cg.addColorStop(0.55,"rgba(88,188,238,.60)");
+    cg.addColorStop(1,"rgba(52,140,196,.66)");
     g.fillStyle=cg;
-    g.beginPath(); g.ellipse(headX,ty-16,35,21,0,0,TAU); g.fill();
-    g.strokeStyle="rgba(168,224,252,.94)"; g.lineWidth=2.1; g.stroke();
-    // ゼリー密着部の揺らぐハイライト
-    g.fillStyle="rgba(232,248,255,.38)";
-    g.beginPath(); g.ellipse(headX-10+shim*0.3,ty-23,12,5.5,-0.4,0,TAU); g.fill();
-    g.strokeStyle="rgba(190,236,255,.28)"; g.lineWidth=1.2;
-    g.beginPath(); g.ellipse(headX+2,ty-14,22+shim*0.4,11,0,0.3,2.8); g.stroke();
+    g.beginPath(); g.ellipse(headX,cushY,35,20,0,0,TAU); g.fill();
+    g.strokeStyle="rgba(165,232,255,.96)"; g.lineWidth=2.2; g.stroke();
+    g.fillStyle="rgba(255,255,255,.46)";
+    g.beginPath(); g.ellipse(headX-10+shim*0.3,cushY-7,12,5.5,-0.4,0,TAU); g.fill();
+    if(isCoupling && act.t>1.8) drawSparkles(g,headX,cushY-8,t,"#9ef4ff");
 
-    g.fillStyle="rgba(198,215,232,.84)"; g.font="10px monospace"; g.textAlign="center";
+    g.fillStyle="#425568"; g.font="bold 10px monospace"; g.textAlign="center";
     g.fillText("衝撃波源",headX,ty+76); g.textAlign="left";
 
-    // 衝撃波フラッシュ
     if(MODE==="device" && S && S.flash>0){
-      g.strokeStyle=`rgba(255,236,172,${S.flash*0.82})`; g.lineWidth=3.2*S.flash;
+      g.strokeStyle=`rgba(255,220,120,${S.flash*0.88})`; g.lineWidth=3.4*S.flash;
       for(let i=0;i<3;i++){
         g.beginPath(); g.arc(headX,ty+4,16+i*13+(1-S.flash)*28,PI*1.15,PI*1.85); g.stroke();
       }
     }
+
+    if(act && act.label){
+      const a=smoothstep(0,0.22,act.t)*(1-smoothstep(act.dur-0.38,act.dur,act.t));
+      drawActionBubble(g,410,FLOOR-198,act.label,a);
+    }
   }
 
-  /* ---------- 4. 回復室 ---------- */
+  /* ============================================================
+     4. 回復室
+        具体的動き：点滴鎮痛薬投与、採尿バッグ確認、飲水開始、
+        付き添い歩行練習、発熱時の額チェック＆冷却シート
+     ============================================================ */
   function sceneRecovery(g,t,dt,poseSpeed){
-    const bg=getCachedBg("recovery",c=>{
-      paintBaseRoom(c,{w0:"#2c384a",w1:"#202a3b",w2:"#1b2434",f0:"#2a3444",f1:"#19212c",ceilLights:[360,650]});
-      // ヘッドウォール＋酸素流量計・吸引瓶
-      c.fillStyle="#3a495e"; rrect(c,206,FLOOR-186,336,30,4); c.fill();
-      c.fillStyle="#4db884"; c.beginPath(); c.arc(254,FLOOR-171,5.5,0,TAU); c.fill();
-      c.fillStyle="#e2b44c"; c.beginPath(); c.arc(274,FLOOR-171,5.5,0,TAU); c.fill();
-      // 酸素加湿瓶枠
-      c.fillStyle="rgba(180,224,244,.22)"; rrect(c,248,FLOOR-156,14,26,3); c.fill();
-      c.strokeStyle="rgba(220,242,255,.35)"; c.lineWidth=1; c.stroke();
+    const bg=getCachedBg("recovery_v3",c=>{
+      paintWarmRoom(c,{
+        w0:"#f0eef5",w1:"#e2e0ec",wainscot:"#d2d4e2",rail:"#a8adc4",
+        f0:"#dcdce4",f1:"#c4c6d2",base:"#9398ad",
+        ceilLights:[360,650],ceilGlow:"rgba(255,250,245,.42)",
+      });
+      c.fillStyle="#e5e6f0"; rrect(c,206,FLOOR-186,336,30,5); c.fill();
+      c.strokeStyle="rgba(61,51,54,.18)"; c.lineWidth=1; c.stroke();
+      c.fillStyle="#52bd8c"; c.beginPath(); c.arc(254,FLOOR-171,5.5,0,TAU); c.fill();
+      c.fillStyle="#f0ba4e"; c.beginPath(); c.arc(274,FLOOR-171,5.5,0,TAU); c.fill();
+      c.fillStyle="rgba(180,228,248,.48)"; rrect(c,248,FLOOR-156,14,26,3); c.fill();
+      c.strokeStyle="rgba(90,125,148,.42)"; c.lineWidth=1; c.stroke();
     });
     g.drawImage(bg,0,0);
 
-    drawCurtain(g,14,34,54,FLOOR-40,t,"#4b6178");
-    // 酸素加湿瓶の微小バブル
+    drawCurtain(g,14,36,54,FLOOR-42,t,"#c2c8dc");
     const bub=((t*1.6)%1);
-    g.fillStyle="rgba(215,244,255,.70)";
-    g.beginPath(); g.arc(255,FLOOR-133-bub*16,1.6,0,TAU); g.fill();
+    g.fillStyle="#ffffff"; g.beginPath(); g.arc(255,FLOOR-133-bub*16,1.8,0,TAU); g.fill();
 
     const light={x:410,y:48};
-    const rim="rgba(215,238,255,.24)";
+    const rim="rgba(255,252,245,.40)";
+    const act=ST.action;
+    const febrile=P.temp>=38.0;
+    const isDrink=(act && act.id==="rdrink");
+    const isAnalgesic=(act && (act.id==="ranalg" || act.id==="rabx"));
+    const isCheckUrine=(act && act.id==="rvoid");
+    const isWalkPractice=(act && act.id==="rwalk");
+    const isVital=(act && (act.id==="rvital" || act.id==="rpain"));
 
     drawBed(g,230,FLOOR-52,330,{rail:true,deferRail:true,wood:true});
     const ivOut=drawIVStand(g,206,94,t);
 
-    // モニタカート＋SpO2ケーブル
     drawMonitor(g,602,FLOOR-232,144,94,t,{hr:P.hr,spo2:P.spo2,sbp:P.sbp,dbp:P.dbp});
-    g.fillStyle="#3b4a5f"; g.fillRect(670,FLOOR-138,10,138);
-    g.fillStyle="#44536a"; rrect(g,634,FLOOR-8,82,8,2); g.fill();
-    g.strokeStyle="rgba(110,175,205,.40)"; g.lineWidth=1.5;
+    g.fillStyle="#8da0b2"; g.fillRect(670,FLOOR-138,10,138);
+    g.fillStyle="#a8b8c8"; rrect(g,634,FLOOR-8,82,8,3); g.fill();
+    g.strokeStyle="rgba(105,165,198,.52)"; g.lineWidth=1.5;
     g.beginPath(); g.moveTo(604,FLOOR-174); g.bezierCurveTo(576,FLOOR-126, 540,FLOOR-102, 480,FLOOR-86); g.stroke();
 
-    // 採尿バッグ（目盛り＋血尿色＋チューブ）
-    g.strokeStyle="rgba(212,232,245,.48)"; g.lineWidth=1.8;
+    // 採尿バッグ
+    g.strokeStyle="rgba(142,190,214,.65)"; g.lineWidth=1.8;
     g.beginPath(); g.moveTo(548,FLOOR-62); g.quadraticCurveTo(568,FLOOR-78,580,FLOOR-66); g.stroke();
-    g.fillStyle="rgba(232,240,248,.26)"; rrect(g,560,FLOOR-66,40,56,4); g.fill();
-    g.fillStyle=urineColor(P.hematuria);
-    rrect(g,562,FLOOR-66+56*(1-0.55),36,56*0.55-2,2); g.fill();
-    g.strokeStyle="rgba(255,255,255,.38)"; g.lineWidth=1.3; rrect(g,560,FLOOR-66,40,56,4); g.stroke();
-    g.strokeStyle="rgba(255,255,255,.26)"; g.lineWidth=0.8;
-    for(let i=1;i<=3;i++){ const y=FLOOR-66+i*13; g.beginPath(); g.moveTo(590,y); g.lineTo(597,y); g.stroke(); }
-    g.fillStyle="rgba(200,218,236,.85)"; g.font="10px monospace"; g.fillText("尿",574,FLOOR+7);
+    g.fillStyle="rgba(255,255,255,.58)"; rrect(g,560,FLOOR-66,40,56,5); g.fill();
+    g.fillStyle=urineColor(P.hematuria); rrect(g,562,FLOOR-66+56*(1-0.55),36,56*0.55-2,3); g.fill();
+    g.strokeStyle="rgba(61,51,54,.32)"; g.lineWidth=1.1; rrect(g,560,FLOOR-66,40,56,5); g.stroke();
+    g.fillStyle="#425062"; g.font="bold 10px monospace"; g.fillText("尿",574,FLOOR+8);
 
-    // 患者（術後臥床・発熱時は紅潮＋微細震え）
+    // 患者（付き添い歩行練習中はベッド横で看護師に支えられてゆっくり歩く！）
     const pain=P.pain||0;
-    const febrile=P.temp>=38.0;
-    const asleep=pain<2 && !febrile;
+    const asleep=pain<2 && !febrile && !isDrink && !isWalkPractice && !isVital;
     const fever=clamp(((P.temp||36.5)-37.4)/1.4,0,1);
-    const pTarget=poseSupine(t,{pain,colic:0,asleep,fever});
-    const pPose=blendPose("patient",pTarget,dt,poseSpeed);
-    const pSkel=drawPerson(g,{
-      x:408, y:FLOOR-74, h:260, facing:1, shadow:false,
-      pose:pPose, cloth:"#a9cfe1", clothD:"#84acc0", pants:true, style:"gown",
-      pain, asleep, fever, age:P.age, longHair:P.sex==="F", t, seed:1.3, light, rim,
-    });
-    drawIVTube(g,ivOut,vlerp(pSkel.elF,pSkel.wrF,0.65));
-    drawBlanket(g,pSkel,230,FLOOR-52,330,light);
-    drawBedRail(g,230,FLOOR-52,330);
 
-    // 回復室看護師の動的コレオグラフィ（発熱時は額チェック、平常時は点滴確認→観察→モニタ記録）
-    const cyc=ST.sceneLocalT%15;
-    let nGoalX=134, nMode="watch";
-    if(febrile){
-      nGoalX=174; nMode="feverCheck";
-    }else if(cyc<3.2){
-      nGoalX=158; nMode="checkIV";
-    }else if(cyc<8.2){
-      nGoalX=172; nMode="observe";
-    }else if(cyc<11.8){
-      nGoalX=136; nMode="chartMon";
+    if(isWalkPractice){
+      const wProg=act.t/act.dur;
+      const px=lerp(350,450,Math.sin(wProg*PI));
+      const pm=stepMover("recPatWalk",350,px,wProg<0.5?1:-1,34,254*0.46,dt);
+      const pw=poseWalk(pm.walkPhase,t,{strideScale:0.72, mood:"smile"});
+      const pp=blendPose("patient",pw,dt,9.0);
+      drawBedRail(g,230,FLOOR-52,330);
+      drawPerson(g,{
+        x:pm.x, y:FLOOR-125, h:254, faceScale:pm.faceScale, shadowY:FLOOR+2, floorReflect:true,
+        pose:pp, cloth:"#a8d5ea", clothD:"#83b6d0", pants:true, style:"gown",
+        shoe:"#8ab3c7", age:P.age, longHair:P.sex==="F", t, seed:1.3, light, rim,
+      });
     }else{
-      nGoalX=136; nMode="watch";
+      const pTarget=poseSupine(t,{pain,colic:0,asleep,fever,drink:isDrink?1:0,ack:isVital?1:0});
+      const pPose=blendPose("patient",pTarget,dt,poseSpeed);
+      const pSkel=drawPerson(g,{
+        x:408, y:FLOOR-74, h:258, facing:1, shadow:false,
+        pose:pPose, cloth:"#a8d5ea", clothD:"#83b6d0", pants:true, style:"gown",
+        bpCuff:isVital?t:0,
+        pain, asleep, fever, age:P.age, longHair:P.sex==="F", t, seed:1.3, light, rim,
+      });
+      drawIVTube(g,ivOut,vlerp(pSkel.elF,pSkel.wrF,0.65));
+      drawBlanket(g,pSkel,230,FLOOR-52,330,"#e2ddf2","#b5add2");
+      drawBedRail(g,230,FLOOR-52,330);
+      if(isAnalgesic && act.t>1.4) drawSparkles(g,398,FLOOR-122,t,"#7ee8d6");
     }
-    const nm=stepMover("recoveryNurse",134,nGoalX,1,42,254*0.48,dt);
-    const nWalk=poseWalk(nm.walkPhase,t,{strideScale:0.80, armF:[PI/2-0.34,PI/2-1.34], handF:"clipboard"});
-    let nOpts={seed:5.1, armF:[PI/2-0.34,PI/2-1.36], handF:"clipboard", armN:[PI/2-0.10,PI/2-0.36]};
+
+    // 回復室看護師コレオグラフィ
+    const cyc=ST.sceneLocalT%15;
+    let nGoalX=140, nFace=1, nMode="watch";
+    if(isWalkPractice){ nGoalX=295; nFace=1; nMode="assistWalk"; }
+    else if(isCheckUrine){ nGoalX=526; nFace=1; nMode="checkUrine"; }
+    else if(isAnalgesic){ nGoalX=174; nFace=1; nMode="inject"; }
+    else if(febrile || isVital){ nGoalX=174; nFace=1; nMode="feverCheck"; }
+    else if(cyc<3.5){ nGoalX=158; nFace=1; nMode="checkIV"; }
+    else if(cyc<8.4){ nGoalX=172; nFace=1; nMode="observe"; }
+    else{ nGoalX=138; nFace=1; nMode="chartMon"; }
+
+    const nm=stepMover("recoveryNurse",140,nGoalX,nFace,56,252*0.48,dt);
+    const nWalk=poseWalk(nm.walkPhase,t,{strideScale:0.82, armF:[PI/2-0.34,PI/2-1.34], handF:"clipboard"});
+    let nOpts={seed:5.1, armF:[PI/2-0.34,PI/2-1.36], handF:"clipboard", armN:[PI/2-0.10,PI/2-0.36], mood:"smile"};
     if(nMode==="feverCheck" && nm.moving<0.2){
       nOpts={
-        seed:5.1, lean:0.22, headOff:0.24, glanceX:0.20, glanceY:0.22,
+        seed:5.1, lean:0.20, headOff:0.22, mood:febrile?"calm":"smile",
         armF:[PI/2-0.36,PI/2-1.36], handF:"clipboard",
-        armN:[PI/2-0.78,PI/2-1.22+Math.sin(t*2.0)*0.03],
-        shoulderYaw:0.24,
+        armN:[PI/2-0.78,PI/2-1.22+Math.sin(t*2.0)*0.03], handN:"thermo", shoulderYaw:0.22,
+      };
+    }else if(nMode==="inject" && nm.moving<0.2){
+      nOpts={
+        seed:5.1, lean:0.14, headOff:0.14, mood:"calm",
+        armF:[PI/2-0.38,PI/2-1.26],
+        armN:[PI/2-0.72,PI/2-1.34+Math.sin(t*4)*0.04], handN:"syringe",
+      };
+    }else if(nMode==="checkUrine" && nm.moving<0.2){
+      nOpts={
+        seed:5.1, lean:0.28, headOff:0.32, glanceY:0.30, mood:"calm",
+        armF:[PI/2-0.34,PI/2-1.24], handF:"clipboard", armN:[PI/2-0.28,PI/2-0.68],
+      };
+    }else if(nMode==="assistWalk"){
+      nOpts={
+        seed:5.1, lean:0.08, mood:"happy",
+        armF:[PI/2-0.44,PI/2-1.12], armN:[PI/2-0.52,PI/2-1.14],
       };
     }else if(nMode==="checkIV" && nm.moving<0.2){
       nOpts={
-        seed:5.1, lean:0.05, headOff:-0.16, glanceX:0.14, glanceY:-0.20,
-        armF:[PI/2-0.34,PI/2-1.34], handF:"clipboard",
-        armN:[PI/2-0.84,PI/2-1.56+Math.sin(t*2.6)*0.03],
-      };
-    }else if(nMode==="observe" && nm.moving<0.2){
-      nOpts={
-        seed:5.1, lean:0.14, headOff:0.20, glanceX:0.18, glanceY:0.20,
-        armF:[PI/2-0.38,PI/2-1.38], handF:"clipboard",
-        armN:[PI/2-0.28,PI/2-0.88],
+        seed:5.1, lean:0.04, headOff:-0.16, glanceY:-0.20, mood:"calm",
+        armF:[PI/2-0.34,PI/2-1.34], handF:"clipboard", armN:[PI/2-0.84,PI/2-1.56+Math.sin(t*2.6)*0.03],
       };
     }else if(nMode==="chartMon"){
       nOpts={
-        seed:5.1, headOff:-0.08, glanceX:0.22, glanceY:-0.12,
+        seed:5.1, headOff:-0.06, glanceX:0.22, mood:"smile",
         armF:[PI/2-0.40,PI/2-1.44], handF:"clipboard",
         armN:[PI/2-0.46,PI/2-1.36+Math.sin(t*7.2)*0.035], handN:"pen",
       };
     }
     const nPose=blendPose("recoveryNurse",mixPoses(poseStand(t,nOpts),nWalk,nm.moving),dt,9.0);
     drawPerson(g,{
-      x:nm.x, y:FLOOR-129, h:254, faceScale:nm.faceScale, shadowY:FLOOR+2, floorReflect:true,
-      pose:nPose, cloth:"#4a9690", clothD:"#367670",
-      pantsCol:"#3a6670", pantsColD:"#2c5058", pants:true, style:"scrub", stethoscope:true,
-      shoe:"#ebf1f6", shoeD:"#cfdbe6",
-      skin:"#f0d0b0", hair:"#241c17", longHair:true, bun:true, cap:"#6fb8b0",
+      x:nm.x, y:FLOOR-124, h:252, faceScale:nm.faceScale, shadowY:FLOOR+2, floorReflect:true,
+      pose:nPose, cloth:"#69bdb3", clothD:"#4d9c93",
+      pantsCol:"#eef5f5", pantsColD:"#d2e0e0", pants:true, style:"scrub", stethoscope:true,
+      shoe:"#ffffff", shoeD:"#dde6ee",
+      skin:"#fde0ca", hair:"#45342d", longHair:true, bun:true, cap:"#f7fbfb",
       t, seed:5.1, light, rim,
     });
 
-    if(febrile){
-      drawAlertBadge(g,410,FLOOR-178,`発熱 ${P.temp.toFixed(1)}℃`,t);
+    if(febrile) drawAlertBadge(g,410,FLOOR-178,`発熱 ${P.temp.toFixed(1)}℃`,t);
+    if(act && act.label){
+      const a=smoothstep(0,0.22,act.t)*(1-smoothstep(act.dur-0.38,act.dur,act.t));
+      drawActionBubble(g,410,FLOOR-192,act.label,a);
     }
   }
 
-  /* ---------- 5. 退院ホール（受付での書類授受 → お辞儀 → 歩行 → 自動ドア退出） ---------- */
+  /* ============================================================
+     5. 退院ホール（明るい陽光の病院ロビー）
+        具体的動き：受付でお薬袋＆書類手渡し → 笑顔のお辞儀 →
+        お薬袋と肩掛けバッグを持って軽やかに歩行 → 人感センサ自動ドア退出
+     ============================================================ */
   function sceneDischarge(g,t,dt,hour,poseSpeed){
-    const bg=getCachedBg("discharge",c=>{
-      paintBaseRoom(c,{w0:"#3b4a62",w1:"#2c384c",w2:"#243042",f0:"#323d50",f1:"#1e2736",base:"#46566e",ceilLights:[210,470,690]});
+    const tb=timeBucket(hour);
+    const isNight=tb==="night";
+    const bg=getCachedBg("discharge_v3_"+tb,c=>{
+      if(isNight){
+        paintWarmRoom(c,{
+          w0:"#2c384e",w1:"#222c40",wainscot:"#1d2638",rail:"#4c5c75",
+          f0:"#283244",f1:"#1a2230",base:"#3f4f66",
+          ceilLights:[210,470,690],ceilGlow:"rgba(255,232,190,.16)",lampBar:"rgba(255,240,210,.55)",
+          panelLine:"rgba(255,255,255,.03)",tileLine:"rgba(255,255,255,.04)",vig:"rgba(5,8,16,.34)",
+        });
+      }else{
+        paintWarmRoom(c,{
+          w0:"#f7f2e8",w1:"#ede5d6",wainscot:"#e2d7c4",rail:"#c7ab88",
+          f0:"#e8dfd0",f1:"#d2c4ae",base:"#b39878",
+          ceilLights:[210,470,690],ceilGlow:"rgba(255,252,240,.46)",
+        });
+      }
       // 天井吊り下げ案内サイン
-      c.fillStyle="#4c5e78"; c.fillRect(346,0,3,30); c.fillRect(458,0,3,30);
-      c.fillStyle="#243144"; rrect(c,326,28,154,22,4); c.fill();
-      c.fillStyle="#57b6ae"; c.fillRect(326,28,6,22);
-      c.fillStyle="rgba(220,236,248,.86)"; c.font="10px sans-serif";
-      c.fillText("← 会計・処方　　出口 →",340,43);
+      c.fillStyle="#8da0b4"; c.fillRect(346,0,3,30); c.fillRect(458,0,3,30);
+      c.fillStyle="#344a5e"; rrect(c,324,28,158,24,5); c.fill();
+      c.fillStyle="#66c8bc"; rrect(c,324,28,7,24,2); c.fill();
+      c.fillStyle="#ffffff"; c.font="bold 10px sans-serif";
+      c.fillText("← 会計・処方　　出口 →",340,44);
 
-      // ロビー待合ベンチ（奥）
-      c.fillStyle="#5c4b3d"; rrect(c,358,FLOOR-42,116,10,3); c.fill();
-      c.fillStyle="#46382d"; rrect(c,358,FLOOR-62,116,16,3); c.fill();
-      c.fillStyle="#3a485a"; c.fillRect(368,FLOOR-32,7,32); c.fillRect(458,FLOOR-32,7,32);
+      // 温かみある木製待合ベンチ
+      c.fillStyle="#c99e74"; rrect(c,358,FLOOR-42,116,10,3); c.fill();
+      c.fillStyle="#b0845c"; rrect(c,358,FLOOR-62,116,16,3); c.fill();
+      c.fillStyle="#706256"; c.fillRect(368,FLOOR-32,7,32); c.fillRect(458,FLOOR-32,7,32);
 
-      // 観葉植物（フィカス・鉢植え）
-      c.fillStyle="rgba(4,8,14,.26)"; c.beginPath(); c.ellipse(534,FLOOR+2,20,5,0,0,TAU); c.fill();
-      c.fillStyle="#c5ced8";
+      // ふんわり観葉植物（フィカス＋小花）
+      c.fillStyle="rgba(45,38,34,.16)"; c.beginPath(); c.ellipse(534,FLOOR+2,20,5,0,0,TAU); c.fill();
+      c.fillStyle="#f4ede4";
       c.beginPath(); c.moveTo(520,FLOOR-34); c.lineTo(548,FLOOR-34); c.lineTo(544,FLOOR); c.lineTo(524,FLOOR); c.closePath(); c.fill();
-      c.strokeStyle="#5c4636"; c.lineWidth=4.5; c.beginPath(); c.moveTo(534,FLOOR-34); c.lineTo(534,FLOOR-84); c.stroke();
-      const leaves=[[534,FLOOR-94,20,"#3e765c"],[520,FLOOR-82,15,"#34644e"],[548,FLOOR-80,16,"#478467"],[530,FLOOR-108,14,"#4f8e70"]];
-      for(const lv of leaves){ c.fillStyle=lv[3]; c.beginPath(); c.arc(lv[0],lv[1],lv[2],0,TAU); c.fill(); }
+      c.strokeStyle="rgba(61,51,54,.24)"; c.lineWidth=1; c.stroke();
+      c.strokeStyle="#7c5e46"; c.lineWidth=4.5; c.beginPath(); c.moveTo(534,FLOOR-34); c.lineTo(534,FLOOR-84); c.stroke();
+      [[534,FLOOR-94,20,"#62ab7f"],[520,FLOOR-82,15,"#52986e"],[548,FLOOR-80,16,"#72bc8e"],[530,FLOOR-108,14,"#82ca9c"]].forEach(lv=>{
+        c.fillStyle=lv[3]; c.beginPath(); c.arc(lv[0],lv[1],lv[2],0,TAU); c.fill();
+      });
     });
     g.drawImage(bg,0,0);
 
     drawWindow(g,326,64,158,120,hour,t);
     const light={x:670,y:185};
-    const tb=timeBucket(hour);
-    const rim=tb==="day"?"rgba(228,246,255,.30)":"rgba(255,216,178,.24)";
+    const rim=isNight?"rgba(210,230,255,.26)":"rgba(255,252,240,.46)";
 
-    // 退院ストーリー16秒サイクル：
-    // [0..4.2s] カウンター前で受付から書類を受け取り軽くお辞儀
-    // [4.2..5.0s] 出口方向へ滑らかに向き直る
-    // [5.0..13.2s] ロビーを自然な歩容で出口へ歩き、自動ドアが開いて外光へ退出
-    // [13.2..16.0s] ドアが閉まり次サイクルへフェードイン
     const walkPain=Math.min(P.pain||0,3);
     const strideScale=1-clamp(walkPain/10,0,1)*0.22;
-    const stridePx=258*0.49*strideScale;
+    const stridePx=256*0.49*strideScale;
     const cyc=ST.sceneLocalT%16.0;
 
     let patGoalX=306, patFace=-1, patPhase="counter";
-    if(cyc<4.2){
-      patGoalX=306; patFace=-1; patPhase="counter";
-    }else if(cyc<5.0){
-      patGoalX=306; patFace=1; patPhase="turn";
-    }else if(cyc<13.8){
-      patGoalX=710; patFace=1; patPhase="walkOut";
-    }else{
-      patGoalX=306; patFace=-1; patPhase="reset";
-    }
+    if(cyc<4.2){ patGoalX=306; patFace=-1; patPhase="counter"; }
+    else if(cyc<5.0){ patGoalX=306; patFace=1; patPhase="turn"; }
+    else if(cyc<13.8){ patGoalX=710; patFace=1; patPhase="walkOut"; }
+    else{ patGoalX=306; patFace=-1; patPhase="reset"; }
 
-    // サイクルリセット時に患者位置を瞬時に戻しフェードイン
     if(patPhase==="reset" && ST.movers.dischargePat){
       ST.movers.dischargePat.x=306;
-      ST.movers.dischargePat.vel=0;
-      ST.movers.dischargePat.moving=0;
-      ST.movers.dischargePat.facing=-1;
-      ST.movers.dischargePat.faceScale=-1;
+      ST.movers.dischargePat.vel=0; ST.movers.dischargePat.moving=0;
+      ST.movers.dischargePat.facing=-1; ST.movers.dischargePat.faceScale=-1;
     }
 
     const pm=stepMover("dischargePat",306,patGoalX,patFace,60*strideScale,stridePx,dt);
     const wx=pm.x;
     const handOver=(cyc>=1.4 && cyc<3.0);
-    const hasPaper=(cyc>=2.2 && cyc<14.0);
+    const hasMedBag=(cyc>=2.2 && cyc<14.0);
     const bowAmt=(cyc>=2.8 && cyc<4.1)?Math.sin(((cyc-2.8)/1.3)*PI)*0.16:0;
 
-    // 受付職員（カウンター奥に立ち、書類手渡し→お辞儀→見送り→端末操作）
-    let rOpts={seed:6.3, armF:[PI/2-0.28,PI/2-1.22], armN:[PI/2-0.22,PI/2-1.08]};
+    // 受付職員（必ずカウンターより先に描画）
+    let rOpts={seed:6.3, armF:[PI/2-0.28,PI/2-1.22], armN:[PI/2-0.22,PI/2-1.08], mood:"smile"};
     if(cyc<1.4){
       rOpts={
-        seed:6.3, headOff:0.06, talk:Math.abs(Math.sin(t*5.0))*0.42, glanceX:0.18,
-        armF:[PI/2-0.36,PI/2-1.26], armN:[PI/2-0.44,PI/2-1.22], handN:"paper",
+        seed:6.3, headOff:0.06, talk:Math.abs(Math.sin(t*5.0))*0.45, mood:"happy",
+        armF:[PI/2-0.36,PI/2-1.26], armN:[PI/2-0.44,PI/2-1.22], handN:"medbag",
       };
     }else if(handOver){
       rOpts={
-        seed:6.3, lean:0.08, headOff:0.08, glanceX:0.20,
+        seed:6.3, lean:0.08, headOff:0.08, mood:"happy",
         armF:[PI/2-0.52,PI/2-1.24],
-        armN:[PI/2-0.66,PI/2-1.18], handN:hasPaper?"relax":"paper",
-        shoulderYaw:0.20,
+        armN:[PI/2-0.66,PI/2-1.18], handN:hasMedBag?"relax":"medbag", shoulderYaw:0.20,
       };
-    }else if(cyc<4.5){
+    }else if(cyc<4.6){
       const rb=Math.sin(clamp((cyc-3.0)/1.4,0,1)*PI)*0.22;
-      rOpts={
-        seed:6.3, bow:rb, glanceX:0.16,
-        armF:[PI/2-0.18,PI/2-0.78], armN:[PI/2-0.16,PI/2-0.74],
-      };
+      rOpts={seed:6.3, bow:rb, mood:"happy", armF:[PI/2-0.18,PI/2-0.78], armN:[PI/2-0.16,PI/2-0.74]};
     }else if(cyc<10.0){
-      // 立ち去る患者を穏やかに見送る
+      // 笑顔で見送り＆手を軽く振る
       rOpts={
-        seed:6.3, headOff:0.02, glanceX:0.22,
-        armF:[PI/2-0.22,PI/2-1.02], armN:[PI/2-0.30,PI/2-1.16],
+        seed:6.3, headOff:0.02, mood:"happy",
+        armF:[PI/2-0.22,PI/2-1.02],
+        armN:[PI/2-0.62,PI/2-1.66+Math.sin(t*6.5)*0.14],
       };
     }else{
-      // 受付端末で作業
       rOpts={
-        seed:6.3, lean:0.04, headOff:0.18, glanceY:0.20,
+        seed:6.3, lean:0.04, headOff:0.18, mood:"smile",
         armF:[PI/2-0.44,PI/2-1.26], armN:[PI/2-0.46,PI/2-1.22+Math.sin(t*6.5)*0.03],
       };
     }
     const rPose=blendPose("receptionist",poseStand(t,rOpts),dt,7.5);
     drawPerson(g,{
-      x:150, y:FLOOR-129, h:248, facing:1, shadow:false,
-      pose:rPose, cloth:"#edf2f7", clothD:"#c6d1de",
-      pantsCol:"#3a4658", pantsColD:"#2c3646", pants:true, style:"reception",
-      skin:"#f0d0b0", hair:"#261e19", longHair:true, bun:true,
+      x:150, y:FLOOR-124, h:246, facing:1, shadow:false,
+      pose:rPose, cloth:"#ffffff", clothD:"#dce4ec",
+      pantsCol:"#425064", pantsColD:"#313c4d", pants:true, style:"reception",
+      skin:"#fde0ca", hair:"#45342d", longHair:true, bun:true,
       t, seed:6.3, light:{x:405,y:120}, rim,
     });
 
-    // 受付カウンター（職員の下半身を確実に遮蔽）
-    g.fillStyle="rgba(4,8,14,.30)"; g.fillRect(34,FLOOR-1,244,6);
+    // 温かみのある木目受付カウンター＋可愛い小花＋端末
+    g.fillStyle="rgba(45,38,34,.18)"; g.fillRect(34,FLOOR-1,244,6);
     const cg=g.createLinearGradient(0,FLOOR-94,0,FLOOR);
-    cg.addColorStop(0,"#546882"); cg.addColorStop(1,"#39485e");
-    g.fillStyle=cg; rrect(g,38,FLOOR-94,232,94,3); g.fill();
-    g.fillStyle="#738aa8"; rrect(g,32,FLOOR-103,244,11,3); g.fill();
-    // 受付端末＋パンフレット立て
-    g.fillStyle="#243040"; rrect(g,196,FLOOR-138,58,35,3); g.fill();
-    g.fillStyle="#66b6ad"; g.fillRect(200,FLOOR-134,50,27);
-    g.fillStyle="rgba(255,255,255,.18)"; g.fillRect(202,FLOOR-132,20,12);
-    g.fillStyle="#d8e3ee"; rrect(g,56,FLOOR-120,18,17,2); g.fill();
-    g.fillStyle="rgba(218,232,246,.90)"; g.font="11px monospace";
-    g.fillText("会計・予約",62,FLOOR-52);
+    cg.addColorStop(0,"#d6b38b"); cg.addColorStop(1,"#b28c64");
+    g.fillStyle=cg; rrect(g,38,FLOOR-94,232,94,4); g.fill();
+    g.strokeStyle="rgba(61,51,54,.24)"; g.lineWidth=1; g.stroke();
+    g.fillStyle="#f7f2ea"; rrect(g,32,FLOOR-104,244,12,4); g.fill();
+    g.strokeStyle="rgba(61,51,54,.20)"; g.stroke();
+    // 受付端末
+    g.fillStyle="#38475a"; rrect(g,196,FLOOR-139,58,35,4); g.fill();
+    g.fillStyle="#7ad6ca"; g.fillRect(200,FLOOR-135,50,27);
+    g.fillStyle="rgba(255,255,255,.28)"; g.fillRect(202,FLOOR-133,22,12);
+    // カウンター端の小さな花飾り
+    g.fillStyle="#ffffff"; rrect(g,52,FLOOR-122,16,18,4); g.fill();
+    g.fillStyle="#f798a4"; g.beginPath(); g.arc(57,FLOOR-128,4.5,0,TAU); g.fill();
+    g.fillStyle="#ffd878"; g.beginPath(); g.arc(64,FLOOR-126,4.0,0,TAU); g.fill();
+    g.fillStyle="#fffdf8"; g.font="bold 11px monospace"; g.fillText("会計・予約",62,FLOOR-52);
 
-    // 自動ドア（右：患者接近でセンサLEDが緑点灯し左右へ滑らかに開く）
+    // 自動ドア（人感センサLED＋明るい屋外風景）
     const prox=smoothstep(455,610,wx)*(patPhase==="walkOut"?1:0);
     const op=lerp(0,48,prox);
-    g.fillStyle="#3a4960"; g.fillRect(580,FLOOR-216,188,216);
-    // 外の風景（クリップして奥行きのある並木・遊歩道・街灯を描画）
+    g.fillStyle="#8a9db0"; g.fillRect(580,FLOOR-216,188,216);
     g.save();
     g.beginPath(); g.rect(586,FLOOR-210,176,210); g.clip();
     const outG=g.createLinearGradient(674,FLOOR-210,674,FLOOR);
-    if(tb==="day"){
-      outG.addColorStop(0,"#aad6f7"); outG.addColorStop(0.68,"#e4f2fc"); outG.addColorStop(1,"#c8d2dc");
-    }else if(tb==="sunset"){
-      outG.addColorStop(0,"#d69474"); outG.addColorStop(0.68,"#f2d1b0"); outG.addColorStop(1,"#786c68");
-    }else{
-      outG.addColorStop(0,"#142036"); outG.addColorStop(0.72,"#243552"); outG.addColorStop(1,"#1a2434");
-    }
+    if(tb==="day"){ outG.addColorStop(0,"#a6dafc"); outG.addColorStop(0.68,"#eef8ff"); outG.addColorStop(1,"#e0ddd4"); }
+    else if(tb==="sunset"){ outG.addColorStop(0,"#e89c78"); outG.addColorStop(0.68,"#fce0b8"); outG.addColorStop(1,"#a69588"); }
+    else{ outG.addColorStop(0,"#142036"); outG.addColorStop(0.72,"#243552"); outG.addColorStop(1,"#1a2434"); }
     g.fillStyle=outG; g.fillRect(586,FLOOR-210,176,210);
-    // 遠景の木立と植え込み
-    const treeCol=tb==="night"?"rgba(20,38,44,.72)":tb==="sunset"?"rgba(68,86,74,.55)":"rgba(78,132,102,.52)";
-    g.fillStyle=treeCol;
+    g.fillStyle=isNight?"rgba(24,48,54,.78)":"#70b889";
     [[602,FLOOR-46,24],[624,FLOOR-54,22],[648,FLOOR-40,20],[708,FLOOR-44,22],[736,FLOOR-56,26],[758,FLOOR-42,22]].forEach(tr=>{
       g.beginPath(); g.arc(tr[0],tr[1],tr[2],0,TAU); g.fill();
     });
-    // 外の街灯（夜間は温かく点灯）
-    g.fillStyle="#455568"; g.fillRect(671,FLOOR-138,4,138);
-    if(tb==="night"){
-      const sl=g.createRadialGradient(673,FLOOR-138,2,673,FLOOR-138,34);
-      sl.addColorStop(0,"rgba(255,232,175,.65)"); sl.addColorStop(1,"rgba(255,232,175,0)");
-      g.fillStyle=sl; g.beginPath(); g.arc(673,FLOOR-138,34,0,TAU); g.fill();
+    g.fillStyle="#5a6c80"; g.fillRect(602,FLOOR-142,4,142);
+    if(isNight){
+      const sl=g.createRadialGradient(604,FLOOR-142,2,604,FLOOR-142,34);
+      sl.addColorStop(0,"rgba(255,232,175,.68)"); sl.addColorStop(1,"rgba(255,232,175,0)");
+      g.fillStyle=sl; g.beginPath(); g.arc(604,FLOOR-142,34,0,TAU); g.fill();
     }
     g.restore();
 
-    // 左右スライドガラス扉
-    g.fillStyle="rgba(136,188,224,.34)";
-    g.fillRect(586,FLOOR-210,87-op,210);
-    g.fillRect(675+op,FLOOR-210,87-op,210);
-    g.strokeStyle="rgba(225,244,255,.38)"; g.lineWidth=1.5;
-    g.strokeRect(586,FLOOR-210,87-op,210);
-    g.strokeRect(675+op,FLOOR-210,87-op,210);
-    // 衝突防止ガラスライン
-    g.fillStyle="rgba(255,255,255,.26)";
-    g.fillRect(586,FLOOR-108,87-op,4);
-    g.fillRect(675+op,FLOOR-108,87-op,4);
+    g.fillStyle="rgba(166,218,244,.36)";
+    g.fillRect(586,FLOOR-210,87-op,210); g.fillRect(675+op,FLOOR-210,87-op,210);
+    g.strokeStyle="rgba(255,255,255,.68)"; g.lineWidth=1.5;
+    g.strokeRect(586,FLOOR-210,87-op,210); g.strokeRect(675+op,FLOOR-210,87-op,210);
+    g.fillStyle="rgba(255,255,255,.46)";
+    g.fillRect(586,FLOOR-108,87-op,4); g.fillRect(675+op,FLOOR-108,87-op,4);
 
-    // ドア上部ヘッダ＋人感センサLED
-    g.fillStyle="#5a6d87"; g.fillRect(576,FLOOR-226,196,12);
+    g.fillStyle="#6c8096"; g.fillRect(576,FLOOR-226,196,12);
     g.fillStyle=prox>0.08?"#4ef09a":"#4a5c72";
-    g.beginPath(); g.arc(674,FLOOR-220,3.2,0,TAU); g.fill();
-    // 床への外光反射
-    g.fillStyle=`rgba(205,238,255,${0.08+prox*0.14})`;
+    g.beginPath(); g.arc(674,FLOOR-220,3.4,0,TAU); g.fill();
+    g.fillStyle=isNight?`rgba(205,235,255,${0.08+prox*0.14})`:`rgba(255,252,235,${0.18+prox*0.20})`;
     g.beginPath(); g.moveTo(586,FLOOR); g.lineTo(762,FLOOR); g.lineTo(816,SH); g.lineTo(532,SH); g.closePath(); g.fill();
-    g.fillStyle="rgba(205,222,240,.86)"; g.font="10px monospace"; g.textAlign="center";
+    g.fillStyle=isNight?"#d6e4f2":"#3d4f60"; g.font="bold 10px monospace"; g.textAlign="center";
     g.fillText("出口",674,FLOOR-234); g.textAlign="left";
 
-    // 退院する患者（カウンター応対 → お辞儀 → 自然な歩行 → 外光へフェードアウト）
-    const pAlpha=patPhase==="reset"
-      ? 0
-      : smoothstep(0.0,0.45,cyc)*(1-smoothstep(638,704,wx));
-
+    // 退院患者（書類受取 → 笑顔お辞儀 → 軽やか歩行 → 屋外へ）
+    const pAlpha=patPhase==="reset"?0:smoothstep(0.0,0.45,cyc)*(1-smoothstep(638,704,wx));
     let pStandOpts={
-      seed:1.3, pain:walkPain, bow:bowAmt,
+      seed:1.3, pain:walkPain, bow:bowAmt, mood:bowAmt>0.05?"happy":"smile",
       armF:[PI/2-0.12,PI/2-0.46],
-      armN:handOver
-        ? [PI/2-0.54,PI/2-1.12]
-        : hasPaper
-          ? [PI/2-0.28,PI/2-0.96]
-          : [PI/2-0.10,PI/2-0.32],
-      handN:hasPaper?"paper":"relax",
-      glanceX:0.16,
+      armN:handOver?[PI/2-0.54,PI/2-1.12]:hasMedBag?[PI/2-0.28,PI/2-0.96]:[PI/2-0.10,PI/2-0.32],
+      handN:hasMedBag?"medbag":"relax",
     };
     const pWalkTarget=poseWalk(pm.walkPhase,t,{
-      pain:walkPain,
-      handN:hasPaper?"paper":"relax",
-      armN:hasPaper?[PI/2-0.18,PI/2-0.78]:undefined,
+      pain:walkPain, mood:"happy",
+      handN:hasMedBag?"medbag":"relax",
+      armN:hasMedBag?[PI/2-0.18,PI/2-0.82]:undefined,
     });
     const pPose=blendPose("patient",mixPoses(poseStand(t,pStandOpts),pWalkTarget,pm.moving),dt,Math.max(poseSpeed,10));
 
@@ -4348,25 +4510,32 @@ const RIG=(()=>{
       g.save();
       g.globalAlpha=pAlpha;
       const pSkel=drawPerson(g,{
-        x:wx, y:FLOOR-131, h:258, faceScale:pm.faceScale, shadowY:FLOOR+2, floorReflect:true,
-        pose:pPose, cloth:"#879bb5", clothD:"#667a94",
-        pantsCol:"#425066", pantsColD:"#323e50", pants:true, style:"casual", sleeve:"long",
-        shoe:"#2b3646", shoeD:"#1d2633",
+        x:wx, y:FLOOR-125, h:254, faceScale:pm.faceScale, shadowY:FLOOR+2, floorReflect:true,
+        pose:pPose, cloth:"#8cb3cf", clothD:"#6d92ad",
+        pantsCol:"#536378", pantsColD:"#3f4d60", pants:true, style:"casual", sleeve:"long",
+        shoe:"#48576a", shoeD:"#344050",
         pain:walkPain, age:P.age, longHair:P.sex==="F", t, seed:1.3, light, rim,
       });
 
-      // 肩掛けバッグ（肩位置追従＋歩容に遅れた振り子揺れ）
-      const sh=pSkel.shN;
-      const bagDir=pm.faceScale>=0?-1:1;
+      const sh=pSkel.shN, bagDir=pm.faceScale>=0?-1:1;
       const sway=Math.sin(pm.walkPhase*TAU-0.55)*5.0*pm.moving;
       const bagX=sh[0]+bagDir*16+sway*0.4;
       const bagY=sh[1]+56+Math.abs(Math.cos(pm.walkPhase*TAU))*2.4*pm.moving;
-      g.strokeStyle="#5a4334"; g.lineWidth=3.2; g.lineCap="round";
+      g.strokeStyle="#6e503c"; g.lineWidth=3.2; g.lineCap="round";
       g.beginPath(); g.moveTo(sh[0],sh[1]-4); g.quadraticCurveTo(sh[0]+bagDir*8,sh[1]+26,bagX+4,bagY+2); g.stroke();
-      g.fillStyle="#8a684f"; rrect(g,bagX-16,bagY,34,27,6); g.fill();
-      g.fillStyle="#6e503c"; rrect(g,bagX-16,bagY,34,11,5); g.fill();
-      g.fillStyle="#d4be8e"; g.fillRect(bagX-2,bagY+8,6,5);
+      g.fillStyle="#a87c5a"; rrect(g,bagX-16,bagY,34,27,6); g.fill();
+      g.strokeStyle="rgba(61,51,54,.36)"; g.lineWidth=1; g.stroke();
+      g.fillStyle="#8a6244"; rrect(g,bagX-16,bagY,34,11,5); g.fill();
+      g.fillStyle="#f2d688"; g.fillRect(bagX-2,bagY+8,6,5);
       g.restore();
+    }
+
+    const act=ST.action;
+    if(act && act.label){
+      const a=smoothstep(0,0.22,act.t)*(1-smoothstep(act.dur-0.38,act.dur,act.t));
+      drawActionBubble(g,232,FLOOR-222,act.label,a);
+    }else if(handOver){
+      drawActionBubble(g,232,FLOOR-222,"お薬・退院書類をお渡し",0.92);
     }
   }
 
@@ -4380,13 +4549,19 @@ const RIG=(()=>{
     if(P!==ST.lastP){
       resetState();
       ST.lastP=P;
+      if(P && P.done){ for(const k in P.done) ST.prevDone[k]=!!P.done[k]; }
+      ST.prevPassed=(P && P.passed)||0;
     }
 
     if(JI!==ST.lastStep || st.scene!==ST.lastScene){
       if(ST.lastScene!==null && st.scene!==ST.lastScene){
         ST.sceneFade=1.0;
         ST.sceneLocalT=0;
+        ST.action=null;
+        ST.gownCurtain=0;
         delete ST.movers.dischargePat;
+        // 前ステップで完了したタスクが新シーンで誤発火しないよう同期
+        if(P && P.done){ for(const k in P.done) ST.prevDone[k]=!!P.done[k]; }
       }
       ST.lastStep=JI;
       ST.lastScene=st.scene;
@@ -4394,14 +4569,15 @@ const RIG=(()=>{
     ST.sceneLocalT+=safeDt;
     if(ST.sceneFade>0) ST.sceneFade=Math.max(0,ST.sceneFade-safeDt*3.4);
 
-    // 呼吸位相の連続積分（S.rr 優先、なければ P 由来）
+    detectTaskEvents(safeDt);
+
     const pain=P.pain||0;
     const rrBpm=(S && S.rr)
       ? S.rr
       : clamp(13.5+pain*0.75+(P.colic||0)*4.2+Math.max(0,(P.temp||36.5)-37.2)*2.6, 9, 30);
     ST.respPhase=(ST.respPhase+safeDt*(rrBpm/60)*TAU)%TAU;
 
-    const poseSpeed=ST.sceneFade>0.01?4.8:8.8;
+    const poseSpeed=ST.sceneFade>0.01?4.8:9.0;
     const t=sceneT;
     const hour=P.clock/60;
 
@@ -4415,15 +4591,21 @@ const RIG=(()=>{
     }
 
     if(ST.sceneFade>0.005){
-      g.fillStyle=`rgba(10,14,20,${ST.sceneFade*0.32})`;
+      g.fillStyle=`rgba(20,26,34,${ST.sceneFade*0.26})`;
       g.fillRect(0,0,SW,SH);
     }
 
-    // 共通HUD：左上 時刻、右上 部屋名
-    g.fillStyle="rgba(170,255,250,.76)"; g.font="11px monospace"; g.textAlign="left";
-    g.fillText(fmtClock(),12,20);
+    // 共通HUD：明暗どちらの背景でも読みやすい半透明ピル付きで左上時刻・右上部屋名を表示
+    const clk=fmtClock(), title=sceneTitleOf(st.scene);
+    g.font="bold 11px monospace";
+    const cw=g.measureText(clk).width+16, tw=g.measureText(title).width+18;
+    g.fillStyle="rgba(22,32,44,.66)";
+    rrect(g,8,6,cw,20,10); g.fill();
+    rrect(g,SW-tw-8,6,tw,20,10); g.fill();
+    g.fillStyle="#d8fffb"; g.textAlign="left";
+    g.fillText(clk,16,20);
     g.textAlign="right";
-    g.fillText(sceneTitleOf(st.scene),SW-12,20);
+    g.fillText(title,SW-17,20);
     g.textAlign="left";
   }
 
