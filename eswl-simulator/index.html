@@ -1,0 +1,1373 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>ESWL シミュレータ ― 体外衝撃波結石破砕術</title>
+<!--
+AI Model: Claude Opus 5
+User Prompt: こんど尿路結石の衝撃波破砕術を受けることになった。できる限りリアルなシミュレータをhtmlだけで作ってほしい
+AI Approach:
+  単一HTMLファイル + HTML5 Canvas。X線透視像（量子ノイズ・LIH/ラストイメージホールド付き）と
+  インライン超音波セクタ像の2画面で照準し、呼吸性移動する結石に焦点F2を合わせて衝撃波を照射する。
+  破砕は「焦点ガウス減衰 × 組織減衰 × カップリング効率 × 照射レート効率 × 結石硬度」で損傷を蓄積し、
+  閾値超過でフラグメントが再帰的に分裂する体積保存モデル。直径2mm以下を排石可能（dust）として除去。
+  並行して疼痛・バイタル・鎮痛薬の薬物動態、腎被膜下血腫リスク、透視被曝線量を同時シミュレートする。
+Implementation Intent:
+  ESWL を受ける患者本人／医療系学習者が、処置中に何が起きているのかを
+  「照準の難しさ」「呼吸性移動」「出力ランプアップの意義」「衝撃波数の上限」という
+  臨床上の要点ごと体感できる教育用シミュレータ。医療行為の代替ではない。
+-->
+<style>
+  :root{
+    --bg:#0b0e13;
+    --panel:#141922;
+    --panel2:#1b2230;
+    --line:#2a3443;
+    --txt:#d8e2ef;
+    --dim:#7c8ca3;
+    --accent:#36c9c0;
+    --warn:#f0a53c;
+    --bad:#e2574c;
+    --ok:#56c271;
+  }
+  *{box-sizing:border-box}
+  html,body{margin:0;padding:0;background:var(--bg);color:var(--txt);
+    font-family:"Hiragino Kaku Gothic ProN","Yu Gothic",Meiryo,system-ui,sans-serif;}
+  body{min-height:100vh;}
+  header{display:flex;align-items:baseline;gap:14px;padding:8px 16px;
+    background:linear-gradient(180deg,#171d28,#11161f);border-bottom:1px solid var(--line);flex-wrap:wrap}
+  header h1{font-size:15px;margin:0;letter-spacing:.06em;font-weight:700}
+  header .sub{font-size:11px;color:var(--dim)}
+  header .spacer{flex:1}
+  header button{font-size:11px}
+
+  .wrap{display:grid;grid-template-columns:minmax(0,1fr) 330px;gap:10px;padding:10px;align-items:start}
+  @media (max-width:1080px){ .wrap{grid-template-columns:1fr} }
+
+  .views{display:grid;grid-template-columns:repeat(auto-fit,minmax(300px,1fr));gap:10px}
+  .card{background:var(--panel);border:1px solid var(--line);border-radius:6px;overflow:hidden}
+  .card h2{font-size:11px;margin:0;padding:6px 9px;background:var(--panel2);
+    border-bottom:1px solid var(--line);letter-spacing:.1em;color:#9fb2c9;font-weight:600;
+    display:flex;justify-content:space-between;align-items:center}
+  .card h2 .tag{font-size:10px;color:var(--dim);font-weight:400}
+  .cbody{padding:8px;display:flex;flex-direction:column;align-items:center;gap:6px}
+  canvas{display:block;max-width:100%;background:#000;border-radius:3px}
+
+  .panel{background:var(--panel);border:1px solid var(--line);border-radius:6px;padding:10px;
+    display:flex;flex-direction:column;gap:10px;position:sticky;top:10px}
+  .grp{border:1px solid var(--line);border-radius:5px;padding:8px;background:#10151d}
+  .grp > .t{font-size:10px;color:#8fa3bb;letter-spacing:.12em;margin-bottom:7px;font-weight:700}
+
+  button{background:#243043;color:var(--txt);border:1px solid #35435a;border-radius:4px;
+    padding:6px 9px;font-size:12px;cursor:pointer;font-family:inherit;transition:.12s}
+  button:hover:not(:disabled){background:#2f3f57;border-color:#4a5e7d}
+  button:active:not(:disabled){transform:translateY(1px)}
+  button:disabled{opacity:.35;cursor:not-allowed}
+  button.prim{background:#1d6f69;border-color:#2a9a92}
+  button.prim:hover:not(:disabled){background:#24857e}
+  button.stop{background:#7a2c26;border-color:#a33b33}
+  button.stop:hover:not(:disabled){background:#92362e}
+  button.on{background:#2a7fb8;border-color:#3b9fe0}
+  button.sm{padding:4px 7px;font-size:11px}
+
+  .row{display:flex;gap:5px;align-items:center;flex-wrap:wrap}
+  .row.sp{justify-content:space-between}
+  .pad{display:grid;grid-template-columns:repeat(3,1fr);gap:4px}
+  .pad button{padding:7px 0;font-size:13px}
+  .pad .lbl{display:flex;align-items:center;justify-content:center;font-size:9px;color:var(--dim)}
+
+  table.kv{width:100%;border-collapse:collapse;font-size:11.5px}
+  table.kv td{padding:2px 0}
+  table.kv td.k{color:var(--dim);white-space:nowrap}
+  table.kv td.v{text-align:right;font-variant-numeric:tabular-nums;font-weight:600}
+
+  .bar{height:6px;background:#202938;border-radius:3px;overflow:hidden;margin-top:3px}
+  .bar > i{display:block;height:100%;background:var(--accent);width:0;transition:width .2s}
+
+  #log{height:120px;overflow-y:auto;font-size:10.5px;line-height:1.5;color:#9fb2c9;
+    background:#0b0f16;border:1px solid var(--line);border-radius:4px;padding:6px}
+  #log div{border-bottom:1px solid #161c26;padding:1px 0}
+  #log .w{color:var(--warn)} #log .b{color:var(--bad)} #log .g{color:var(--ok)}
+
+  .vitals{display:grid;grid-template-columns:repeat(4,1fr);gap:6px;text-align:center}
+  .vitals div{background:#0d1219;border:1px solid var(--line);border-radius:4px;padding:4px 2px}
+  .vitals .n{font-size:16px;font-weight:700;font-variant-numeric:tabular-nums;line-height:1.1}
+  .vitals .l{font-size:9px;color:var(--dim)}
+
+  .overlay{position:fixed;inset:0;background:rgba(5,8,12,.86);display:flex;align-items:center;
+    justify-content:center;z-index:100;padding:16px;overflow-y:auto}
+  .modal{background:var(--panel);border:1px solid var(--line);border-radius:8px;max-width:760px;
+    width:100%;padding:18px 20px;box-shadow:0 10px 50px #000}
+  .modal h2{margin:0 0 4px;font-size:17px}
+  .modal h3{font-size:13px;margin:14px 0 5px;color:var(--accent);letter-spacing:.05em}
+  .modal p,.modal li{font-size:12.5px;line-height:1.75;color:#c4d1e2}
+  .modal ul{margin:4px 0;padding-left:1.2em}
+  .cases{display:grid;gap:7px;margin-top:8px}
+  .case{background:#10151d;border:1px solid var(--line);border-radius:5px;padding:9px 11px;cursor:pointer;transition:.12s}
+  .case:hover{border-color:var(--accent);background:#141c26}
+  .case .n{font-size:13px;font-weight:700}
+  .case .d{font-size:11px;color:var(--dim);margin-top:3px;line-height:1.5}
+  .diffbadge{font-size:10px;padding:1px 6px;border-radius:9px;margin-left:7px;vertical-align:1px}
+  .disc{font-size:11px;color:#8c9bb0;background:#0d1219;border-left:3px solid var(--warn);
+    padding:8px 11px;border-radius:0 4px 4px 0;line-height:1.7;margin-top:14px}
+  .hint{font-size:10.5px;color:var(--dim);line-height:1.6}
+  kbd{background:#222b3a;border:1px solid #3a4a62;border-bottom-width:2px;border-radius:3px;
+    padding:0 4px;font-size:10px;font-family:inherit}
+</style>
+</head>
+<body>
+
+<header>
+  <h1>ESWL シミュレータ</h1>
+  <span class="sub">体外衝撃波結石破砕術 / Extracorporeal Shock Wave Lithotripsy</span>
+  <span class="spacer"></span>
+  <span class="sub" id="caseLabel">―</span>
+  <button class="sm" id="btnHelp">解説・操作方法</button>
+  <button class="sm" id="btnRestart">症例選択</button>
+</header>
+
+<div class="wrap">
+  <div>
+    <div class="views">
+      <div class="card">
+        <h2>X線透視 (C-arm, 正面)
+          <span class="tag" id="fluoroTag">LIH — ラストイメージホールド</span></h2>
+        <div class="cbody">
+          <canvas id="fluoro" width="400" height="400"></canvas>
+          <div class="row sp" style="width:100%">
+            <button id="btnFluoro" class="sm">透視ペダル <kbd>F</kbd>（押している間のみ）</button>
+            <span class="hint" id="doseTag">0.0 秒 / 0 mGy·cm²</span>
+          </div>
+        </div>
+      </div>
+
+      <div class="card">
+        <h2>インライン超音波 (セクタ, 被曝なし)
+          <span class="tag">深さ 0–160 mm</span></h2>
+        <div class="cbody">
+          <canvas id="us" width="400" height="400"></canvas>
+          <div class="hint" style="width:100%">
+            破線＝第2焦点 F2 の深さ。結石の高輝度エコーと<b>音響陰影</b>を破線上に重ねる。
+          </div>
+        </div>
+      </div>
+
+      <div class="card">
+        <h2>治療断面モデル <span class="tag">結石片 / 焦点領域</span></h2>
+        <div class="cbody">
+          <canvas id="frag" width="400" height="300"></canvas>
+          <div class="hint" style="width:100%">
+            灰＝結石片（直径表示は最大片）、橙の楕円＝焦点領域（約 6 × 35 mm）。
+          </div>
+        </div>
+      </div>
+
+      <div class="card">
+        <h2>カップリング断面 <span class="tag">衝撃波源 → F2</span></h2>
+        <div class="cbody">
+          <canvas id="sect" width="400" height="300"></canvas>
+          <div class="hint" style="width:100%">
+            水クッションと皮膚の間に気泡が溜まると伝達効率が落ちる。定期的に再カップリングを。
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <div class="panel">
+    <div class="grp">
+      <div class="t">テーブル位置 / 照準</div>
+      <div class="pad">
+        <div class="lbl"></div><button data-mv="z-">▲</button><div class="lbl">頭側</div>
+        <button data-mv="x-">◀</button><button data-mv="c" title="微動/粗動切替" id="btnStep">1.0mm</button><button data-mv="x+">▶</button>
+        <div class="lbl"></div><button data-mv="z+">▼</button><div class="lbl">足側</div>
+      </div>
+      <div class="row" style="margin-top:5px">
+        <button data-mv="y-" style="flex:1">浅く（頭側へ）<kbd>Q</kbd></button>
+        <button data-mv="y+" style="flex:1">深く <kbd>E</kbd></button>
+      </div>
+      <div class="hint" style="margin-top:5px">
+        <kbd>←↑↓→</kbd> 面内 / <kbd>Q</kbd><kbd>E</kbd> 深さ / <kbd>Space</kbd> 照射
+      </div>
+      <div class="row sp" style="margin-top:6px">
+        <button class="sm" id="btnAssist">照準アシスト OFF</button>
+        <span class="hint">学習用</span>
+      </div>
+    </div>
+
+    <div class="grp">
+      <div class="t">衝撃波発生器</div>
+      <table class="kv">
+        <tr><td class="k">出力レベル</td><td class="v" id="vLevel">1 / 6 (14 kV)</td></tr>
+        <tr><td class="k">焦点圧 (推定)</td><td class="v" id="vPress">― MPa</td></tr>
+      </table>
+      <div class="row" style="margin-top:6px">
+        <button id="btnEdn" style="flex:1">− 出力</button>
+        <button id="btnEup" style="flex:1">+ 出力</button>
+      </div>
+      <div class="row" style="margin-top:6px">
+        <span class="hint" style="width:100%">照射レート（遅いほど破砕効率が高い）</span>
+        <button class="sm rate" data-rate="60">60/分</button>
+        <button class="sm rate" data-rate="90">90/分</button>
+        <button class="sm rate" data-rate="120">120/分</button>
+      </div>
+      <div class="row" style="margin-top:7px">
+        <button class="prim" id="btnFire" style="flex:1">照射開始</button>
+        <button class="sm" id="btnCouple">再カップリング</button>
+      </div>
+      <table class="kv" style="margin-top:7px">
+        <tr><td class="k">総衝撃波数</td><td class="v" id="vShocks">0</td></tr>
+        <tr><td class="k">命中率（焦点内）</td><td class="v" id="vHit">―</td></tr>
+        <tr><td class="k">カップリング効率</td><td class="v" id="vCouple">100%</td></tr>
+      </table>
+      <div class="bar"><i id="barShock"></i></div>
+    </div>
+
+    <div class="grp">
+      <div class="t">呼吸 / 患者</div>
+      <div class="row">
+        <button id="btnHold" style="flex:1">息止め指示（押している間）</button>
+      </div>
+      <table class="kv" style="margin-top:6px">
+        <tr><td class="k">呼吸性移動幅</td><td class="v" id="vBreath">― mm</td></tr>
+        <tr><td class="k">疼痛 NRS</td><td class="v" id="vPain">0 / 10</td></tr>
+      </table>
+      <div class="bar"><i id="barPain" style="background:var(--warn)"></i></div>
+      <div class="row" style="margin-top:7px">
+        <button class="sm" id="btnNsaid">ジクロフェナク坐薬 50mg</button>
+      </div>
+      <div class="row" style="margin-top:4px">
+        <button class="sm" id="btnFent" style="flex:1">フェンタニル 25µg</button>
+        <button class="sm" id="btnMida" style="flex:1">ミダゾラム 1mg</button>
+      </div>
+      <div class="hint" id="drugTag" style="margin-top:4px">投与: ―</div>
+    </div>
+
+    <div class="grp">
+      <div class="t">バイタル</div>
+      <div class="vitals">
+        <div><div class="n" id="vHr">―</div><div class="l">HR</div></div>
+        <div><div class="n" id="vBp" style="font-size:13px">―</div><div class="l">BP</div></div>
+        <div><div class="n" id="vSpo2">―</div><div class="l">SpO₂</div></div>
+        <div><div class="n" id="vRr">―</div><div class="l">RR</div></div>
+      </div>
+      <canvas id="ecg" width="300" height="56" style="width:100%;margin-top:6px"></canvas>
+      <div class="row sp" style="margin-top:5px">
+        <button class="sm" id="btnGate">ECG同期 OFF</button>
+        <button class="sm" id="btnSound">音 ON</button>
+      </div>
+    </div>
+
+    <div class="grp">
+      <div class="t">記録</div>
+      <div id="log"></div>
+      <button class="stop" id="btnEnd" style="width:100%;margin-top:7px">治療終了・判定</button>
+    </div>
+  </div>
+</div>
+
+<div class="overlay" id="ovSetup">
+  <div class="modal">
+    <h2>症例を選択</h2>
+    <p style="color:var(--dim);font-size:12px">
+      結石の成分・CT値（HU）・大きさ・皮膚結石間距離（SSD）が破砕しやすさを決めます。
+    </p>
+    <div class="cases" id="caseList"></div>
+    <div class="disc">
+      <b>これは教育・体験用のシミュレーションです。</b>
+      実機の挙動を模した近似モデルであり、実際の治療成績・適応・合併症頻度を示すものではありません。
+      ご自身の治療については必ず主治医の説明に従ってください。
+    </div>
+  </div>
+</div>
+
+<div class="overlay" id="ovHelp" style="display:none">
+  <div class="modal">
+    <h2>ESWL とは / このシミュレータの操作</h2>
+
+    <h3>処置の流れ（一般的な例）</h3>
+    <ul>
+      <li>台に仰向け（または伏臥位）で横になり、背中〜脇腹に水の入ったクッション状の衝撃波発生源を密着させます。</li>
+      <li>X線透視または超音波で結石を探し、装置の<b>第2焦点 F2</b>（衝撃波が一点に集まる場所）に結石を合わせます。</li>
+      <li>出力を低いレベルから段階的に上げ（ランプアップ）、1分間に60〜120発のペースで照射します。</li>
+      <li>総衝撃波数はおおむね2000〜3000発程度で、1回あたり40〜60分ほどが目安です。</li>
+      <li>砕けた破片は尿とともに自然排出されます。血尿は通常みられる反応です。</li>
+    </ul>
+
+    <h3>痛みについて</h3>
+    <p>衝撃波が皮膚を通る瞬間に「パチン」と叩かれるような感覚があります。鎮痛薬（坐薬や静注）で調整しながら進めるのが一般的で、
+    出力をいきなり上げないことで痛みも軽くなります。痛みが強いと体が動いて照準がずれ、破砕効率も落ちます。</p>
+
+    <h3>このシミュレータで体験できること</h3>
+    <ul>
+      <li><b>照準の難しさ</b> ― 透視（被曝あり・踏んでいる間だけ生画像）と超音波（被曝なし）を使い分けて3次元で合わせます。</li>
+      <li><b>呼吸性移動</b> ― 腎臓は呼吸で1〜2cm上下します。結石が焦点から外れている間の衝撃波は無駄になります。</li>
+      <li><b>ランプアップの意義</b> ― 低出力から始めると腎実質の血管が収縮して保護され、血腫リスクが下がります。</li>
+      <li><b>照射レート</b> ― 速く撃つほどキャビテーション気泡が衝撃波を遮り、効率が落ちます（60/分が最も効率的）。</li>
+      <li><b>尿酸結石はX線で写りません</b> ― 透視では見えず、超音波でしか狙えません。</li>
+    </ul>
+
+    <h3>操作</h3>
+    <ul>
+      <li><kbd>←</kbd><kbd>→</kbd><kbd>↑</kbd><kbd>↓</kbd> テーブル面内移動 / <kbd>Q</kbd><kbd>E</kbd> 深さ方向</li>
+      <li><kbd>F</kbd> 透視ペダル（押している間だけ生画像・被曝が増えます）</li>
+      <li><kbd>Space</kbd> 照射開始/停止 &nbsp; <kbd>H</kbd> 息止め指示</li>
+      <li>画面上の透視像・超音波像は<b>クリックでもその点を焦点へ移動</b>できます。</li>
+    </ul>
+
+    <div class="disc">
+      <b>医学的助言ではありません。</b> 数値モデルは体験のために単純化・誇張されています。
+      実際の適応判断・出力設定・合併症については主治医にご確認ください。
+    </div>
+    <div style="text-align:right;margin-top:12px"><button id="btnHelpClose">閉じる</button></div>
+  </div>
+</div>
+
+<div class="overlay" id="ovResult" style="display:none">
+  <div class="modal"><div id="resultBody"></div>
+    <div style="text-align:right;margin-top:14px">
+      <button id="btnResultBack">続行する</button>
+      <button class="prim" id="btnResultNew">別の症例で再挑戦</button>
+    </div>
+  </div>
+</div>
+
+<script>
+"use strict";
+/* ============================================================
+   ESWL Simulator  ―  single-file, no dependencies
+   ============================================================ */
+
+/* ---------- 定数・症例定義 ---------- */
+const COMP = {
+  uric:     {name:"尿酸結石",             hard:1.75, radiolucent:true,  hu:[350,520]},
+  struvite: {name:"リン酸マグネシウムアンモニウム", hard:2.30, radiolucent:false, hu:[500,700]},
+  cod:      {name:"シュウ酸カルシウム二水和物",   hard:2.95, radiolucent:false, hu:[650,900]},
+  com:      {name:"シュウ酸カルシウム一水和物",   hard:3.75, radiolucent:false, hu:[1000,1300]},
+  brushite: {name:"リン酸水素カルシウム（ブルシャイト）", hard:4.60, radiolucent:false, hu:[1100,1400]},
+  cystine:  {name:"シスチン結石",           hard:5.20, radiolucent:false, hu:[700,950]},
+};
+
+const CASES = [
+  { id:"A", title:"58歳男性・右腎下腎杯結石 8mm", diff:"標準", diffCol:"#2f7a4a",
+    comp:"cod", dia:8, hu:780, bmi:23, ssd:92, site:"右腎下腎杯", side:1, lower:true,
+    note:"典型的なESWL適応。下腎杯のため破砕後の自然排石はやや不利。" },
+  { id:"B", title:"44歳女性・左上部尿管結石 10mm", diff:"やや難", diffCol:"#8a6a22",
+    comp:"com", dia:10, hu:1180, bmi:28, ssd:112, site:"左上部尿管", side:-1, lower:false,
+    note:"CT値が高く硬い。肥満傾向でSSDが長く減衰が大きい。" },
+  { id:"C", title:"36歳男性・右腎盂結石 12mm（X線陰性）", diff:"難", diffCol:"#8a3f22",
+    comp:"uric", dia:12, hu:430, bmi:31, ssd:128, site:"右腎盂", side:1, lower:false,
+    note:"尿酸結石は透視でまったく写らない。超音波のみで照準する必要がある。" },
+  { id:"D", title:"29歳男性・左腎下腎杯結石 15mm（シスチン）", diff:"最難", diffCol:"#7a2630",
+    comp:"cystine", dia:15, hu:900, bmi:22, ssd:88, site:"左腎下腎杯", side:-1, lower:true,
+    note:"シスチンは極めて硬くESWL抵抗性。本来は他治療が優先される難症例。" },
+  { id:"R", title:"ランダム症例", diff:"？", diffCol:"#2a4a6a",
+    comp:null, note:"成分・大きさ・体格をランダム生成。" },
+];
+
+/* 装置パラメータ */
+const DEV = {
+  kv:[14,17,20,23,26,29],            // 表示用
+  mpa:[22,36,50,66,82,98],           // 焦点ピーク正圧(推定)
+  pw:[0.30,0.52,0.72,0.92,1.12,1.32],// モデル上の実効エネルギ係数
+  focalA:3.0,     // 焦点半径(横, mm) 1σ相当
+  focalB:16.0,    // 焦点半径(軸方向, mm)
+  f2depth:135,    // 膜面からF2までの距離(mm)
+};
+const RATE_EFF = {60:1.00, 90:0.87, 120:0.74};  // 照射レートによる破砕効率
+const TUNE     = 8.0;   // 破砕必要エネルギの全体係数（実機の発数レンジに合わせた較正値）
+const DUST_R   = 1.0;   // 半径1.0mm(直径2mm)以下 → 排石可能
+const PASS_R   = 2.0;   // 半径2.0mm(直径4mm)以下 → 自然排石見込み
+
+/* ---------- 状態 ---------- */
+let S = null;
+function newState(cs){
+  const comp = COMP[cs.comp];
+  const r0 = cs.dia/2;
+  return {
+    cs, comp,
+    phase:"run",
+    t:0, last:0,
+    // body座標(mm): x=左右(+患者右), y=深さ(膜面からの距離), z=頭尾(+足側)
+    stone:{x:cs.side*58, y:cs.ssd, z:cs.lower?26:4},
+    table:{x:0,y:0,z:0},     // 「いまF2にある身体座標」
+    step:1.0,
+    energy:1, rate:60, firing:false, fireAcc:0,
+    shocks:0, hits:0, inFocus:0,
+    shotsByLevel:[0,0,0,0,0,0],
+    frags:[{x:0,y:0,z:0,r:r0,d:0,vx:0,vy:0,vz:0}],
+    env:r0*1.55,   // 破片が散らばりうる範囲(mm)
+    dustVol:0, v0:(4/3)*Math.PI*r0*r0*r0,
+    coupling:1.0,
+    trauma:0, hematomaRisk:0, rampScore:0,
+    pain:0, painPeak:0, moveEvents:0,
+    hr:78, sbp:134, dbp:82, spo2:98, rr:14,
+    fent:0, mida:0, nsaid:0, nsaidT:-1,
+    breathPh:Math.random(), breathAmp:12, hold:false, holdLeft:12, holdCool:0,
+    bodyShift:{x:0,z:0},
+    fluoro:false, fluoroTime:0, dap:0, lih:null,
+    gating:false, sound:true, assist:false,
+    waves:[], flash:0, ecgPh:0, beatFlash:0,
+    log:[], apneaWarn:false,
+  };
+}
+
+/* ---------- ユーティリティ ---------- */
+const $ = id=>document.getElementById(id);
+const clamp=(v,a,b)=>v<a?a:v>b?b:v;
+const lerp=(a,b,t)=>a+(b-a)*t;
+function log(msg,cls){
+  const el=$("log");
+  const d=document.createElement("div");
+  const m=Math.floor(S.t/60), sec=Math.floor(S.t%60);
+  d.className=cls||"";
+  d.textContent=`[${String(m).padStart(2,"0")}:${String(sec).padStart(2,"0")}] ${msg}`;
+  el.appendChild(d); el.scrollTop=el.scrollHeight;
+  while(el.children.length>200) el.removeChild(el.firstChild);
+}
+
+/* ---------- Audio ---------- */
+let AC=null;
+function audio(){ if(!AC){ try{AC=new (window.AudioContext||window.webkitAudioContext)();}catch(e){} } return AC; }
+function snap(level){
+  if(!S.sound) return; const ac=audio(); if(!ac) return;
+  const t=ac.currentTime, g=ac.createGain();
+  const amp=0.05+0.045*level;
+  // ノイズバースト（皮膚でのパチン）
+  const n=ac.createBufferSource(), buf=ac.createBuffer(1,1400,ac.sampleRate);
+  const ch=buf.getChannelData(0);
+  for(let i=0;i<ch.length;i++) ch[i]=(Math.random()*2-1)*Math.pow(1-i/ch.length,3);
+  n.buffer=buf;
+  const bp=ac.createBiquadFilter(); bp.type="bandpass"; bp.frequency.value=1700+level*220; bp.Q.value=0.8;
+  n.connect(bp); bp.connect(g);
+  // 低域のドン
+  const o=ac.createOscillator(), og=ac.createGain();
+  o.type="sine"; o.frequency.setValueAtTime(95,t); o.frequency.exponentialRampToValueAtTime(38,t+0.09);
+  og.gain.setValueAtTime(amp*0.9,t); og.gain.exponentialRampToValueAtTime(0.0005,t+0.1);
+  o.connect(og); og.connect(g);
+  g.gain.setValueAtTime(amp,t); g.gain.exponentialRampToValueAtTime(0.0005,t+0.13);
+  g.connect(ac.destination);
+  n.start(t); o.start(t); o.stop(t+0.12);
+}
+
+/* ---------- 呼吸・身体 ---------- */
+function breathOffset(){
+  // 吸気が速く呼気が緩やかな非対称波形
+  const p=S.breathPh%1;
+  const w = p<0.38 ? -Math.cos(Math.PI*(p/0.38))        // -1 → 1
+                   :  Math.cos(Math.PI*((p-0.38)/0.62)); // 1 → -1
+  return w*0.5*S.breathAmp;   // ±amp/2
+}
+function stoneWorld(){
+  const bz=breathOffset();
+  return {
+    x:S.stone.x + S.bodyShift.x + bz*0.12*S.cs.side,
+    y:S.stone.y + bz*0.18,
+    z:S.stone.z + S.bodyShift.z + bz,
+  };
+}
+/* F2 からのオフセット（= 身体座標 - テーブル座標） */
+function offsetOf(p){ return {x:p.x-S.table.x, y:p.y-S.table.y, z:p.z-S.table.z}; }
+
+/* ---------- 破砕モデル ---------- */
+function attenuation(){
+  const depth = S.stone.y;                       // 膜面〜結石
+  const bmiPen = 1 - clamp((S.cs.bmi-24)*0.012,0,0.22);
+  return Math.exp(-0.0032*depth) * bmiPen;
+}
+function confine(f){
+  const d=Math.hypot(f.x,f.y,f.z);
+  if(d>S.env){ const k=S.env/d; f.x*=k; f.y*=k; f.z*=k; f.vx*=-0.25; f.vy*=-0.25; f.vz*=-0.25; }
+}
+function fireShock(){
+  const sw=stoneWorld(), base=offsetOf(sw);
+  const P   = DEV.pw[S.energy-1] * attenuation() * S.coupling * RATE_EFF[S.rate];
+  S.shocks++; S.shotsByLevel[S.energy-1]++;
+  S.flash=1; snap(S.energy);
+  S.waves.push({t:0});
+
+  let bestG=0, newFrags=[];
+  for(const f of S.frags){
+    const dx=base.x+f.x, dy=base.y+f.y, dz=base.z+f.z;
+    const g=Math.exp(-((dx*dx+dz*dz)/(2*DEV.focalA*DEV.focalA) + (dy*dy)/(2*DEV.focalB*DEV.focalB)));
+    if(g>bestG) bestG=g;
+    if(g<0.015) continue;
+    const sizeF=f.r/(f.r+0.85);               // 小片ほど吸収しにくい
+    f.d += P*g*sizeF;
+    const cap=S.comp.hard*TUNE*Math.pow(f.r,1.2);
+    if(f.d>=cap && f.r>DUST_R*0.92){
+      const n=2+(Math.random()*2|0);
+      const V=(4/3)*Math.PI*f.r**3;
+      for(let i=0;i<n;i++){
+        const frac=(1/n)*(0.72+Math.random()*0.56);
+        const r=Math.cbrt(3*V*frac/(4*Math.PI));
+        const nf={
+          x:f.x+(Math.random()-.5)*f.r*0.8, y:f.y+(Math.random()-.5)*f.r*0.8, z:f.z+(Math.random()-.5)*f.r*0.8,
+          r, d:0,
+          vx:(Math.random()-.5)*0.07, vy:(Math.random()-.5)*0.05, vz:(Math.random()-.5)*0.07
+        };
+        confine(nf); newFrags.push(nf);
+      }
+      f.dead=true;
+    }
+  }
+  if(newFrags.length){ S.frags=S.frags.filter(f=>!f.dead).concat(newFrags); }
+
+  // dust 判定
+  if(S.frags.length){
+    const keep=[];
+    for(const f of S.frags){
+      if(f.r<=DUST_R){ S.dustVol+=(4/3)*Math.PI*f.r**3; } else keep.push(f);
+    }
+    if(keep.length!==S.frags.length) S.frags=keep;
+  }
+  if(S.frags.length>420){
+    S.frags.sort((a,b)=>b.r-a.r);
+    for(let i=360;i<S.frags.length;i++) S.dustVol+=(4/3)*Math.PI*S.frags[i].r**3;
+    S.frags.length=360;
+  }
+
+  if(bestG>0.25){ S.hits++; }
+  S.inFocus = lerp(S.inFocus, bestG, 0.25);
+
+  // 組織損傷：焦点を外した分は腎実質へ
+  const miss=1-bestG;
+  S.trauma += DEV.pw[S.energy-1]*(0.22+0.78*miss)*0.00035*S.coupling;
+  // ランプアップ評価（最初の300発を低出力で撃てているか）
+  if(S.shocks<=300) S.rampScore += (S.energy<=2?1:S.energy<=3?0.35:-0.6);
+
+  if(S.shocks===1) log(`照射開始 — レベル${S.energy} (${DEV.kv[S.energy-1]}kV) / ${S.rate}発per分`,"g");
+  if(S.shocks%500===0) log(`衝撃波 ${S.shocks} 発（命中率 ${(100*S.hits/S.shocks).toFixed(0)}%）`);
+  if(S.shocks===3000) log("衝撃波数 3000 発。これ以上の追加照射は腎損傷リスクが上がる","w");
+  if(S.shocks===4000) log("衝撃波数 4000 発。通常は1セッションの上限を超えている","b");
+}
+function analgesia(){
+  const f=Math.min(S.fent,6)*0.085;
+  const m=Math.min(S.mida,4)*0.045;
+  let ns=0;
+  if(S.nsaidT>=0){ const el=(S.t-S.nsaidT)/60; ns=0.30*clamp(el/18,0,1)*(el<180?1:0.5); }
+  return Math.min(0.88, f+m+ns);
+}
+
+/* ---------- 更新 ---------- */
+function update(dt){
+  S.t+=dt;
+
+  // --- 呼吸 ---
+  if(S.hold && S.holdLeft>0){
+    S.holdLeft-=dt;
+    S.breathAmp=lerp(S.breathAmp,1.2,1-Math.exp(-4*dt));
+    S.breathPh+=dt*0.04;
+    if(S.holdLeft<=0){ S.hold=false; S.holdCool=8; log("息止め限界 — 患者が呼吸を再開","w"); }
+  }else{
+    const painAmp=1+S.pain/13;
+    const target=S.cs.bmi>28? 14*painAmp : 11.5*painAmp;
+    S.breathAmp=lerp(S.breathAmp,target,1-Math.exp(-1.2*dt));
+    S.breathPh += dt*(S.rr/60);
+    if(S.holdCool>0){ S.holdCool-=dt; if(S.holdCool<=0) S.holdLeft=12; }
+  }
+
+  // --- 体動 ---
+  if(S.pain>6 && Math.random()<dt*Math.pow((S.pain-6)/4,2)*0.03){
+    S.bodyShift.x+=(Math.random()-.5)*7; S.bodyShift.z+=(Math.random()-.5)*9;
+    S.moveEvents++; log("疼痛による体動 — 照準がずれました","w");
+  }
+  S.bodyShift.x*=Math.exp(-dt*0.12); S.bodyShift.z*=Math.exp(-dt*0.12);
+
+  // --- 薬物・バイタル ---
+  const analg=analgesia();
+  // 疼痛：照射中は出力レベルで決まる定常値へ収束し、停止すると速やかに減衰する
+  const hab=1-clamp((S.shocks-400)/5000,0,0.22);          // 慣れ
+  const painT=S.firing? clamp((0.9+1.32*S.energy)*(1-analg)*hab,0,10) : 0;
+  const tau=painT>S.pain? 7.0 : 3.0;
+  S.pain=clamp(lerp(S.pain,painT,1-Math.exp(-dt/tau)),0,10);
+  if(S.pain>S.painPeak) S.painPeak=S.pain;
+  const resp = Math.min(S.fent,8)*0.045 + Math.min(S.mida,4)*0.11;
+  const hrT = 72 + S.pain*4.2 - resp*16 + (S.firing?3:0);
+  const bpT = 126 + S.pain*5.0 - resp*14;
+  const spT = 98.4 - resp*7.2 - (S.hold? Math.max(0,(12-S.holdLeft))*0.22 : 0);
+  const rrT = 14 + S.pain*0.8 - resp*7.5;
+  S.hr=lerp(S.hr,hrT,1-Math.exp(-0.8*dt));
+  S.sbp=lerp(S.sbp,bpT,1-Math.exp(-0.5*dt));
+  S.dbp=S.sbp*0.62+6;
+  S.spo2=lerp(S.spo2,spT,1-Math.exp(-0.6*dt));
+  S.rr=lerp(S.rr,Math.max(4,rrT),1-Math.exp(-0.5*dt));
+  if(S.spo2<92 && !S.apneaWarn){ S.apneaWarn=true; log("SpO₂ 92%未満 — 鎮静過多。酸素投与・刺激を","b"); }
+  if(S.spo2>=94) S.apneaWarn=false;
+
+  // --- ECG / gating ---
+  const prev=S.ecgPh;
+  S.ecgPh += dt*(S.hr/60);
+  const beat = Math.floor(S.ecgPh)>Math.floor(prev);
+  if(beat) S.beatFlash=1;
+  S.beatFlash=Math.max(0,S.beatFlash-dt*5);
+
+  // --- 照射 ---
+  if(S.firing){
+    if(S.gating){ if(beat) fireShock(); }
+    else{
+      S.fireAcc+=dt*(S.rate/60);
+      while(S.fireAcc>=1){ S.fireAcc-=1; fireShock(); }
+    }
+    S.coupling=Math.max(0.60, S.coupling - dt*0.0022);
+  }
+  if(S.coupling<0.80 && !S._coupWarn){ S._coupWarn=true; log("カップリング効率低下 — 気泡の可能性。再カップリングを","w"); }
+  if(S.coupling>0.9) S._coupWarn=false;
+
+  // --- 破片の緩徐な拡散 ---
+  for(const f of S.frags){
+    f.x+=f.vx*dt; f.y+=f.vy*dt; f.z+=f.vz*dt;
+    f.vx*=Math.exp(-dt*0.5); f.vy*=Math.exp(-dt*0.5); f.vz*=Math.exp(-dt*0.5);
+    if(S.cs.lower) f.z+=dt*0.09;  // 下腎杯に落ち込む
+    confine(f);
+  }
+
+  // --- 透視・被曝 ---
+  if(S.fluoro){
+    S.fluoroTime+=dt;
+    S.dap += dt*(8.0+S.cs.bmi*0.45);
+    if(S.fluoroTime>180 && !S._fx3){ S._fx3=true; log("透視時間 3 分を超過 — 被曝低減を","w"); }
+  }
+  // --- 演出 ---
+  S.flash=Math.max(0,S.flash-dt*7);
+  for(const w of S.waves) w.t+=dt;
+  S.waves=S.waves.filter(w=>w.t<0.45);
+  // --- 血腫リスク ---
+  const ramp=clamp(S.rampScore/220,-1,1);
+  S.hematomaRisk = clamp(S.trauma*(1.25-0.45*ramp)*(S.rate===120?1.18:S.rate===90?1.06:1.0)
+                        *(1+clamp((S.cs.bmi-26)*0.012,0,0.18)), 0, 1);
+}
+
+/* ---------- 描画: 透視 ---------- */
+const fc=$("fluoro"), fx=fc.getContext("2d");
+const FSC=400/220;   // px/mm (FOV 220mm)
+let noiseCv=[], noiseIdx=0;
+(function buildNoise(){
+  for(let k=0;k<4;k++){
+    const c=document.createElement("canvas"); c.width=c.height=200;
+    const g=c.getContext("2d"), im=g.createImageData(200,200);
+    for(let i=0;i<im.data.length;i+=4){
+      const v=120+Math.random()*135;
+      im.data[i]=im.data[i+1]=im.data[i+2]=v; im.data[i+3]=30;
+    }
+    g.putImageData(im,0,0); noiseCv.push(c);
+  }
+})();
+
+function bodyToFluoro(x,z){
+  return [200 + (x-S.table.x)*FSC, 200 + (z-S.table.z)*FSC];
+}
+function drawFluoroLive(g){
+  g.save();
+  g.beginPath(); g.arc(200,200,196,0,7); g.clip();
+  g.fillStyle="#0a0a0a"; g.fillRect(0,0,400,400);
+
+  const ox=-S.table.x*FSC, oz=-S.table.z*FSC;
+  g.save(); g.translate(ox,oz);
+
+  // 軟部組織のベース
+  const gr=g.createRadialGradient(200,200,30,200,200,320);
+  gr.addColorStop(0,"#363636"); gr.addColorStop(.55,"#2a2a2a"); gr.addColorStop(1,"#161616");
+  g.fillStyle=gr; g.fillRect(-300,-300,1000,1000);
+
+  // 脊椎
+  g.fillStyle="#6d6d6d";
+  g.fillRect(200-16*FSC,-260,32*FSC,900);
+  for(let i=-6;i<10;i++){
+    const zz=200+i*34*FSC;
+    g.fillStyle="#979797";
+    g.beginPath();
+    if(g.roundRect) g.roundRect(200-15*FSC,zz,30*FSC,26*FSC,3*FSC);
+    else g.rect(200-15*FSC,zz,30*FSC,26*FSC);
+    g.fill();
+    g.fillStyle="#a6a6a6";                       // 終板
+    g.fillRect(200-15*FSC,zz,30*FSC,2.4*FSC);
+    g.fillRect(200-15*FSC,zz+23.6*FSC,30*FSC,2.4*FSC);
+    g.fillStyle="#606060";                       // 椎間板
+    g.fillRect(200-14*FSC,zz+26*FSC,28*FSC,8*FSC);
+  }
+  // 横突起
+  g.fillStyle="rgba(130,130,130,.30)";
+  for(let i=-6;i<10;i++){
+    const zz=200+i*34*FSC+10;
+    g.fillRect(200-30*FSC,zz,15*FSC,7*FSC);
+    g.fillRect(200+15*FSC,zz,15*FSC,7*FSC);
+  }
+  // 肋骨(11-12)
+  g.strokeStyle="rgba(168,168,168,.55)"; g.lineWidth=6;
+  for(let s=-1;s<=1;s+=2) for(let k=0;k<2;k++){
+    g.beginPath();
+    g.moveTo(200+s*18*FSC, 200-(70+k*26)*FSC);
+    g.quadraticCurveTo(200+s*120*FSC, 200-(54+k*28)*FSC, 200+s*152*FSC, 200-(4+k*30)*FSC);
+    g.stroke();
+  }
+  // 腸腰筋陰影
+  g.strokeStyle="rgba(100,100,100,.30)"; g.lineWidth=7;
+  for(let s=-1;s<=1;s+=2){
+    g.beginPath(); g.moveTo(200+s*22*FSC,200+10*FSC);
+    g.quadraticCurveTo(200+s*40*FSC,200+74*FSC,200+s*60*FSC,200+136*FSC); g.stroke();
+  }
+  // 腸骨稜
+  g.fillStyle="rgba(160,160,160,.38)";
+  for(let s=-1;s<=1;s+=2){
+    g.beginPath();
+    g.ellipse(200+s*88*FSC,200+150*FSC,54*FSC,40*FSC,s*0.35,0,7); g.fill();
+  }
+  // 腎臓（呼吸で移動）
+  const bz=breathOffset();
+  for(let s=-1;s<=1;s+=2){
+    const kx=200+s*58*FSC, kz=200+(12+bz)*FSC;
+    g.save(); g.translate(kx,kz); g.rotate(s*0.17); g.scale(s,1);
+    g.fillStyle="rgba(86,86,86,.75)";
+    g.beginPath();
+    g.moveTo(-17*FSC,-44*FSC);
+    g.bezierCurveTo(16*FSC,-52*FSC, 28*FSC,-18*FSC, 26*FSC,2*FSC);
+    g.bezierCurveTo(25*FSC,26*FSC, 14*FSC,50*FSC, -14*FSC,44*FSC);
+    g.bezierCurveTo(-4*FSC,18*FSC, -4*FSC,-16*FSC, -17*FSC,-44*FSC);
+    g.closePath(); g.fill();
+    g.strokeStyle="rgba(132,132,132,.40)"; g.lineWidth=2; g.stroke();
+    g.restore();
+  }
+  // 腸管ガス
+  g.fillStyle="rgba(22,22,22,.55)";
+  for(let i=0;i<7;i++){
+    const a=i*2.1, rr=(40+i*14);
+    g.beginPath(); g.ellipse(200+Math.cos(a)*rr*FSC*0.9, 200+Math.sin(a*1.4)*rr*FSC*0.8,
+      (14+i*2.5)*FSC,(9+i*1.6)*FSC, a, 0,7); g.fill();
+  }
+  g.restore();
+
+  // 結石（X線陰性なら描かない）
+  if(!S.comp.radiolucent){
+    const sw=stoneWorld();
+    for(const f of S.frags){
+      const [px,pz]=bodyToFluoro(sw.x+f.x, sw.z+f.z);
+      const r=Math.max(1.1,f.r*FSC);
+      const op=clamp(0.45+ (S.cs.hu-350)/1400*0.55,0.4,1);
+      const gg=g.createRadialGradient(px,pz,0,px,pz,r*1.5);
+      gg.addColorStop(0,`rgba(255,255,255,${op})`);
+      gg.addColorStop(.6,`rgba(226,226,226,${op*0.8})`);
+      gg.addColorStop(1,"rgba(200,200,200,0)");
+      g.fillStyle=gg; g.beginPath(); g.arc(px,pz,r*1.5,0,7); g.fill();
+    }
+  }
+  // 量子ノイズ
+  noiseIdx=(noiseIdx+1)%4;
+  g.globalAlpha=0.62; g.drawImage(noiseCv[noiseIdx],0,0,400,400); g.globalAlpha=1;
+  // ビネット
+  const vg=g.createRadialGradient(200,200,120,200,200,210);
+  vg.addColorStop(0,"rgba(0,0,0,0)"); vg.addColorStop(1,"rgba(0,0,0,.75)");
+  g.fillStyle=vg; g.fillRect(0,0,400,400);
+  g.restore();
+}
+function drawFluoro(){
+  if(S.fluoro){
+    drawFluoroLive(fx);
+    if(!S.lih){ S.lih=document.createElement("canvas"); S.lih.width=S.lih.height=400; }
+    S.lih.getContext("2d").drawImage(fc,0,0);
+  }else{
+    fx.fillStyle="#000"; fx.fillRect(0,0,400,400);
+    if(S.lih){ fx.globalAlpha=.82; fx.drawImage(S.lih,0,0); fx.globalAlpha=1; }
+    else{
+      fx.fillStyle="#1a1a1a"; fx.beginPath(); fx.arc(200,200,196,0,7); fx.fill();
+      fx.fillStyle="#555"; fx.font="13px sans-serif"; fx.textAlign="center";
+      fx.fillText("透視ペダルを踏んでください (F)",200,205);
+    }
+  }
+  // --- オーバーレイ（常にライブ） ---
+  const g=fx;
+  g.save();
+  g.strokeStyle="rgba(60,220,210,.85)"; g.lineWidth=1;
+  g.beginPath(); g.moveTo(200,170); g.lineTo(200,230); g.moveTo(170,200); g.lineTo(230,200); g.stroke();
+  g.strokeStyle="rgba(60,220,210,.45)";
+  g.beginPath(); g.arc(200,200,DEV.focalA*2*FSC,0,7); g.stroke();
+  g.setLineDash([4,4]); g.strokeStyle="rgba(60,220,210,.25)";
+  g.beginPath(); g.arc(200,200,196,0,7); g.stroke(); g.setLineDash([]);
+  // 照射フラッシュ
+  if(S.flash>0){
+    g.fillStyle=`rgba(255,240,180,${S.flash*0.35})`;
+    g.beginPath(); g.arc(200,200,10+20*(1-S.flash),0,7); g.fill();
+  }
+  // テキスト
+  g.font="10px monospace"; g.textAlign="left"; g.fillStyle="rgba(170,255,250,.8)";
+  g.fillText(`${S.fluoro?"FLUORO LIVE":"LIH (HOLD)"}  ${Math.round(68+S.cs.bmi*0.55)} kVp  ${(1.6+S.cs.bmi*0.045).toFixed(1)} mA`,10,16);
+  g.textAlign="right";
+  g.fillText(`FOV 220mm`,390,16);
+  g.fillText(`F2 ISOCENTER`,390,392);
+  g.textAlign="left";
+  g.fillText(S.comp.radiolucent?"RADIOLUCENT STONE — 透視では描出されません":"", 10, 392);
+  if(S.assist){
+    const o=offsetOf(stoneWorld());
+    g.fillStyle="rgba(255,210,120,.95)"; g.font="11px monospace";
+    g.fillText(`ASSIST  ΔX ${o.x.toFixed(1)}  ΔZ ${o.z.toFixed(1)}  ΔY ${o.y.toFixed(1)} mm`,10,376);
+  }
+  g.restore();
+}
+
+/* ---------- 描画: 超音波 ---------- */
+const uc=$("us"), ux=uc.getContext("2d");
+const US_APEX=[200,18], US_DEPTH=160, US_SPAN=0.46; // rad 半角
+function usMap(lat,depth){
+  // lat: 横mm, depth: 深さmm  → セクタ座標（扇形走査）
+  const rr=14+depth*2.18;
+  const th=Math.atan2(lat, Math.max(8,depth))*1.0;
+  return [US_APEX[0]+Math.sin(th)*rr, US_APEX[1]+Math.cos(th)*rr];
+}
+function drawUS(){
+  const g=ux;
+  g.fillStyle="#000"; g.fillRect(0,0,400,400);
+  g.save();
+  g.beginPath(); g.moveTo(US_APEX[0],US_APEX[1]);
+  g.arc(US_APEX[0],US_APEX[1],14+US_DEPTH*2.18,Math.PI/2-US_SPAN,Math.PI/2+US_SPAN);
+  g.closePath(); g.clip();
+
+  // スペックル背景
+  const gr=g.createRadialGradient(US_APEX[0],US_APEX[1],20,US_APEX[0],US_APEX[1],400);
+  gr.addColorStop(0,"#2a2a2a"); gr.addColorStop(.4,"#1e1e1e"); gr.addColorStop(1,"#101010");
+  g.fillStyle=gr; g.fillRect(0,0,400,400);
+  noiseIdx=(noiseIdx+1)%4;
+  g.globalAlpha=.75; g.drawImage(noiseCv[(noiseIdx+2)%4],0,0,400,400); g.globalAlpha=1;
+
+  // 皮下・筋膜の層
+  for(let i=0;i<3;i++){
+    const d=8+i*9;
+    g.strokeStyle=`rgba(190,190,190,${.35-i*0.08})`; g.lineWidth=3;
+    g.beginPath(); g.arc(US_APEX[0],US_APEX[1],14+d*2.18,Math.PI/2-US_SPAN,Math.PI/2+US_SPAN); g.stroke();
+  }
+
+  const o=offsetOf(stoneWorld());
+  // 腎臓：結石が中心にあるとき、腎被膜もそれに応じて見える
+  const kidneyLat = o.x, kidneyDep = DEV.f2depth + o.y;
+  g.save();
+  const [kx,ky]=usMap(kidneyLat, kidneyDep);
+  g.translate(kx,ky);
+  g.fillStyle="rgba(120,120,120,.30)";
+  g.beginPath(); g.ellipse(0,0,74,52,0.1,0,7); g.fill();
+  g.strokeStyle="rgba(225,225,225,.55)"; g.lineWidth=3;
+  g.beginPath(); g.ellipse(0,0,74,52,0.1,0,7); g.stroke();
+  // 腎洞（中心高エコー）
+  g.fillStyle="rgba(215,215,215,.42)";
+  g.beginPath(); g.ellipse(0,2,40,22,0.1,0,7); g.fill();
+  g.restore();
+
+  // 結石：高輝度 + 音響陰影
+  const sw=stoneWorld();
+  for(const f of S.frags){
+    const lat=o.x+f.x, dep=DEV.f2depth+o.y+f.y;
+    if(dep<6||dep>US_DEPTH) continue;
+    const [px,py]=usMap(lat,dep);
+    const r=Math.max(2.0,f.r*2.0);
+    // 音響陰影
+    const th=Math.atan2(lat,Math.max(8,dep));
+    g.save(); g.translate(US_APEX[0],US_APEX[1]); g.rotate(-th);
+    g.fillStyle="rgba(0,0,0,.72)";
+    const d0=Math.hypot(px-US_APEX[0],py-US_APEX[1]);
+    g.fillRect(-r*1.15, d0, r*2.3, 400);
+    g.restore();
+    // エコー
+    const eg=g.createRadialGradient(px,py,0,px,py,r*1.7);
+    eg.addColorStop(0,"rgba(255,255,255,.98)"); eg.addColorStop(.55,"rgba(240,240,240,.8)");
+    eg.addColorStop(1,"rgba(230,230,230,0)");
+    g.fillStyle=eg; g.beginPath(); g.arc(px,py,r*1.7,0,7); g.fill();
+  }
+  g.restore();
+
+  // 焦点深度ライン
+  g.save();
+  g.setLineDash([7,5]); g.strokeStyle="rgba(60,220,210,.9)"; g.lineWidth=1.4;
+  g.beginPath(); g.arc(US_APEX[0],US_APEX[1],14+DEV.f2depth*2.18,Math.PI/2-US_SPAN,Math.PI/2+US_SPAN); g.stroke();
+  g.setLineDash([]);
+  const [fx2,fy2]=usMap(0,DEV.f2depth);
+  g.strokeStyle="rgba(60,220,210,.95)";
+  g.beginPath(); g.moveTo(fx2-11,fy2); g.lineTo(fx2+11,fy2);
+  g.moveTo(fx2,fy2-11); g.lineTo(fx2,fy2+11); g.stroke();
+  g.strokeStyle="rgba(60,220,210,.4)";
+  g.beginPath(); g.ellipse(fx2,fy2,DEV.focalA*2.2,DEV.focalB*2.2*0.55,0,0,7); g.stroke();
+  // セクタ枠
+  g.strokeStyle="rgba(70,90,110,.8)"; g.lineWidth=1;
+  g.beginPath(); g.moveTo(US_APEX[0],US_APEX[1]);
+  g.arc(US_APEX[0],US_APEX[1],14+US_DEPTH*2.18,Math.PI/2-US_SPAN,Math.PI/2+US_SPAN);
+  g.closePath(); g.stroke();
+  // 深さ目盛
+  g.fillStyle="rgba(150,180,200,.7)"; g.font="9px monospace"; g.textAlign="left";
+  for(let d=20;d<=160;d+=20){
+    const yy=US_APEX[1]+14+d*2.18;
+    if(yy>396) break;
+    g.fillRect(372,yy,8,1); g.fillText(d,358,yy-2);
+  }
+  g.font="10px monospace"; g.fillStyle="rgba(170,255,250,.8)";
+  g.fillText(`US  C60  3.5MHz  D160  F2@${DEV.f2depth}mm`,8,14);
+  if(S.flash>0){
+    g.fillStyle=`rgba(255,240,180,${S.flash*0.28})`;
+    g.beginPath(); g.arc(fx2,fy2,8+22*(1-S.flash),0,7); g.fill();
+  }
+  g.restore();
+}
+
+/* ---------- 描画: 破片ビュー ---------- */
+const gc=$("frag"), gx=gc.getContext("2d");
+function drawFrag(){
+  const g=gx, W=400,H=300, S2=5.2; // px/mm
+  g.fillStyle="#0a0e14"; g.fillRect(0,0,W,H);
+  g.strokeStyle="#19222e"; g.lineWidth=1;
+  for(let i=0;i<=W;i+=S2*2){ g.beginPath(); g.moveTo(i,0); g.lineTo(i,H); g.stroke(); }
+  for(let i=0;i<=H;i+=S2*2){ g.beginPath(); g.moveTo(0,i); g.lineTo(W,i); g.stroke(); }
+
+  const cx=W/2, cy=H/2;
+  const o=offsetOf(stoneWorld());
+  // 焦点楕円（x-z面での焦点径）
+  g.strokeStyle="rgba(240,165,60,.85)"; g.lineWidth=1.5;
+  g.beginPath(); g.ellipse(cx,cy,DEV.focalA*2*S2,DEV.focalA*2*S2,0,0,7); g.stroke();
+  g.strokeStyle="rgba(240,165,60,.3)";
+  g.beginPath(); g.ellipse(cx,cy,DEV.focalA*3.4*S2,DEV.focalA*3.4*S2,0,0,7); g.stroke();
+  g.strokeStyle="rgba(240,165,60,.6)";
+  g.beginPath(); g.moveTo(cx-9,cy); g.lineTo(cx+9,cy); g.moveTo(cx,cy-9); g.lineTo(cx,cy+9); g.stroke();
+
+  let maxR=0;
+  for(const f of S.frags){
+    const px=cx+(o.x+f.x)*S2, py=cy+(o.z+f.z)*S2;
+    if(f.r>maxR) maxR=f.r;
+    const cap=S.comp.hard*TUNE*Math.pow(f.r,1.2);
+    const frac=clamp(f.d/cap,0,1);
+    const r=Math.max(1.4,f.r*S2);
+    g.fillStyle=`hsl(${35-25*frac}, ${12+40*frac}%, ${62-16*frac}%)`;
+    g.beginPath();
+    // ごつごつした結石らしい形
+    const seed=(f.x*13+f.z*7+f.r*31);
+    for(let a=0;a<12;a++){
+      const th=a/12*Math.PI*2;
+      const jit=0.82+0.3*((Math.sin(seed+a*2.4)+1)/2);
+      const rx=px+Math.cos(th)*r*jit, ry=py+Math.sin(th)*r*jit;
+      a?g.lineTo(rx,ry):g.moveTo(rx,ry);
+    }
+    g.closePath(); g.fill();
+    if(f.r>1.6){ g.strokeStyle="rgba(255,255,255,.18)"; g.lineWidth=1; g.stroke(); }
+  }
+  // 衝撃波リング
+  for(const w of S.waves){
+    const p=w.t/0.45;
+    g.strokeStyle=`rgba(255,235,170,${(1-p)*0.55})`;
+    g.lineWidth=2.2*(1-p);
+    g.beginPath(); g.arc(cx,cy,6+p*90,0,7); g.stroke();
+  }
+  // 情報
+  g.font="11px monospace"; g.textAlign="left";
+  g.fillStyle="rgba(150,180,200,.85)";
+  g.fillText(`破片数 ${S.frags.length}`,8,16);
+  g.fillText(`最大片 ${(maxR*2).toFixed(1)} mm`,8,30);
+  const cleared=clamp(S.dustVol/S.v0,0,1);
+  g.fillText(`排石可能サイズ化 ${(cleared*100).toFixed(0)} %`,8,44);
+  g.textAlign="right";
+  g.fillStyle = maxR*2<=4 ? "rgba(90,200,120,.9)" : "rgba(240,165,60,.9)";
+  g.fillText(maxR*2<=2?"STONE FREE 相当":maxR*2<=4?"自然排石見込み":"残石あり",392,16);
+  g.textAlign="left";
+  // スケールバー
+  g.strokeStyle="rgba(150,180,200,.7)"; g.lineWidth=1.5;
+  g.beginPath(); g.moveTo(8,H-14); g.lineTo(8+10*S2,H-14); g.stroke();
+  g.fillStyle="rgba(150,180,200,.7)"; g.fillText("10 mm",8+10*S2+6,H-10);
+}
+
+/* ---------- 描画: カップリング断面 ---------- */
+const sc=$("sect"), sx=sc.getContext("2d");
+function drawSect(){
+  const g=sx,W=400,H=300;
+  g.fillStyle="#0a0e14"; g.fillRect(0,0,W,H);
+  const skinY=96, SC=1.05; // px/mm 縦
+
+  // 体内
+  const bg=g.createLinearGradient(0,skinY,0,H);
+  bg.addColorStop(0,"#3a2e2a"); bg.addColorStop(1,"#241c1a");
+  g.fillStyle=bg; g.fillRect(0,skinY,W,H-skinY);
+  // 皮膚
+  g.fillStyle="#6b4f44"; g.fillRect(0,skinY-5,W,6);
+  g.fillStyle="#8a6a5a"; g.fillRect(0,skinY-5,W,2);
+  // 脂肪層（BMI依存）
+  const fat=clamp((S.cs.bmi-20)*2.6,4,34);
+  g.fillStyle="rgba(230,205,140,.22)"; g.fillRect(0,skinY+1,W,fat*SC);
+
+  // 水クッション
+  g.fillStyle="rgba(70,130,180,.35)";
+  g.beginPath();
+  g.moveTo(110,skinY-4); g.lineTo(290,skinY-4);
+  g.lineTo(272,34); g.lineTo(128,34); g.closePath(); g.fill();
+  g.strokeStyle="rgba(120,190,230,.7)"; g.lineWidth=2; g.stroke();
+  // 反射体/コイル
+  g.fillStyle="#2b3545"; g.fillRect(118,6,164,30);
+  g.fillStyle="#3d4a5e"; g.fillRect(124,10,152,10);
+  g.fillStyle="#8fa3bb"; g.font="9px monospace"; g.textAlign="center";
+  g.fillText("ELECTROMAGNETIC SHOCK WAVE SOURCE",200,28);
+
+  // 気泡（カップリング不良）
+  const bubbles=Math.round((1-S.coupling)*26);
+  g.fillStyle="rgba(230,240,255,.55)";
+  for(let i=0;i<bubbles;i++){
+    const bx=130+((i*53)%150)+Math.sin(S.t*0.6+i)*4;
+    const by=skinY-8-((i*17)%16);
+    g.beginPath(); g.arc(bx,by,1.6+((i*7)%3),0,7); g.fill();
+  }
+
+  // 収束ビーム
+  const fy=skinY+DEV.f2depth*SC;
+  g.save();
+  const beam=g.createLinearGradient(0,34,0,fy);
+  beam.addColorStop(0,"rgba(90,200,240,.22)"); beam.addColorStop(1,"rgba(90,200,240,.05)");
+  g.fillStyle=beam;
+  g.beginPath(); g.moveTo(128,34); g.lineTo(272,34);
+  g.lineTo(200+DEV.focalA*2,fy); g.lineTo(200-DEV.focalA*2,fy); g.closePath(); g.fill();
+  g.restore();
+
+  // 衝撃波面
+  for(const w of S.waves){
+    const p=w.t/0.45;
+    const yy=34+(fy-34)*Math.min(1,p*1.6);
+    const spread=lerp(72,DEV.focalA*2,Math.min(1,p*1.6));
+    g.strokeStyle=`rgba(255,235,170,${(1-p)*0.8})`; g.lineWidth=2.5*(1-p*0.6);
+    g.beginPath(); g.moveTo(200-spread,yy);
+    g.quadraticCurveTo(200,yy+spread*0.35,200+spread,yy); g.stroke();
+  }
+
+  // 腎臓
+  const o=offsetOf(stoneWorld());
+  g.save();
+  g.translate(200+o.x*1.0, fy+o.y*SC);
+  g.fillStyle="rgba(150,90,80,.55)";
+  g.beginPath(); g.ellipse(0,0,46,30,0,0,7); g.fill();
+  g.strokeStyle="rgba(210,150,130,.6)"; g.lineWidth=2; g.stroke();
+  g.restore();
+  // 結石片
+  for(const f of S.frags){
+    const px=200+(o.x+f.x), py=fy+(o.y+f.y)*SC;
+    g.fillStyle="#e8e4dc";
+    g.beginPath(); g.arc(px,py,Math.max(1.2,f.r*1.1),0,7); g.fill();
+  }
+  // 焦点マーク
+  g.strokeStyle="rgba(60,220,210,.9)"; g.lineWidth=1.4;
+  g.beginPath(); g.moveTo(200-10,fy); g.lineTo(200+10,fy);
+  g.moveTo(200,fy-10); g.lineTo(200,fy+10); g.stroke();
+  g.strokeStyle="rgba(60,220,210,.4)";
+  g.beginPath(); g.ellipse(200,fy,DEV.focalA*2,DEV.focalB*2*0.5,0,0,7); g.stroke();
+
+  // ラベル
+  g.textAlign="left"; g.font="10px monospace"; g.fillStyle="rgba(150,180,200,.85)";
+  g.fillText(`SSD (皮膚—結石) ${S.stone.y.toFixed(0)} mm`,8,skinY+16);
+  g.fillText(`脂肪厚 ≈ ${fat.toFixed(0)} mm (BMI ${S.cs.bmi})`,8,skinY+30);
+  g.fillStyle = S.coupling>0.9?"rgba(90,200,120,.9)":S.coupling>0.78?"rgba(240,165,60,.9)":"rgba(226,87,76,.95)";
+  g.fillText(`カップリング ${(S.coupling*100).toFixed(0)} %`,8,skinY+44);
+  g.textAlign="right"; g.fillStyle="rgba(60,220,210,.85)";
+  g.fillText("F2",198+14,fy-14);
+}
+
+/* ---------- 描画: ECG ---------- */
+const ec=$("ecg"), exx=ec.getContext("2d");
+let ecgBuf=new Array(300).fill(0), ecgPtr=0, ecgAcc=0;
+function ecgSample(ph){
+  const p=ph%1;
+  const g=(c,w,a)=>a*Math.exp(-Math.pow((p-c)/w,2));
+  return g(0.14,0.035,0.11) + g(0.26,0.009,-0.14) + g(0.30,0.010,1.0)
+       + g(0.34,0.012,-0.22) + g(0.52,0.055,0.26);
+}
+function drawECG(dt){
+  ecgAcc+=dt;
+  const stepT=1/150;
+  while(ecgAcc>stepT){
+    ecgAcc-=stepT;
+    ecgBuf[ecgPtr]=ecgSample(S.ecgPh + (ecgAcc)*0);
+    S.ecgPh+=0; // 位相は update で進める
+    ecgPtr=(ecgPtr+1)%300;
+  }
+  const g=exx;
+  g.fillStyle="#07100c"; g.fillRect(0,0,300,56);
+  g.strokeStyle="#12241c"; g.lineWidth=1;
+  for(let i=0;i<300;i+=15){ g.beginPath(); g.moveTo(i,0); g.lineTo(i,56); g.stroke(); }
+  g.strokeStyle="#4ee08a"; g.lineWidth=1.4;
+  g.beginPath();
+  for(let i=0;i<300;i++){
+    const v=ecgBuf[(ecgPtr+i)%300];
+    const y=34-v*22;
+    i?g.lineTo(i,y):g.moveTo(i,y);
+  }
+  g.stroke();
+  if(S.beatFlash>0){
+    g.fillStyle=`rgba(80,240,140,${S.beatFlash*0.5})`;
+    g.beginPath(); g.arc(288,10,4,0,7); g.fill();
+  }
+  g.fillStyle="rgba(90,200,140,.8)"; g.font="9px monospace"; g.textAlign="left";
+  g.fillText(S.gating?"GATED":"", 6, 12);
+}
+
+/* ---------- DOM 更新 ---------- */
+let domAcc=0;
+function updateDOM(){
+  $("vLevel").textContent=`${S.energy} / 6 (${DEV.kv[S.energy-1]} kV)`;
+  $("vPress").textContent=`${Math.round(DEV.mpa[S.energy-1]*S.coupling*attenuation()/0.74)} MPa`;
+  $("vShocks").textContent=S.shocks.toLocaleString();
+  $("vHit").textContent=S.shocks? `${(100*S.hits/S.shocks).toFixed(0)} %` : "―";
+  $("vCouple").textContent=`${(S.coupling*100).toFixed(0)} %`;
+  $("barShock").style.width=`${clamp(S.shocks/3000*100,0,100)}%`;
+  $("barShock").style.background = S.shocks>3000?"var(--bad)":S.shocks>2200?"var(--warn)":"var(--accent)";
+  $("vBreath").textContent=`${S.breathAmp.toFixed(1)} mm`;
+  $("vPain").textContent=`${S.pain.toFixed(1)} / 10`;
+  $("barPain").style.width=`${S.pain*10}%`;
+  $("barPain").style.background=S.pain>7?"var(--bad)":S.pain>4?"var(--warn)":"var(--ok)";
+  $("vHr").textContent=Math.round(S.hr);
+  $("vBp").textContent=`${Math.round(S.sbp)}/${Math.round(S.dbp)}`;
+  $("vSpo2").textContent=S.spo2.toFixed(0);
+  $("vRr").textContent=Math.round(S.rr);
+  $("vSpo2").style.color=S.spo2<92?"var(--bad)":S.spo2<95?"var(--warn)":"var(--txt)";
+  $("vHr").style.color=S.hr>110?"var(--warn)":"var(--txt)";
+  $("doseTag").textContent=`透視 ${S.fluoroTime.toFixed(1)} 秒 / ${Math.round(S.dap)} mGy·cm²`;
+  $("fluoroTag").textContent=S.fluoro?"LIVE — 被曝中":"LIH — ラストイメージホールド";
+  $("fluoroTag").style.color=S.fluoro?"var(--bad)":"var(--dim)";
+  $("btnFluoro").classList.toggle("on",S.fluoro);
+  $("btnFire").textContent=S.firing?"照射停止":"照射開始";
+  $("btnFire").className=S.firing?"stop":"prim";
+  $("btnStep").textContent=`${S.step.toFixed(1)}mm`;
+  $("btnHold").classList.toggle("on",S.hold);
+  $("btnGate").textContent=`ECG同期 ${S.gating?"ON":"OFF"}`;
+  $("btnGate").classList.toggle("on",S.gating);
+  $("btnSound").textContent=`音 ${S.sound?"ON":"OFF"}`;
+  $("btnSound").classList.toggle("on",S.sound);
+  $("btnAssist").textContent=`照準アシスト ${S.assist?"ON":"OFF"}`;
+  $("btnAssist").classList.toggle("on",S.assist);
+  $("drugTag").textContent=`投与: フェンタニル ${S.fent*25}µg / ミダゾラム ${S.mida}mg / NSAID ${S.nsaid?"済":"―"}（鎮痛効果 ${(analgesia()*100).toFixed(0)}%）`;
+  document.querySelectorAll(".rate").forEach(b=>b.classList.toggle("on",+b.dataset.rate===S.rate));
+}
+
+/* ---------- メインループ ---------- */
+let prevT=performance.now();
+function loop(now){
+  const dt=Math.min(0.05,(now-prevT)/1000); prevT=now;
+  if(S && S.phase==="run"){
+    update(dt);
+    drawFluoro(); drawUS(); drawFrag(); drawSect(); drawECG(dt);
+    domAcc+=dt; if(domAcc>0.1){ domAcc=0; updateDOM(); }
+  }
+  requestAnimationFrame(loop);
+}
+
+/* ---------- 操作 ---------- */
+function move(axis,sign){
+  if(!S) return;
+  S.table[axis]+=sign*S.step;
+}
+function bindMove(){
+  document.querySelectorAll("[data-mv]").forEach(b=>{
+    b.addEventListener("click",()=>{
+      const m=b.dataset.mv;
+      if(m==="c"){ S.step = S.step===1.0?5.0:S.step===5.0?0.2:1.0; updateDOM(); return; }
+      const ax=m[0], sg=m[1]==="+"?1:-1;
+      move(ax,sg); updateDOM();
+    });
+  });
+}
+function setFiring(v){
+  if(!S) return;
+  if(v && S.frags.length===0){ log("破砕すべき結石片がありません","g"); return; }
+  S.firing=v; S.fireAcc=0;
+  if(v) audio();
+  else if(S.shocks) log(`照射停止（累計 ${S.shocks} 発）`);
+  updateDOM();
+}
+
+$("btnFire").onclick=()=>setFiring(!S.firing);
+$("btnEup").onclick=()=>{ if(S.energy<6){ S.energy++; log(`出力レベル ${S.energy} (${DEV.kv[S.energy-1]}kV) へ上昇`); updateDOM(); } };
+$("btnEdn").onclick=()=>{ if(S.energy>1){ S.energy--; log(`出力レベル ${S.energy} へ下降`); updateDOM(); } };
+document.querySelectorAll(".rate").forEach(b=>b.onclick=()=>{ S.rate=+b.dataset.rate; log(`照射レート ${S.rate} 発/分`); updateDOM(); });
+$("btnCouple").onclick=()=>{ S.coupling=1.0; S._coupWarn=false; log("再カップリング実施 — 気泡除去","g"); updateDOM(); };
+$("btnGate").onclick=()=>{ S.gating=!S.gating; log(`ECG同期 ${S.gating?"ON（R波同期照射）":"OFF"}`); updateDOM(); };
+$("btnSound").onclick=()=>{ S.sound=!S.sound; if(S.sound)audio(); updateDOM(); };
+$("btnAssist").onclick=()=>{ S.assist=!S.assist; updateDOM(); };
+$("btnNsaid").onclick=()=>{
+  if(S.nsaid){ log("NSAIDは既に投与済み","w"); return; }
+  S.nsaid=1; S.nsaidT=S.t; log("ジクロフェナク坐薬 50mg 投与（効果発現まで約15〜20分）","g"); updateDOM();
+};
+$("btnFent").onclick=()=>{
+  S.fent++; log(`フェンタニル 25µg 静注（累計 ${S.fent*25}µg）`, S.fent>4?"w":"g");
+  if(S.fent>4) log("オピオイド過量 — 呼吸抑制に注意","b");
+  updateDOM();
+};
+$("btnMida").onclick=()=>{
+  S.mida++; log(`ミダゾラム 1mg 静注（累計 ${S.mida}mg）`, S.mida>2?"w":"g");
+  if(S.mida>2) log("鎮静過多 — SpO₂低下に注意","b");
+  updateDOM();
+};
+function setHold(v){
+  if(!S) return;
+  if(v && S.holdCool>0){ return; }
+  if(v!==S.hold && v) log("息止め指示");
+  S.hold=v; updateDOM();
+}
+$("btnHold").addEventListener("pointerdown",e=>{e.preventDefault();setHold(true)});
+$("btnHold").addEventListener("pointerup",()=>setHold(false));
+$("btnHold").addEventListener("pointerleave",()=>setHold(false));
+function setFluoro(v){ if(!S) return; S.fluoro=v; updateDOM(); }
+$("btnFluoro").addEventListener("pointerdown",e=>{e.preventDefault();setFluoro(true)});
+$("btnFluoro").addEventListener("pointerup",()=>setFluoro(false));
+$("btnFluoro").addEventListener("pointerleave",()=>setFluoro(false));
+
+/* クリックで照準移動 */
+fc.addEventListener("click",ev=>{
+  if(!S) return;
+  const r=fc.getBoundingClientRect();
+  const px=(ev.clientX-r.left)*(400/r.width), py=(ev.clientY-r.top)*(400/r.height);
+  S.table.x += (px-200)/FSC; S.table.z += (py-200)/FSC;
+  updateDOM();
+});
+uc.addEventListener("click",ev=>{
+  if(!S) return;
+  const r=uc.getBoundingClientRect();
+  const px=(ev.clientX-r.left)*(400/r.width), py=(ev.clientY-r.top)*(400/r.height);
+  const dx=px-US_APEX[0], dy=py-US_APEX[1];
+  const rr=Math.hypot(dx,dy), th=Math.atan2(dx,Math.max(1,dy));
+  const depth=(rr-14)/2.18;
+  const lat=Math.sin(th)*rr/2.18;
+  S.table.x += lat; S.table.y += depth-DEV.f2depth;
+  updateDOM();
+});
+
+/* キーボード */
+const keyRepeat={};
+addEventListener("keydown",e=>{
+  if(!S||S.phase!=="run") return;
+  if($("ovSetup").style.display!=="none" && $("ovSetup").offsetParent) return;
+  const k=e.key.toLowerCase();
+  if(k==="arrowleft"){ move("x",-1); e.preventDefault(); }
+  else if(k==="arrowright"){ move("x",1); e.preventDefault(); }
+  else if(k==="arrowup"){ move("z",-1); e.preventDefault(); }
+  else if(k==="arrowdown"){ move("z",1); e.preventDefault(); }
+  else if(k==="q"){ move("y",-1); }
+  else if(k==="e"){ move("y",1); }
+  else if(k==="f"){ if(!keyRepeat.f){keyRepeat.f=1; setFluoro(true);} e.preventDefault(); }
+  else if(k==="h"){ if(!keyRepeat.h){keyRepeat.h=1; setHold(true);} }
+  else if(k===" "){ if(!keyRepeat.sp){keyRepeat.sp=1; setFiring(!S.firing);} e.preventDefault(); }
+  else return;
+  updateDOM();
+});
+addEventListener("keyup",e=>{
+  const k=e.key.toLowerCase();
+  if(k==="f"){ keyRepeat.f=0; setFluoro(false); }
+  if(k==="h"){ keyRepeat.h=0; setHold(false); }
+  if(k===" "){ keyRepeat.sp=0; }
+});
+addEventListener("blur",()=>{ keyRepeat.f=keyRepeat.h=keyRepeat.sp=0; if(S){setFluoro(false); setHold(false);} });
+
+/* ---------- 症例選択 ---------- */
+function buildCaseList(){
+  const el=$("caseList"); el.innerHTML="";
+  CASES.forEach(c=>{
+    const d=document.createElement("div"); d.className="case";
+    const comp=c.comp?COMP[c.comp].name:"ランダム";
+    d.innerHTML=`<div class="n">${c.title}
+        <span class="diffbadge" style="background:${c.diffCol}">${c.diff}</span></div>
+      <div class="d">${c.comp?`成分: ${comp} / CT値 ${c.hu} HU / 長径 ${c.dia}mm / BMI ${c.bmi} / SSD ${c.ssd}mm<br>`:""}${c.note}</div>`;
+    d.onclick=()=>startCase(c);
+    el.appendChild(d);
+  });
+}
+function randomCase(){
+  const keys=Object.keys(COMP);
+  const comp=keys[(Math.random()*keys.length)|0];
+  const c=COMP[comp];
+  const dia=Math.round(6+Math.random()*12);
+  const bmi=Math.round(19+Math.random()*16);
+  const side=Math.random()<0.5?1:-1;
+  const lower=Math.random()<0.45;
+  return { id:"R", title:`ランダム症例 ・ ${side>0?"右":"左"}${lower?"腎下腎杯":"腎盂"}結石 ${dia}mm`,
+    comp, dia, hu:Math.round(lerp(c.hu[0],c.hu[1],Math.random())),
+    bmi, ssd:Math.round(72+(bmi-20)*2.6+Math.random()*18),
+    site:`${side>0?"右":"左"}${lower?"腎下腎杯":"腎盂"}`, side, lower,
+    note:"ランダム生成", diff:"？", diffCol:"#2a4a6a" };
+}
+function startCase(c0){
+  const c = c0.comp? JSON.parse(JSON.stringify(c0)) : randomCase();
+  S=newState(c);
+  // 初期オフセット（照準から始める）
+  S.table.x = S.stone.x + (Math.random()-.5)*44;
+  S.table.z = S.stone.z + (Math.random()-.5)*52;
+  S.table.y = S.stone.y + (Math.random()-.5)*34;
+  $("ovSetup").style.display="none";
+  $("ovResult").style.display="none";
+  $("log").innerHTML="";
+  $("caseLabel").textContent=`${c.title} ｜ ${COMP[c.comp].name} ｜ ${c.hu} HU ｜ BMI ${c.bmi}`;
+  log(`症例開始: ${c.title}`,"g");
+  log(`成分 ${COMP[c.comp].name} / CT値 ${c.hu} HU / 長径 ${c.dia}mm / SSD ${c.ssd}mm`);
+  if(COMP[c.comp].radiolucent) log("X線陰性結石 — 透視では描出されません。超音波で照準してください","w");
+  log("まず透視ペダル(F)と超音波で結石を探し、F2（中心の十字）へ合わせてください");
+  log("低出力（レベル1〜2）から開始し、段階的に上げるのが推奨です");
+  prevT=performance.now();
+  updateDOM();
+}
+$("btnRestart").onclick=()=>{ $("ovSetup").style.display="flex"; if(S)S.firing=false; };
+$("btnHelp").onclick=()=>{ $("ovHelp").style.display="flex"; if(S)S.firing=false; };
+$("btnHelpClose").onclick=()=>{ $("ovHelp").style.display="none"; };
+
+/* ---------- 判定 ---------- */
+function result(){
+  S.firing=false;
+  let maxR=0, resid=0, pass=0;
+  for(const f of S.frags){ if(f.r>maxR)maxR=f.r; if(f.r>PASS_R)resid++; else pass++; }
+  const maxD=maxR*2;
+  const cleared=clamp(S.dustVol/S.v0,0,1);
+  const hitRate=S.shocks?S.hits/S.shocks:0;
+
+  let grade, gcol, head;
+  if(S.frags.length===0){ grade="A"; gcol="var(--ok)"; head="完全破砕 (stone free 相当)"; }
+  else if(maxD<=4){ grade="B"; gcol="var(--ok)"; head="臨床的に意味のない残石 (CIRF) — 自然排石見込み"; }
+  else if(maxD<=7){ grade="C"; gcol="var(--warn)"; head="部分破砕 — 追加セッションが必要"; }
+  else { grade="D"; gcol="var(--bad)"; head="破砕不十分"; }
+
+  const comps=[];
+  if(S.hematomaRisk>0.55) comps.push(`<b style="color:var(--bad)">腎被膜下血腫</b>（推定リスク ${(S.hematomaRisk*100).toFixed(0)}%）― 高出力を早期から使った、またはレートが速すぎた可能性`);
+  else if(S.hematomaRisk>0.3) comps.push(`腎実質への負荷あり（推定リスク ${(S.hematomaRisk*100).toFixed(0)}%）`);
+  if(S.shocks>3500) comps.push("衝撃波数が通常の1セッション上限を超過");
+  if(S.cs.lower && maxD>2 && maxD<=4) comps.push("下腎杯のため、4mm以下でも排石が遷延する可能性");
+  if(resid>=3 && maxD>3) comps.push("複数の中等大破片 ― <b>ステインシュトラーセ（石柱）</b>のリスク");
+  if(S.painPeak>8) comps.push(`疼痛最大 NRS ${S.painPeak.toFixed(1)} ― 鎮痛が不足`);
+  if(S.spo2<93) comps.push("鎮静による低酸素血症");
+  if(S.moveEvents>3) comps.push(`体動 ${S.moveEvents} 回 ― 照準精度に影響`);
+  if(S.dap>2500) comps.push(`透視被曝 ${Math.round(S.dap)} mGy·cm²（透視 ${S.fluoroTime.toFixed(0)} 秒）― 低減余地あり`);
+  if(!comps.length) comps.push("特記すべき合併症なし");
+
+  const tips=[];
+  if(hitRate<0.45) tips.push("命中率が低いです。息止め指示や呼吸に合わせた照射で焦点内滞在時間を増やせます。");
+  if(S.rampScore<40) tips.push("序盤を低出力（レベル1〜2で200〜300発）にすると腎血管が収縮して保護され、血腫リスクが下がります。");
+  if(S.rate!==60 && S.shocks>500) tips.push("60発/分は120発/分よりキャビテーション干渉が少なく、同じ発数でも破砕効率が高くなります。");
+  if(S.coupling<0.85) tips.push("カップリング効率が落ちたまま撃つと、出力を上げてもエネルギーが届きません。");
+  if(S.cs.hu>1000 && maxD>4) tips.push("CT値1000HU超の硬い結石はESWL抵抗性で、尿管鏡（TUL）等が選択されることがあります。");
+  if(S.comp.hard>=5 && maxD>4) tips.push("シスチン結石はESWLで砕けにくく、本来は他治療が優先されます。");
+  if(!tips.length) tips.push("良好な照射でした。");
+
+  const lv=S.shotsByLevel.map((n,i)=>n?`L${i+1}:${n}`:"").filter(Boolean).join(" / ")||"―";
+
+  $("resultBody").innerHTML=`
+    <h2>治療結果 <span style="color:${gcol}">［${grade}］ ${head}</span></h2>
+    <h3>破砕</h3>
+    <ul>
+      <li>最大残石径 <b>${maxD.toFixed(1)} mm</b> ／ 残存破片 ${S.frags.length} 個（4mm超 ${resid} 個）</li>
+      <li>排石可能サイズ（2mm以下）へ移行した体積比 <b>${(cleared*100).toFixed(0)} %</b></li>
+      <li>総衝撃波数 <b>${S.shocks.toLocaleString()}</b> 発 ／ 焦点内命中率 <b>${(hitRate*100).toFixed(0)} %</b>（有効 約${Math.round(S.hits)}発）</li>
+      <li>出力内訳 ${lv} ／ 照射レート ${S.rate} 発/分 ／ 所要 ${Math.floor(S.t/60)} 分</li>
+    </ul>
+    <h3>患者・安全性</h3>
+    <ul>${comps.map(c=>`<li>${c}</li>`).join("")}</ul>
+    <h3>振り返り</h3>
+    <ul>${tips.map(c=>`<li>${c}</li>`).join("")}</ul>
+    <div class="disc">
+      本結果はシミュレーション上の近似モデルによるもので、実際の治療成績や合併症発生率を表すものではありません。
+      実際の ESWL の適応・回数・結果については主治医の説明に従ってください。
+    </div>`;
+  $("ovResult").style.display="flex";
+  updateDOM();
+}
+$("btnEnd").onclick=result;
+$("btnResultBack").onclick=()=>{ $("ovResult").style.display="none"; };
+$("btnResultNew").onclick=()=>{ $("ovResult").style.display="none"; $("ovSetup").style.display="flex"; };
+
+/* ---------- 起動 ---------- */
+buildCaseList();
+bindMove();
+requestAnimationFrame(loop);
+</script>
+</body>
+</html>
