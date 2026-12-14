@@ -114,6 +114,50 @@ Implementation Intent:
   .hint{font-size:10.5px;color:var(--dim);line-height:1.6}
   kbd{background:#222b3a;border:1px solid #3a4a62;border-bottom-width:2px;border-radius:3px;
     padding:0 4px;font-size:10px;font-family:inherit}
+
+  /* ===== 入院〜退院フロー ===== */
+  .timeline{display:flex;gap:0;padding:0 12px 8px;background:#11161f;border-bottom:1px solid var(--line);
+    overflow-x:auto}
+  .tl{flex:1 0 auto;min-width:96px;text-align:center;padding:7px 8px 6px;font-size:10.5px;
+    color:#5d6c82;border-bottom:2px solid #232c3a;position:relative;white-space:nowrap}
+  .tl b{display:block;font-size:11px;font-weight:600;letter-spacing:.03em}
+  .tl .c{font-size:9px;opacity:.75}
+  .tl.done{color:#5a8a6e;border-bottom-color:#2f6b4c}
+  .tl.cur{color:var(--accent);border-bottom-color:var(--accent);background:#141c26}
+
+  .jwrap{display:grid;grid-template-columns:minmax(0,1fr) 352px;gap:10px;padding:10px;align-items:start}
+  @media (max-width:1080px){ .jwrap{grid-template-columns:1fr} }
+  #scene{width:100%;height:auto;background:#0a0e14}
+
+  .chart{font-size:11.5px;line-height:1.7}
+  .chart .r{display:flex;justify-content:space-between;gap:8px;border-bottom:1px solid #1b2330;padding:1px 0}
+  .chart .r span:first-child{color:var(--dim);white-space:nowrap}
+  .chart .r span:last-child{text-align:right;font-weight:600}
+  .chart .unk{color:#4a5665;font-weight:400!important}
+
+  .tasks{display:flex;flex-direction:column;gap:5px;margin-top:4px}
+  .task{display:flex;gap:8px;align-items:flex-start;background:#0d1219;border:1px solid var(--line);
+    border-radius:5px;padding:7px 9px;cursor:pointer;transition:.12s;text-align:left}
+  .task:hover:not(.done){border-color:var(--accent);background:#131b25}
+  .task.done{opacity:.52;cursor:default;border-color:#27402f}
+  .task .bx{flex:0 0 14px;height:14px;margin-top:1px;border:1.5px solid #46556b;border-radius:3px;
+    display:flex;align-items:center;justify-content:center;font-size:10px;color:#0d1219}
+  .task.done .bx{background:var(--ok);border-color:var(--ok);color:#0d1219}
+  .task.opt .bx{border-radius:50%}
+  .task .tx{flex:1}
+  .task .tl2{font-size:12px;font-weight:600;line-height:1.4}
+  .task .nt{font-size:10.5px;color:var(--dim);line-height:1.5;margin-top:2px}
+  .task .badge{font-size:9px;padding:0 5px;border-radius:8px;background:#3a2c18;color:var(--warn);
+    margin-left:5px;vertical-align:1px}
+  .task.urgent{border-color:#7a3a30;background:#1a1012}
+  .task.urgent .tl2{color:#ef8a7e}
+
+  #jlog{height:150px;overflow-y:auto;font-size:10.5px;line-height:1.55;color:#9fb2c9;
+    background:#0b0f16;border:1px solid var(--line);border-radius:4px;padding:6px}
+  #jlog div{border-bottom:1px solid #161c26;padding:1px 0}
+  #jlog .w{color:var(--warn)} #jlog .b{color:var(--bad)} #jlog .g{color:var(--ok)}
+  .modes{display:flex;gap:4px}
+  .modes button.on{background:#1d6f69;border-color:#2a9a92}
 </style>
 </head>
 <body>
@@ -127,7 +171,39 @@ Implementation Intent:
   <button class="sm" id="btnRestart">症例選択</button>
 </header>
 
-<div class="wrap">
+<div class="timeline" id="timeline"></div>
+
+<div class="jwrap" id="journeyWrap" style="display:none">
+  <div class="card">
+    <h2 id="sceneTitle">病室 <span class="tag" id="clockTag">1日目 13:00</span></h2>
+    <div class="cbody" style="padding:8px">
+      <canvas id="scene" width="820" height="460"></canvas>
+      <div class="hint" id="sceneCap" style="width:100%"></div>
+    </div>
+  </div>
+
+  <div class="panel">
+    <div class="grp">
+      <div class="t">患者カルテ</div>
+      <div id="chart" class="chart"></div>
+    </div>
+
+    <div class="grp">
+      <div class="t" id="stepName">―</div>
+      <div class="hint" id="stepBrief"></div>
+      <div id="tasks" class="tasks"></div>
+      <button class="prim" id="btnNext" style="width:100%;margin-top:9px">次へ</button>
+      <div class="hint" id="nextHint" style="margin-top:4px"></div>
+    </div>
+
+    <div class="grp">
+      <div class="t">経過記録</div>
+      <div id="jlog"></div>
+    </div>
+  </div>
+</div>
+
+<div class="wrap" id="deviceWrap">
   <div>
     <div class="views">
       <div class="card">
@@ -308,6 +384,20 @@ Implementation Intent:
       <li><b>尿酸結石はX線で写りません</b> ― 透視では見えず、超音波でしか狙えません。</li>
     </ul>
 
+    <h3>入院から退院まで通して体験するモード</h3>
+    <p>症例を選ぶときに「入院から退院まで通して体験」を選ぶと、装置の操作だけでなく
+    入院・術前評価・前処置・入室・破砕・回復室・病棟観察・退院の7段階を順に進みます。</p>
+    <ul>
+      <li><b>□ は必須、○ は任意</b>の項目です。任意を飛ばすと、その結果が後の経過に現れます。</li>
+      <li>内服薬を確認すると、抗凝固薬を内服している症例ではその場で休薬を選べます。
+      休薬せずに破砕すると腎被膜下血腫のリスクが跳ね上がります。</li>
+      <li>検尿で尿路感染が見つかった症例を治療せずに破砕すると、術後に発熱し、
+      放置すると敗血症に進みます。38℃を超えたら抗菌薬の項目が出ます。</li>
+      <li>病棟では「時間を進める」で経過を観察します。破片が尿管を下降すると疝痛発作が起こります。
+      尿をストレーナーで濾しておくと結石を回収でき、成分分析ができます。</li>
+      <li>退院時に、破砕の成績と入院中の経過をあわせた総括が出ます。</li>
+    </ul>
+
     <h3>操作</h3>
     <ul>
       <li><kbd>←</kbd><kbd>→</kbd><kbd>↑</kbd><kbd>↓</kbd> テーブル面内移動 / <kbd>Q</kbd><kbd>E</kbd> 深さ方向</li>
@@ -399,7 +489,7 @@ function newState(cs){
     frags:[{x:0,y:0,z:0,r:r0,d:0,vx:0,vy:0,vz:0}],
     env:r0*1.55,   // 破片が散らばりうる範囲(mm)
     dustVol:0, v0:(4/3)*Math.PI*r0*r0*r0,
-    coupling:1.0,
+    coupling:1.0, extRisk:1,
     trauma:0, hematomaRisk:0, rampScore:0,
     pain:0, painPeak:0, moveEvents:0,
     hr:78, sbp:134, dbp:82, spo2:98, rr:14,
@@ -636,7 +726,7 @@ function update(dt){
   // --- 血腫リスク ---
   const ramp=clamp(S.rampScore/220,-1,1);
   S.hematomaRisk = clamp(S.trauma*(1.25-0.45*ramp)*(S.rate===120?1.18:S.rate===90?1.06:1.0)
-                        *(1+clamp((S.cs.bmi-26)*0.012,0,0.18)), 0, 1);
+                        *(1+clamp((S.cs.bmi-26)*0.012,0,0.18))*S.extRisk, 0, 1);
 }
 
 /* ---------- 描画: 透視 ---------- */
@@ -1138,7 +1228,8 @@ function updateDOM(){
 let prevT=performance.now();
 function loop(now){
   const dt=Math.min(0.05,(now-prevT)/1000); prevT=now;
-  if(S && S.phase==="run"){
+  if(MODE==="journey" && P) drawScene(dt);
+  if(MODE==="device" && S && S.phase==="run"){
     update(dt);
     drawFluoro(); drawUS(); drawFrag(); drawSect(); drawECG(dt);
     domAcc+=dt; if(domAcc>0.1){ domAcc=0; updateDOM(); }
@@ -1253,15 +1344,32 @@ addEventListener("keyup",e=>{
 addEventListener("blur",()=>{ keyRepeat.f=keyRepeat.h=keyRepeat.sp=0; if(S){setFluoro(false); setHold(false);} });
 
 /* ---------- 症例選択 ---------- */
+let JMODE=true;   // true: 入院〜退院を通して体験 / false: 破砕装置のみ
+function pickCase(c){
+  const real = c.comp ? JSON.parse(JSON.stringify(c)) : randomCase();
+  if(JMODE){ startJourneyWith(real); }
+  else { INJ=false; MODE="device"; showMode(); startCase(real); }
+}
 function buildCaseList(){
   const el=$("caseList"); el.innerHTML="";
+
+  const mt=document.createElement("div");
+  mt.className="row"; mt.style.cssText="margin:2px 0 10px;gap:6px";
+  const b1=document.createElement("button"), b2=document.createElement("button");
+  b1.className="sm"; b1.style.flex="1"; b1.textContent="入院から退院まで通して体験";
+  b2.className="sm"; b2.style.flex="1"; b2.textContent="破砕装置だけを操作";
+  const sync=()=>{ b1.classList.toggle("on",JMODE); b2.classList.toggle("on",!JMODE); };
+  b1.onclick=()=>{ JMODE=true; sync(); }; b2.onclick=()=>{ JMODE=false; sync(); };
+  sync(); mt.appendChild(b1); mt.appendChild(b2); el.appendChild(mt);
+
   CASES.forEach(c=>{
     const d=document.createElement("div"); d.className="case";
     const comp=c.comp?COMP[c.comp].name:"ランダム";
+    const pr=c.comp?PROF[c.id]:null;
     d.innerHTML=`<div class="n">${c.title}
         <span class="diffbadge" style="background:${c.diffCol}">${c.diff}</span></div>
-      <div class="d">${c.comp?`成分: ${comp} / CT値 ${c.hu} HU / 長径 ${c.dia}mm / BMI ${c.bmi} / SSD ${c.ssd}mm<br>`:""}${c.note}</div>`;
-    d.onclick=()=>startCase(c);
+      <div class="d">${c.comp?`成分: ${comp} / CT値 ${c.hu} HU / 長径 ${c.dia}mm / BMI ${c.bmi} / SSD ${c.ssd}mm<br>`:""}${c.note}${pr?`<br>既往: ${pr.hx}`:""}</div>`;
+    d.onclick=()=>pickCase(c);
     el.appendChild(d);
   });
 }
@@ -1364,9 +1472,1029 @@ $("btnEnd").onclick=result;
 $("btnResultBack").onclick=()=>{ $("ovResult").style.display="none"; };
 $("btnResultNew").onclick=()=>{ $("ovResult").style.display="none"; $("ovSetup").style.display="flex"; };
 
+/* ============================================================
+   入院 → 術前評価 → 前処置 → 入室 → 破砕 → 回復 → 病棟 → 退院
+   ============================================================ */
+let MODE="device";     // 'journey' | 'device' : 現在表示しているUI
+let INJ=false;         // 入院フローの途中か
+let P=null, JI=0, sceneT=0, startJourney=true;
+
+/* ---------- 患者プロフィール ---------- */
+const PROF={
+  A:{nm:"K・T",age:58,sex:"M",job:"会社員",
+     hx:"高血圧、発作性心房細動（DOAC内服中）",anticoag:true,uti:false,
+     story:"健診の腹部エコーで右腎結石を指摘。3か月前から時々右の鈍痛。"},
+  B:{nm:"M・S",age:44,sex:"F",job:"看護師",
+     hx:"特記すべき既往なし。家族歴に尿路結石",anticoag:false,uti:false,
+     story:"夜勤明けに突然の左側腹部痛。救急受診でCTにて左上部尿管結石。"},
+  C:{nm:"R・N",age:36,sex:"M",job:"長距離運転手",
+     hx:"高尿酸血症、肥満。水分摂取が少ない",anticoag:false,uti:true,
+     story:"血尿を主訴に受診。CTで右腎盂に低吸収の結石。尿混濁あり。"},
+  D:{nm:"Y・I",age:29,sex:"M",job:"大学院生",
+     hx:"シスチン尿症。10代から結石を繰り返し、過去にTUL 2回",anticoag:false,uti:false,
+     story:"定期検査で左腎下腎杯の結石が増大。繰り返す結石のため精査済み。"},
+};
+function profFor(cs){
+  const p=PROF[cs.id];
+  if(p) return Object.assign({},p);
+  return {nm:"A・B",age:20+((Math.random()*45)|0),sex:Math.random()<0.5?"M":"F",job:"―",
+    hx:"―",anticoag:Math.random()<0.35,uti:Math.random()<0.3,
+    story:"検診または有症状で発見された尿路結石。"};
+}
+
+/* ---------- 患者状態 ---------- */
+function newPatient(cs){
+  const pr=profFor(cs);
+  return {
+    cs, pr, nm:pr.nm, age:pr.age, sex:pr.sex,
+    anticoag:pr.anticoag, anticoagStopped:false,
+    uti:pr.uti, utiTreated:false,
+    day:1, clock:13*60,
+    done:{}, know:{},
+    position:null, premed:false, coupled:false,
+    hr:76, sbp:134, dbp:82, spo2:98, temp:36.5, pain:0,
+    hematuria:0, colic:0, hydration:0.35, hydrating:false, walked:false,
+    strainer:false, stoneCollected:false, passed:0, passRemain:0,
+    feverNoted:false, sepsis:false, analgesic:false, hematoma:false,
+    outcome:null, miss:[], good:[],
+  };
+}
+function addClock(m){ P.clock+=m; while(P.clock>=1440){ P.clock-=1440; P.day++; } }
+function fmtClock(){ const h=(P.clock/60)|0, m=P.clock%60;
+  return `${P.day}日目 ${String(h).padStart(2,"0")}:${String(m).padStart(2,"0")}`; }
+function jlog(msg,cls){
+  const el=$("jlog"), d=document.createElement("div");
+  d.className=cls||""; d.textContent=`${fmtClock()}  ${msg}`;
+  el.appendChild(d); el.scrollTop=el.scrollHeight;
+  while(el.children.length>300) el.removeChild(el.firstChild);
+}
+
+/* ============================================================
+   フローの定義
+   ============================================================ */
+const STEPS=[
+{ id:"admit", name:"入院・術前評価", scene:"ward", clock:[1,13*60], mins:50,
+  cap:"病室。ESWL前日の入院。問診と検査で、破砕を安全に行えるかを確認する。",
+  brief:"見落とすと術後に響く項目がある。必須（□）はすべて行い、任意（○）は判断して選ぶ。",
+  tasks:[
+  {id:"hx", l:"問診・既往歴の聴取", n:"心疾患・高血圧・出血傾向・過去の結石歴",
+   act(){ P.know.hx=1; jlog(`既往: ${P.pr.hx}`); jlog(P.pr.story); }},
+  {id:"meds", l:"内服薬の確認", n:"抗血小板薬・抗凝固薬の内服は腎被膜下血腫の最大の危険因子",
+   act(){ P.know.meds=1;
+     if(P.anticoag){ jlog("抗凝固薬（DOAC）を内服中。このままでは出血リスクが高い","b"); }
+     else jlog("抗血栓薬の内服なし","g"); }},
+  {id:"stopac", l:"抗凝固薬を休薬して日程を調整する", n:"休薬期間をおいてから破砕する", opt:true,
+   when(){ return P.anticoag && P.know.meds; },
+   act(){ P.anticoagStopped=true; addClock(0);
+     jlog("主治医と相談しDOACを休薬。休薬期間をおいて破砕を行う方針とした","g");
+     P.good.push("抗凝固薬を休薬してから破砕した"); }},
+  {id:"urine", l:"検尿・尿培養と体温の確認", n:"活動性の尿路感染があると破砕後に敗血症を起こす",
+   act(){ P.know.uti=1;
+     if(P.uti) jlog("尿混濁・膿尿あり。尿培養提出。活動性の尿路感染が疑われる","b");
+     else jlog("尿所見に感染を示す異常なし。体温 36.5℃","g"); }},
+  {id:"abx", l:"抗菌薬で感染を治療してから破砕する", n:"感染を残したまま破砕しない", opt:true,
+   when(){ return P.uti && P.know.uti; },
+   act(){ P.utiTreated=true;
+     jlog("抗菌薬を投与し、尿所見の改善を待ってから破砕する方針とした","g");
+     P.good.push("尿路感染を先に治療した"); }},
+  {id:"preg", l:"妊娠の可能性の確認", n:"妊娠はESWLの禁忌", opt:true,
+   when(){ return P.sex==="F" && P.age<50; },
+   act(){ jlog("妊娠反応は陰性。ESWLの禁忌に該当しない","g");
+     P.good.push("妊娠の可能性を確認した"); }},
+  {id:"img", l:"CT・KUBで結石を評価", n:"位置・大きさ・CT値・皮膚結石間距離",
+   act(){ P.know.img=1; const c=P.cs;
+     jlog(`${c.site} に長径 ${c.dia}mm、CT値 ${c.hu} HU、SSD ${c.ssd}mm`);
+     if(c.hu>1000) jlog("CT値1000HU超。破砕に抵抗性の可能性","w");
+     if(COMP[c.comp].radiolucent) jlog("X線陰性結石。透視では描出されず、超音波で照準する","w"); }},
+  {id:"consent", l:"説明と同意書への署名", n:"血尿・疝痛・残石・血腫・石柱などの説明",
+   act(){ P.know.consent=1; jlog("合併症を説明し、同意書に署名を得た"); }},
+  {id:"npo", l:"絶食・絶飲の指示", n:"鎮静を行うため前夜から絶食",
+   act(){ jlog("21時以降は絶食、当日朝から絶飲の指示"); }},
+]},
+
+{ id:"prep", name:"術前処置", scene:"prep", clock:[2,8*60], mins:45,
+  cap:"処置室。術衣に着替え、静脈路を確保して前投薬を行う。",
+  brief:"破砕の痛みは前投薬の有無で大きく変わる。",
+  tasks:[
+  {id:"npoChk", l:"絶食・絶飲の確認", n:"前夜からの絶食が守られているか",
+   act(){ jlog("絶食・絶飲が守られていることを確認"); }},
+  {id:"gown", l:"術衣に着替える", n:"金属のない衣服に",
+   act(){ P.gown=true; jlog("術衣に更衣"); }},
+  {id:"void", l:"排尿を済ませる", n:"処置中の尿意を避ける",
+   act(){ jlog("処置前に排尿を済ませた"); }},
+  {id:"iv", l:"末梢静脈路を確保", n:"鎮痛・鎮静薬と輸液の投与経路",
+   act(){ P.iv=true; jlog("左前腕に20Gで静脈路確保。細胞外液を開始"); }},
+  {id:"premed", l:"NSAID坐薬を前投薬", n:"効果発現まで15〜20分。破砕中の疼痛を下げる", opt:true,
+   act(){ P.premed=true; jlog("ジクロフェナク坐薬 50mg を挿入","g");
+     P.good.push("前投薬で鎮痛を先行させた"); }},
+  {id:"vitals", l:"バイタル測定", n:"体温・血圧・脈拍・SpO₂",
+   act(){ P.know.vitals=1;
+     if(P.uti&&!P.utiTreated){ P.temp=37.4; jlog("体温 37.4℃。微熱がある","w"); }
+     jlog(`BT ${P.temp.toFixed(1)}℃ / BP ${Math.round(P.sbp)}-${Math.round(P.dbp)} / HR ${Math.round(P.hr)} / SpO₂ ${Math.round(P.spo2)}%`); }},
+]},
+
+{ id:"intake", name:"入室・体位・カップリング", scene:"or", clock:[2,9*60+30], mins:20,
+  cap:"ESWL室。装置のテーブルに移り、衝撃波源を体に密着させる。",
+  brief:"ここまでの準備が破砕の効率と安全性を決める。",
+  tasks:[
+  {id:"timeout", l:"本人確認とタイムアウト", n:"氏名・術式・左右の確認をチーム全員で",
+   act(){ jlog(`タイムアウト実施: ${P.nm} / ESWL / ${P.cs.site}`,"g"); }},
+  {id:"monitor", l:"モニタを装着", n:"心電図・SpO₂・非観血血圧",
+   act(){ P.monitor=true; jlog("心電図・SpO₂・NIBPを装着"); }},
+  {id:"posSup", l:"仰臥位をとる", n:"腎結石・上部尿管結石の標準体位",
+   group:"pos",
+   act(){ P.position="supine"; jlog("仰臥位。背側から衝撃波源を当てる","g");
+     P.good.push("適切な体位を選択した"); }},
+  {id:"posPro", l:"伏臥位をとる", n:"下部尿管結石で選ぶ体位。ここでは距離が延びて不利",
+   group:"pos",
+   act(){ P.position="prone"; jlog("伏臥位。腹側からのアプローチとなり皮膚結石間距離が延長","w");
+     P.miss.push("体位の選択が結石の位置に合っていなかった"); }},
+  {id:"couple", l:"水クッションをカップリング", n:"ゼリーを塗り気泡を押し出して密着させる",
+   act(){ P.coupled=true; jlog("カップリングジェルを塗布し、気泡を排除して密着","g"); }},
+]},
+
+{ id:"litho", name:"衝撃波破砕", scene:"or", clock:[2,9*60+50], device:true,
+  cap:"", brief:"", tasks:[] },
+
+{ id:"recovery", name:"回復室", scene:"recovery", clock:null, mins:60,
+  cap:"回復室。破砕直後の観察。血尿はほぼ必発で、通常は数日で消える。",
+  brief:"バイタル・疼痛・初回排尿を確認する。",
+  tasks:[
+  {id:"rvital", l:"バイタルを確認", n:"血圧低下や頻脈は腎出血のサイン",
+   act(){ const o=P.outcome;
+     jlog(`BP ${Math.round(P.sbp)}-${Math.round(P.dbp)} / HR ${Math.round(P.hr)} / SpO₂ ${Math.round(P.spo2)}% / BT ${P.temp.toFixed(1)}℃`);
+     if(o && o.hema>0.55){ P.hematoma=true;
+       jlog("血圧やや低下、側腹部の鈍痛が強い。腎被膜下血腫が疑われる","b"); } }},
+  {id:"rpain", l:"疼痛を評価する", n:"NRSで聴取",
+   act(){ jlog(`疼痛 NRS ${P.pain.toFixed(0)}/10（破砕中の最大 ${(P.outcome?P.outcome.painPeak:0).toFixed(1)}）`); }},
+  {id:"ranalg", l:"鎮痛薬を追加投与", n:"NSAIDまたはアセトアミノフェン", opt:true,
+   act(){ P.analgesic=true; P.pain=Math.max(0,P.pain-3); jlog("鎮痛薬を追加投与","g"); }},
+  {id:"rvoid", l:"初回排尿と血尿を確認", n:"肉眼的血尿は通常みられる反応",
+   act(){ P.know.hematuria=1;
+     const h=P.hematuria;
+     jlog(h>0.7?"濃い赤色の肉眼的血尿。凝血塊もみられる":h>0.35?"肉眼的血尿あり（淡赤色）":"淡い血尿のみ",
+       h>0.7?"w":"");
+     if(h>0.7&&P.anticoag&&!P.anticoagStopped){
+       jlog("抗凝固薬が効いたまま破砕したため出血が遷延している","b"); } }},
+  {id:"rdrink", l:"飲水を開始し水分摂取を促す", n:"尿量を増やして破片の排出を助ける",
+   act(){ P.hydrating=true; P.hydration=Math.min(1,P.hydration+0.25);
+     jlog("飲水開始。1日2L以上を目標に指導","g"); P.good.push("十分な飲水を促した"); }},
+  {id:"rwalk", l:"歩行を開始する", n:"体動は破片の下降を助ける",
+   act(){ P.walked=true; jlog("付き添いのもと歩行開始。ふらつきなし","g"); }},
+  {id:"rabx", l:"発熱に対し血培を採り抗菌薬を開始", n:"破砕後の尿路感染は敗血症に進む", opt:true, urgent:true,
+   when(){ return P.temp>=38.0 && !P.utiTreated; },
+   act(){ P.utiTreated=true; P.temp=37.6;
+     jlog("血液培養を採取し抗菌薬を開始。主治医へ報告した","g");
+     P.good.push("発熱に抗菌薬で対応した"); }},
+]},
+
+{ id:"ward2", name:"病棟観察・排石", scene:"ward", clock:null,
+  cap:"病室に帰室。砕けた破片が尿とともに出てくるのを待つ。",
+  brief:"「時間を進める」で経過を観察する。疝痛や発熱が起きたら対応する。",
+  tasks:[
+  {id:"wstrain", l:"尿をストレーナーで濾す", n:"排出された結石を回収して成分分析へ",
+   act(){ P.strainer=true; jlog("採尿時にストレーナーを使用するよう指導","g");
+     P.good.push("結石を回収して成分分析に出した"); }},
+  {id:"whydr", l:"水分摂取を続ける", n:"1日2L以上",
+   act(){ P.hydrating=true; P.hydration=Math.min(1,P.hydration+0.3); jlog("飲水を継続"); }},
+  {id:"wwalk", l:"病棟内を歩行する", n:"体動が破片の下降を助ける",
+   act(){ P.walked=true; jlog("病棟内歩行を実施"); }},
+  {id:"wcolic", l:"疝痛発作に鎮痛薬を投与", n:"尿管を破片が下降するときの痛み", opt:true, urgent:true,
+   when(){ return P.colic>0.4; },
+   act(){ P.analgesic=true; P.colic=Math.max(0,P.colic-0.75); P.pain=Math.max(0,P.pain-4);
+     jlog("疝痛に対しNSAIDを投与。疼痛は軽減した","g"); }},
+  {id:"wabx", l:"発熱に抗菌薬を開始し主治医へ報告", n:"破砕後の感染は急速に進む", opt:true, urgent:true,
+   when(){ return P.temp>=38.0 && !P.utiTreated; },
+   act(){ P.utiTreated=true; P.temp=37.8;
+     jlog("血液培養を採取し抗菌薬を開始","g"); P.good.push("発熱に抗菌薬で対応した"); }},
+  {id:"wimg", l:"翌日のKUB・エコーで残石を確認", n:"石柱（ステインシュトラーセ）の有無も見る",
+   when(){ return P.day>=3 || P.clock>=20*60; },
+   act(){ P.know.followup=1; const o=P.outcome;
+     jlog(`KUB/エコー: 最大残石 ${o?o.maxDia.toFixed(1):0} mm、破片 ${o?o.frags:0} 個`);
+     if(o&&o.maxDia>4) jlog("4mmを超える残石があり、追加セッションを検討","w");
+     else if(o&&o.frags>0) jlog("残石は自然排石が見込めるサイズ","g");
+     else jlog("明らかな残石を認めない","g"); }},
+]},
+
+{ id:"discharge", name:"退院", scene:"discharge", clock:null, mins:30,
+  cap:"退院。再発予防とフォローアップの説明を受けて帰宅する。",
+  brief:"尿路結石は5年で約半数が再発する。退院時の指導が次を決める。",
+  tasks:[
+  {id:"dexam", l:"退院時診察", n:"発熱・疼痛・血尿の程度を確認",
+   act(){ jlog(`退院時: BT ${P.temp.toFixed(1)}℃ / 疼痛 NRS ${P.pain.toFixed(0)} / 血尿 ${P.hematuria>0.5?"中等度":P.hematuria>0.2?"軽度":"ほぼ消失"}`); }},
+  {id:"danal", l:"結石成分分析の結果を説明", n:"成分で再発予防の内容が変わる",
+   act(){ P.know.analysis=1;
+     if(P.stoneCollected) jlog(`回収した結石の成分は ${COMP[P.cs.comp].name} だった`,"g");
+     else jlog("結石を回収できなかったため成分分析ができなかった","w"); }},
+  {id:"dedu", l:"再発予防の指導", n:"水分・食事・成分別の対策",
+   act(){ P.know.edu=1; const c=P.cs.comp;
+     jlog("1日2L以上の水分摂取を指導");
+     if(c==="uric") jlog("尿酸結石: 尿アルカリ化薬とプリン体・飲酒の制限を指導");
+     else if(c==="cystine") jlog("シスチン結石: 大量飲水と尿アルカリ化。専門外来で継続管理");
+     else jlog("カルシウム結石: 塩分と動物性蛋白を控え、カルシウムは適量摂取。シュウ酸の過剰摂取を避ける"); }},
+  {id:"dfu", l:"フォローアップを予約", n:"2〜4週後に画像で排石を確認",
+   act(){ P.know.fu=1; jlog("2週間後に外来予約。KUBとエコーで残石を確認する"); }},
+  {id:"drx", l:"内服薬を処方", n:"鎮痛薬と、必要なら排石促進薬",
+   act(){ jlog("頓用の鎮痛薬を処方。疼痛増悪・38℃以上の発熱・尿が出ない場合は受診するよう指導"); }},
+]},
+];
+
+/* ============================================================
+   フロー制御
+   ============================================================ */
+function visibleTasks(){
+  const st=STEPS[JI];
+  return st.tasks.filter(t=>!t.when || t.when());
+}
+function stepComplete(){
+  const st=STEPS[JI];
+  if(st.device) return true;
+  const vs=visibleTasks();
+  // グループ（排他選択）は1つ選べばよい
+  const groups={};
+  for(const t of vs) if(t.group) groups[t.group]=groups[t.group]||false;
+  for(const t of vs) if(t.group && P.done[t.id]) groups[t.group]=true;
+  for(const k in groups) if(!groups[k]) return false;
+  for(const t of vs) if(!t.opt && !t.group && !P.done[t.id]) return false;
+  if(st.id==="ward2" && !P.know.followup) return false;
+  return true;
+}
+function doTask(t){
+  if(P.done[t.id]) return;
+  if(t.group){ for(const o of STEPS[JI].tasks) if(o.group===t.group && P.done[o.id]) return; }
+  P.done[t.id]=true; t.act();
+  addClock(t.group||t.opt?3:5);
+  renderStep();
+}
+function renderStep(){
+  const st=STEPS[JI];
+  $("stepName").textContent=st.name;
+  $("stepBrief").textContent=st.brief;
+  $("sceneTitle").firstChild.nodeValue=sceneTitleOf(st.scene)+" ";
+  $("clockTag").textContent=fmtClock();
+  $("sceneCap").textContent=st.cap;
+
+  const box=$("tasks"); box.innerHTML="";
+  for(const t of visibleTasks()){
+    const d=document.createElement("div");
+    const done=!!P.done[t.id];
+    d.className="task"+(done?" done":"")+((t.opt||t.group)?" opt":"")+(t.urgent&&!done?" urgent":"");
+    d.innerHTML=`<div class="bx">${done?"✓":""}</div><div class="tx">
+      <div class="tl2">${t.l}${t.urgent&&!done?'<span class="badge">対応が必要</span>':""}</div>
+      <div class="nt">${t.n}</div></div>`;
+    if(!done) d.onclick=()=>doTask(t);
+    box.appendChild(d);
+  }
+
+  if(st.id==="ward2"){
+    const b=document.createElement("button");
+    b.className="sm"; b.style.marginTop="6px"; b.textContent="時間を進める（2時間）";
+    b.onclick=()=>{ wardTick(120); renderStep(); };
+    box.appendChild(b);
+  }
+
+  const ok=stepComplete();
+  $("btnNext").disabled=!ok;
+  $("btnNext").textContent = JI>=STEPS.length-1 ? "退院して総括を見る" : "次へ：" + STEPS[JI+1].name;
+  $("nextHint").textContent = ok?"":"□ の項目をすべて済ませてください";
+  renderChart(); renderTimeline();
+}
+function sceneTitleOf(s){
+  return {ward:"病室",prep:"処置室",or:"ESWL室",recovery:"回復室",discharge:"退院"}[s]||"";
+}
+function renderTimeline(){
+  const el=$("timeline"); el.innerHTML="";
+  STEPS.forEach((s,i)=>{
+    const d=document.createElement("div");
+    d.className="tl"+(i<JI?" done":"")+(i===JI?" cur":"");
+    d.innerHTML=`<b>${i+1}. ${s.name}</b><span class="c">${i<JI?"完了":i===JI?"進行中":"―"}</span>`;
+    el.appendChild(d);
+  });
+}
+function renderChart(){
+  const c=P.cs, k=P.know, u=v=>`<span class="unk">${v}</span>`;
+  const rows=[
+    ["氏名", `${P.nm}（${P.age}歳 ${P.sex==="M"?"男性":"女性"}）`],
+    ["職業", P.pr.job],
+    ["既往歴", k.hx?P.pr.hx:u("未聴取")],
+    ["内服", k.meds?(P.anticoag?(P.anticoagStopped?"DOAC（休薬済）":"DOAC（内服中）"):"なし"):u("未確認")],
+    ["尿所見", k.uti?(P.uti?(P.utiTreated?"膿尿（治療済）":"膿尿あり"):"異常なし"):u("未検査")],
+    ["結石", k.img?`${c.site} ${c.dia}mm`:u("未評価")],
+    ["成分/CT値", k.img?`${COMP[c.comp].name} / ${c.hu} HU`:u("未評価")],
+    ["BMI / SSD", k.img?`${c.bmi} / ${c.ssd}mm`:u("未評価")],
+    ["体温", `${P.temp.toFixed(1)} ℃`],
+    ["血圧 / 脈拍", `${Math.round(P.sbp)}-${Math.round(P.dbp)} / ${Math.round(P.hr)}`],
+    ["疼痛 NRS", `${P.pain.toFixed(0)} / 10`],
+  ];
+  if(P.outcome){
+    rows.push(["衝撃波数", `${P.outcome.shocks.toLocaleString()} 発`]);
+    rows.push(["最大残石", `${P.outcome.maxDia.toFixed(1)} mm`]);
+  }
+  if(k.hematuria) rows.push(["血尿", P.hematuria>0.7?"高度":P.hematuria>0.35?"中等度":P.hematuria>0.1?"軽度":"ほぼ消失"]);
+  if(P.passed) rows.push(["排石", `${P.passed} 個${P.stoneCollected?"（回収済）":""}`]);
+  $("chart").innerHTML=rows.map(r=>`<div class="r"><span>${r[0]}</span><span>${r[1]}</span></div>`).join("");
+}
+function enterStep(){
+  const st=STEPS[JI];
+  if(st.clock){ P.day=st.clock[0]; P.clock=st.clock[1]; }
+  sceneT=0;
+  if(st.device){ enterLitho(); return; }
+  MODE="journey"; showMode();
+  jlog(`― ${st.name} ―`);
+  if(st.id==="recovery") afterLitho();
+  renderStep();
+}
+$("btnNext").onclick=()=>{
+  const st=STEPS[JI];
+  if(st.mins) addClock(st.mins);
+  if(JI>=STEPS.length-1){ finalReport(); return; }
+  JI++; enterStep();
+};
+
+/* ---------- 破砕フェーズへの受け渡し ---------- */
+function enterLitho(){
+  MODE="device"; showMode();
+  startCase(P.cs);
+  S.extRisk = 1 + (P.anticoag && !P.anticoagStopped ? 1.7 : 0);
+  if(P.premed){ S.nsaid=1; S.nsaidT=-25*60; log("前投薬のNSAIDが効いています","g"); }
+  if(P.position==="prone"){ S.stone.y+=20; log("伏臥位のため皮膚結石間距離が延長しています","w"); }
+  S.coupling = P.coupled ? 1.0 : 0.72;
+  if(!P.coupled) log("カップリングが不十分です（効率72%）","w");
+  if(P.anticoag && !P.anticoagStopped) log("抗凝固薬が効いたままです。出血リスクが高い状態です","b");
+  if(P.uti && !P.utiTreated) log("活動性の尿路感染がある状態で破砕しています","b");
+  log("照準して破砕を行い、終わったら「治療終了・判定」を押してください");
+}
+function endLitho(){
+  S.firing=false;
+  let maxR=0; for(const f of S.frags) if(f.r>maxR) maxR=f.r;
+  P.outcome={
+    shocks:S.shocks, frags:S.frags.length, maxDia:maxR*2,
+    hit:S.shocks?S.hits/S.shocks:0, hema:S.hematomaRisk, trauma:S.trauma,
+    dap:S.dap, fluoroTime:S.fluoroTime, painPeak:S.painPeak,
+    minutes:Math.round(S.t/60), rate:S.rate, ramp:S.rampScore,
+    fent:S.fent, mida:S.mida,
+    mid:S.frags.filter(f=>f.r>1.0&&f.r<=2.6).length,
+    dust:clamp(S.dustVol/S.v0,0,1),
+  };
+  if(S.shocks>3500) P.miss.push("衝撃波数が1セッションの上限を超えた");
+  if(S.rampScore<40 && S.shocks>400) P.miss.push("低出力から段階的に上げるランプアップをしなかった");
+  if(S.dap>3000) P.miss.push(`透視被曝が多かった（${Math.round(S.dap)} mGy·cm²）`);
+  if(S.rampScore>=120) P.good.push("低出力から段階的に出力を上げた");
+  if(S.rate===60 && S.shocks>400) P.good.push("60発/分の低レートで破砕効率を保った");
+  if(P.outcome.hit>=0.6) P.good.push(`焦点内命中率 ${(P.outcome.hit*100).toFixed(0)}% と照準が良好だった`);
+  addClock(Math.max(20,P.outcome.minutes));
+  MODE="journey"; JI++; enterStep();
+}
+function afterLitho(){
+  const o=P.outcome;
+  P.hematuria=clamp(0.35+o.trauma*0.45+(P.anticoag&&!P.anticoagStopped?0.35:0),0,1);
+  P.pain=clamp(2.5+o.hema*4+(o.mid>3?1.5:0),0,10);
+  P.passRemain=Math.min(14,o.frags);
+  P.hr=78+o.hema*22; P.sbp=132-o.hema*18;
+  if(P.uti&&!P.utiTreated) P.temp=37.8;
+  jlog(`破砕終了。衝撃波 ${o.shocks.toLocaleString()} 発、最大残石 ${o.maxDia.toFixed(1)} mm`);
+}
+
+/* ---------- 病棟での経過 ---------- */
+function wardTick(mins){
+  for(let k=0;k<mins;k+=10){
+    addClock(10);
+    const heal=(P.anticoag&&!P.anticoagStopped)?0.006:0.014;
+    P.hematuria=Math.max(0,P.hematuria-heal);
+    if(P.hydrating) P.hydration=Math.min(1,P.hydration+0.012);
+    else P.hydration=Math.max(0.1,P.hydration-0.004);
+
+    if(P.passRemain>0 && Math.random()<0.055*(0.35+P.hydration)*(P.walked?1.35:1)){
+      P.passRemain--; P.passed++;
+      if(Math.random()<0.42){ P.colic=1; P.pain=Math.min(10,P.pain+4);
+        jlog("側腹部に差し込むような疝痛発作。破片が尿管を下降している","b"); }
+      else jlog("小さな破片が尿とともに排出された","g");
+      if(P.strainer && !P.stoneCollected && Math.random()<0.75){
+        P.stoneCollected=true; jlog("ストレーナーで結石片を回収。成分分析へ提出した","g"); }
+    }
+    if(P.uti && !P.utiTreated) P.temp=Math.min(39.8,P.temp+0.05);
+    else P.temp=P.temp>36.8?Math.max(36.8,P.temp-0.03):36.8;
+
+    if(P.temp>=38.0 && !P.feverNoted){ P.feverNoted=true;
+      jlog("38.0℃の発熱。破砕後の尿路感染を疑う状況","b"); }
+    if(P.temp>=39.4 && !P.sepsis){ P.sepsis=true;
+      jlog("39.4℃の高熱と血圧低下。敗血症に進行した。緊急対応が必要","b");
+      P.miss.push("尿路感染を残したまま破砕し、敗血症に至った"); }
+
+    P.colic=Math.max(0,P.colic-(P.analgesic?0.10:0.025));
+    P.pain=Math.max(P.colic*6, P.pain-(P.analgesic?0.14:0.05));
+    P.hr=lerp(P.hr,74+P.pain*3.4+(P.temp-36.8)*9,0.08);
+    P.sbp=lerp(P.sbp,130+P.pain*3-(P.sepsis?26:0),0.08);
+    P.analgesic=false;
+  }
+  if(P.passRemain===0 && P.outcome && P.outcome.frags>0 && !P._passDone){
+    P._passDone=true; jlog("自然排石が一段落した","g");
+  }
+}
+
+/* ============================================================
+   総括
+   ============================================================ */
+function finalReport(){
+  const o=P.outcome||{shocks:0,maxDia:0,frags:0,hit:0,hema:0,dap:0,minutes:0};
+  const d=o.maxDia;
+  let grade,gcol,head;
+  if(P.sepsis){ grade="F"; gcol="var(--bad)"; head="敗血症を合併 — 破砕の前に止めるべきだった"; }
+  else if(o.frags===0){ grade="A"; gcol="var(--ok)"; head="完全破砕・合併症なく退院"; }
+  else if(d<=4 && !P.hematoma){ grade="B"; gcol="var(--ok)"; head="臨床的に意味のない残石 — 自然排石が見込める"; }
+  else if(d<=7 || P.hematoma){ grade="C"; gcol="var(--warn)"; head="部分破砕または合併症あり — 追加治療が必要"; }
+  else { grade="D"; gcol="var(--bad)"; head="破砕不十分"; }
+
+  const course=[];
+  course.push(`入院から退院まで ${P.day}日間（${fmtClock()}退院）`);
+  course.push(`破砕: 衝撃波 ${o.shocks.toLocaleString()} 発 / ${o.minutes} 分 / 焦点内命中率 ${(o.hit*100).toFixed(0)}%`);
+  course.push(`残石: 最大 ${d.toFixed(1)} mm、破片 ${o.frags} 個 / 入院中に ${P.passed} 個が自然排出`);
+  course.push(`透視被曝 ${Math.round(o.dap)} mGy·cm²（透視 ${o.fluoroTime.toFixed(0)} 秒）`);
+  if(P.hematoma) course.push(`<b style="color:var(--bad)">腎被膜下血腫</b>（推定リスク ${(o.hema*100).toFixed(0)}%）`);
+  if(P.feverNoted) course.push(P.sepsis?`<b style="color:var(--bad)">発熱から敗血症へ進行</b>`:`破砕後に発熱したが抗菌薬で対応した`);
+  if(P.hematuria>0.5) course.push("退院時も肉眼的血尿が残っている");
+  if(P.outcome && P.outcome.frags>0 && P.passRemain===0)
+    course.push("退院までに破片の自然排石が一段落した");
+  else if(P.passRemain>0)
+    course.push(`まだ ${P.passRemain} 個の破片が残っており、退院後に排石される見込み`);
+  if(P.stoneCollected) course.push(`結石を回収し、成分は ${COMP[P.cs.comp].name} と判明`);
+  else course.push("結石を回収できず、成分分析ができなかった");
+
+  const miss=P.miss.slice(), good=P.good.slice();
+  if(P.anticoag && !P.anticoagStopped) miss.push("抗凝固薬を内服したまま破砕した");
+  if(P.uti && !P.utiTreated) miss.push("活動性の尿路感染を治療せずに破砕した");
+  if(!P.premed) miss.push("前投薬を行わず、破砕中の疼痛が大きかった");
+  if(!P.strainer) miss.push("尿を濾さず、結石の成分分析の機会を逃した");
+  if(!P.know.edu) miss.push("再発予防の指導を行わなかった");
+  if(d>4) miss.push("4mmを超える残石が残り、追加セッションが必要");
+  if(!miss.length) miss.push("大きな抜けはありませんでした");
+  if(!good.length) good.push("―");
+
+  $("resultBody").innerHTML=`
+    <h2>入院から退院までの総括 <span style="color:${gcol}">［${grade}］ ${head}</span></h2>
+    <h3>経過</h3><ul>${course.map(x=>`<li>${x}</li>`).join("")}</ul>
+    <h3>よかった点</h3><ul>${good.map(x=>`<li>${x}</li>`).join("")}</ul>
+    <h3>改善できた点</h3><ul>${miss.map(x=>`<li>${x}</li>`).join("")}</ul>
+    <div class="disc">
+      本結果はシミュレーション上の近似モデルによるもので、実際の治療成績・入院期間・合併症発生率を
+      表すものではありません。実際の検査・処置の内容や日程は施設ごとに異なります。
+      ご自身の治療については主治医の説明に従ってください。
+    </div>`;
+  $("ovResult").style.display="flex";
+}
+
+/* ============================================================
+   人体リグ（手続き的アニメーション）
+   ============================================================ */
+function pt(a,ang,len){ return [a[0]+Math.cos(ang)*len, a[1]+Math.sin(ang)*len]; }
+function cap2(g,a,b,w,col){
+  g.strokeStyle=col; g.lineWidth=w; g.lineCap="round"; g.lineJoin="round";
+  g.beginPath(); g.moveTo(a[0],a[1]); g.lineTo(b[0],b[1]); g.stroke();
+}
+function drawArm(g,sh,a,H,skin,cloth,sleeve){
+  const el=pt(sh,a[0],0.165*H), wr=pt(el,a[1],0.150*H);
+  cap2(g,sh,el,0.060*H, sleeve?cloth:skin);
+  cap2(g,el,wr,0.046*H,skin);
+  g.fillStyle=skin; g.beginPath(); g.arc(wr[0],wr[1],0.029*H,0,7); g.fill();
+  return wr;
+}
+function drawLeg(g,hp,a,H,skin,cloth,pants,shoe){
+  const kn=pt(hp,a[0],0.235*H), an=pt(kn,a[1],0.222*H);
+  cap2(g,hp,kn,0.076*H,cloth);
+  cap2(g,kn,an,0.056*H,pants?cloth:skin);
+  const toe=pt(an,(a[2]===undefined?0:a[2]),0.078*H);
+  cap2(g,an,toe,0.042*H,shoe||skin);
+  return an;
+}
+function drawFace(g,o,r){
+  const pain=o.pain||0, asleep=o.asleep;
+  const brow=clamp(pain/10,0,1);
+  g.fillStyle="#fff";
+  if(asleep || pain>8.4){
+    g.strokeStyle="#3a2d25"; g.lineWidth=Math.max(1.1,r*0.07); g.lineCap="round";
+    g.beginPath(); g.moveTo(r*0.18,-r*0.06); g.lineTo(r*0.50,-r*0.06); g.stroke();
+  }else{
+    const eh=r*0.13*(1-brow*0.45);
+    g.beginPath(); g.ellipse(r*0.34,-r*0.06,r*0.11,eh,0,0,7); g.fill();
+    g.fillStyle="#2b2018";
+    g.beginPath(); g.arc(r*0.37,-r*0.06,Math.max(1,r*0.062),0,7); g.fill();
+  }
+  // 眉
+  g.strokeStyle="#4a382c"; g.lineWidth=Math.max(1.1,r*0.072); g.lineCap="round";
+  g.beginPath();
+  g.moveTo(r*0.18,-r*(0.30+brow*0.05));
+  g.lineTo(r*0.50,-r*(0.26-brow*0.16));
+  g.stroke();
+  // 鼻
+  g.strokeStyle="#c99876"; g.lineWidth=Math.max(1,r*0.055);
+  g.beginPath(); g.moveTo(r*0.62,-r*0.02); g.lineTo(r*0.70,r*0.14); g.lineTo(r*0.56,r*0.17); g.stroke();
+  // 口（痛みで への字 → 歯を食いしばる）
+  g.strokeStyle="#9c5f55"; g.lineWidth=Math.max(1,r*0.062);
+  g.beginPath();
+  g.moveTo(r*0.30,r*0.38);
+  g.quadraticCurveTo(r*0.46,r*(0.38+(0.10-brow*0.26)),r*0.58,r*0.36);
+  g.stroke();
+}
+function drawPerson(g,o){
+  const H=o.h, f=(o.facing===undefined?1:o.facing), p=o.pose;
+  const sk=o.skin||"#edc9a8", skd=o.skinD||"#d2a583";
+  const cl=o.cloth||"#a9cfe1", cld=o.clothD||"#86b0c6";
+  const hair=o.hair||"#2a211c";
+  g.save();
+  if(f<0){ g.translate(o.x,0); g.scale(-1,1); g.translate(-o.x,0); }
+
+  const hip=[o.x,o.y+(p.bob||0)*H];
+  const chest=pt(hip,p.spine,0.285*H);
+  const neck=pt(chest,p.spine,0.058*H);
+  const head=pt(neck,p.head,0.080*H);
+  const perp=p.spine+Math.PI/2, dx=0.018*H;
+  const shF=pt(chest,perp,-dx), shN=pt(chest,perp,dx);
+  const hpF=pt(hip,perp,-dx),  hpN=pt(hip,perp,dx);
+
+  if(o.shadow!==false){
+    g.fillStyle="rgba(0,0,0,.25)";
+    g.beginPath(); g.ellipse(o.x,o.shadowY,0.17*H,0.026*H,0,0,7); g.fill();
+  }
+  // 奥側
+  drawArm(g,shF,p.armF,H,skd,cld,o.sleeve!==false);
+  drawLeg(g,hpF,p.legF,H,skd,cld,o.pants,o.shoeD||o.shoe);
+  // 胴
+  const wH=0.074*H, wC=(0.098+0.012*(p.breath||0))*H;
+  g.fillStyle=cl;
+  g.beginPath();
+  const a1=pt(hip,perp,-wH), b1=pt(chest,perp,-wC), c1=pt(chest,perp,wC), d1=pt(hip,perp,wH);
+  g.moveTo(a1[0],a1[1]); g.lineTo(b1[0],b1[1]); g.lineTo(c1[0],c1[1]); g.lineTo(d1[0],d1[1]);
+  g.closePath(); g.fill();
+  g.beginPath(); g.arc(chest[0],chest[1],wC*0.99,0,7); g.fill();
+  g.beginPath(); g.arc(hip[0],hip[1],wH*1.04,0,7); g.fill();
+  // 衣のシワ
+  g.strokeStyle=cld; g.lineWidth=Math.max(1,0.009*H);
+  for(let i=1;i<=2;i++){
+    const t0=i/3, s0=[lerp(hip[0],chest[0],t0),lerp(hip[1],chest[1],t0)];
+    const w0=lerp(wH,wC,t0);
+    const e1=pt(s0,perp,-w0*0.72), e2=pt(s0,perp,w0*0.72);
+    g.beginPath(); g.moveTo(e1[0],e1[1]); g.lineTo(e2[0],e2[1]); g.stroke();
+  }
+  // 手前側
+  drawLeg(g,hpN,p.legN,H,sk,cl,o.pants,o.shoe);
+  drawArm(g,shN,p.armN,H,sk,cl,o.sleeve!==false);
+  // 首・頭
+  cap2(g,neck,head,0.046*H,skd);
+  g.save();
+  g.translate(head[0],head[1]); g.rotate(p.head+Math.PI/2);
+  const r=0.064*H;
+  g.fillStyle=sk; g.beginPath(); g.ellipse(0,0,r*0.88,r,0,0,7); g.fill();
+  g.fillStyle=skd; g.beginPath(); g.ellipse(-r*0.04,r*0.10,r*0.17,r*0.20,0,0,7); g.fill();
+  g.fillStyle=hair;
+  g.beginPath(); g.ellipse(0,-r*0.14,r*0.92,r*0.86,0,Math.PI*1.00,Math.PI*2.06); g.fill();
+  if(o.longHair){ g.beginPath(); g.ellipse(-r*0.44,r*0.30,r*0.44,r*0.72,0,0,7); g.fill(); }
+  if(o.cap){ g.fillStyle=o.cap; g.beginPath();
+    g.ellipse(0,-r*0.30,r*0.98,r*0.62,0,Math.PI,Math.PI*2); g.fill();
+    g.fillRect(-r*0.98,-r*0.34,r*1.96,r*0.14); }
+  drawFace(g,o,r);
+  g.restore();
+  g.restore();
+}
+
+/* ---------- ポーズ ---------- */
+function poseStand(t,o){
+  o=o||{}; const pain=o.pain||0, gd=clamp(pain/10,0,1);
+  const br=Math.sin(t*1.25)*0.5+0.5, sw=Math.sin(t*0.55)*0.018;
+  return {
+    spine:-Math.PI/2+sw+gd*0.17, head:-Math.PI/2+sw*1.3+gd*0.09,
+    breath:br, bob:br*0.003,
+    armF:[Math.PI/2+0.17-gd*1.05, Math.PI/2+0.12-gd*1.70],
+    armN:[Math.PI/2-0.13+0.035*Math.sin(t*0.7), Math.PI/2-0.05+0.02*Math.sin(t*0.7)],
+    legF:[Math.PI/2+0.050, Math.PI/2+0.020, 0.02],
+    legN:[Math.PI/2-0.040, Math.PI/2-0.015, -0.02],
+  };
+}
+function poseWalk(t){
+  const ph=t*5.2, sw=0.46;
+  const thF=Math.PI/2+sw*Math.sin(ph), thN=Math.PI/2+sw*Math.sin(ph+Math.PI);
+  const knF=thF+Math.max(0,1.00*Math.sin(ph-1.15)), knN=thN+Math.max(0,1.00*Math.sin(ph+Math.PI-1.15));
+  const aF=Math.PI/2-0.36*Math.sin(ph), aN=Math.PI/2+0.36*Math.sin(ph);
+  return {
+    spine:-Math.PI/2+0.055, head:-Math.PI/2+0.025,
+    breath:Math.sin(t*2.4)*0.5+0.5, bob:-0.013*Math.abs(Math.cos(ph)),
+    armF:[aF,aF+0.44], armN:[aN,aN+0.44],
+    legF:[thF,knF,clamp((knF-Math.PI/2)*0.55,-0.55,0.30)],
+    legN:[thN,knN,clamp((knN-Math.PI/2)*0.55,-0.55,0.30)],
+  };
+}
+function poseSupine(t,o){
+  o=o||{}; const pain=o.pain||0, gd=clamp(pain/10,0,1);
+  const br=Math.sin(t*(o.rr||1.15))*0.5+0.5;
+  return {
+    spine:Math.PI, head:Math.PI-0.05-gd*0.10, breath:br, bob:-br*0.006,
+    armF:[0.20+gd*0.55, 0.08+gd*1.00], armN:[0.14+gd*0.45, 0.04+gd*0.90],
+    legF:[0.030,-0.015,-1.15], legN:[-0.030,0.015,-1.25],
+  };
+}
+function poseSitEdge(t,o){
+  o=o||{}; const pain=o.pain||0, gd=clamp(pain/10,0,1);
+  const br=Math.sin(t*1.2)*0.5+0.5;
+  return {
+    spine:-Math.PI/2+0.10+gd*0.18, head:-Math.PI/2+0.05+gd*0.10,
+    breath:br, bob:0,
+    armF:[Math.PI/2+0.30-gd*0.9, Math.PI/2+0.12-gd*1.5],
+    armN:[Math.PI/2+0.22, Math.PI/2+0.06],
+    legF:[0.07, Math.PI/2+0.06, 0.05], legN:[-0.03, Math.PI/2-0.03, -0.03],
+  };
+}
+
+/* ============================================================
+   背景・備品
+   ============================================================ */
+const SW=820, SH=460, FLOOR=350;
+function room(g,o){
+  o=o||{};
+  const wg=g.createLinearGradient(0,0,0,FLOOR);
+  wg.addColorStop(0,o.w0||"#2f3a4c"); wg.addColorStop(1,o.w1||"#222c3a");
+  g.fillStyle=wg; g.fillRect(0,0,SW,FLOOR);
+  const fg=g.createLinearGradient(0,FLOOR,0,SH);
+  fg.addColorStop(0,o.f0||"#2b3444"); fg.addColorStop(1,o.f1||"#1a212c");
+  g.fillStyle=fg; g.fillRect(0,FLOOR,SW,SH-FLOOR);
+  g.fillStyle=o.base||"#3b4759"; g.fillRect(0,FLOOR-6,SW,6);
+  // 床のタイル
+  g.strokeStyle="rgba(255,255,255,.035)"; g.lineWidth=1;
+  for(let i=-6;i<16;i++){
+    g.beginPath(); g.moveTo(i*70,FLOOR); g.lineTo(i*70-180,SH); g.stroke();
+  }
+  for(let i=1;i<4;i++){
+    const y=FLOOR+(SH-FLOOR)*(i/4)*(i/4);
+    g.beginPath(); g.moveTo(0,y); g.lineTo(SW,y); g.stroke();
+  }
+}
+function drawWindow(g,x,y,w,h,day){
+  g.fillStyle="#4b5a70"; g.fillRect(x-5,y-5,w+10,h+10);
+  const sky=g.createLinearGradient(0,y,0,y+h);
+  if(day<16){ sky.addColorStop(0,"#7fb6e0"); sky.addColorStop(1,"#cfe4f2"); }
+  else{ sky.addColorStop(0,"#2b3f63"); sky.addColorStop(1,"#6d5f7a"); }
+  g.fillStyle=sky; g.fillRect(x,y,w,h);
+  g.fillStyle="rgba(255,255,255,.55)";
+  g.beginPath(); g.ellipse(x+w*0.3,y+h*0.32,w*0.17,h*0.11,0,0,7); g.fill();
+  g.beginPath(); g.ellipse(x+w*0.62,y+h*0.22,w*0.12,h*0.08,0,0,7); g.fill();
+  g.fillStyle="#52657f"; g.fillRect(x+w/2-3,y,6,h); g.fillRect(x,y+h/2-3,w,6);
+  g.fillStyle="rgba(255,255,255,.07)";
+  g.beginPath(); g.moveTo(x,y+h); g.lineTo(x+w,y+h); g.lineTo(x+w+70,FLOOR); g.lineTo(x-40,FLOOR); g.closePath(); g.fill();
+}
+function drawBed(g,x,y,w,o){
+  o=o||{};
+  const h=w*0.055, legH=y+58;
+  g.fillStyle="#38485e"; g.fillRect(x+10,y+h,10,legH-y-h); g.fillRect(x+w-20,y+h,10,legH-y-h);
+  g.fillStyle="#4d6076"; g.fillRect(x,y,w,h);                       // フレーム
+  g.fillStyle=o.sheet||"#dfe6ee"; g.fillRect(x+4,y-14,w-8,16);      // マットレス
+  g.fillStyle="#c7d2de"; g.fillRect(x+4,y-2,w-8,4);
+  // 枕
+  g.fillStyle="#f2f5f8";
+  g.beginPath(); g.ellipse(x+w*0.12,y-20,w*0.075,11,-0.08,0,7); g.fill();
+  // ヘッドボード
+  g.fillStyle="#5a6f88"; g.fillRect(x-12,y-78,12,78);
+  g.fillStyle="#6d8299"; g.fillRect(x-12,y-78,12,10);
+  // 柵
+  if(o.rail){
+    g.strokeStyle="#7d90a8"; g.lineWidth=4;
+    g.beginPath(); g.moveTo(x+w*0.30,y-4); g.lineTo(x+w*0.30,y-44);
+    g.moveTo(x+w*0.62,y-4); g.lineTo(x+w*0.62,y-44);
+    g.moveTo(x+w*0.30,y-44); g.lineTo(x+w*0.62,y-44); g.stroke();
+  }
+}
+function drawIV(g,x,yTop,t,o){
+  o=o||{};
+  g.strokeStyle="#8fa3bb"; g.lineWidth=5;
+  g.beginPath(); g.moveTo(x,yTop); g.lineTo(x,FLOOR+22); g.stroke();
+  g.lineWidth=4; g.beginPath();
+  g.moveTo(x-22,FLOOR+22); g.lineTo(x+22,FLOOR+22);
+  g.moveTo(x,FLOOR+22); g.lineTo(x,FLOOR+30); g.stroke();
+  g.fillStyle="#8fa3bb"; g.beginPath(); g.arc(x-22,FLOOR+26,5,0,7); g.fill();
+  g.beginPath(); g.arc(x+22,FLOOR+26,5,0,7); g.fill();
+  g.beginPath(); g.moveTo(x-14,yTop); g.lineTo(x+14,yTop); g.stroke();
+  // 輸液バッグ
+  g.fillStyle="rgba(205,230,240,.80)";
+  g.beginPath();
+  if(g.roundRect) g.roundRect(x+6,yTop+6,34,62,7); else g.rect(x+6,yTop+6,34,62);
+  g.fill();
+  g.fillStyle="rgba(150,200,220,.55)"; g.fillRect(x+6,yTop+6+62*0.28,34,62*0.72);
+  g.strokeStyle="rgba(255,255,255,.35)"; g.lineWidth=1.4; g.stroke();
+  // 点滴筒
+  const cy=yTop+78;
+  g.fillStyle="rgba(220,240,248,.5)"; g.fillRect(x+18,cy,10,22);
+  g.strokeStyle="rgba(255,255,255,.4)"; g.lineWidth=1; g.strokeRect(x+18,cy,10,22);
+  const dp=(t*0.85)%1;
+  if(dp<0.62){ g.fillStyle="rgba(190,225,240,.95)";
+    g.beginPath(); g.arc(x+23,cy+3+dp/0.62*15,2.3,0,7); g.fill(); }
+  g.fillStyle="rgba(150,200,220,.6)"; g.fillRect(x+18,cy+17,10,5);
+  // ルート
+  if(o.to){
+    g.strokeStyle="rgba(210,235,245,.6)"; g.lineWidth=2;
+    g.beginPath(); g.moveTo(x+23,cy+22);
+    g.quadraticCurveTo(x+40,cy+90,o.to[0],o.to[1]); g.stroke();
+  }
+}
+function drawMonitor(g,x,y,w,h,t,o){
+  o=o||{};
+  g.fillStyle="#1b222d"; g.fillRect(x-6,y-6,w+12,h+12);
+  g.strokeStyle="#44536a"; g.lineWidth=2; g.strokeRect(x-6,y-6,w+12,h+12);
+  g.fillStyle="#060d0a"; g.fillRect(x,y,w,h);
+  // ECG
+  g.strokeStyle="#4ee08a"; g.lineWidth=1.6; g.beginPath();
+  const hr=o.hr||75, sp=(t*hr/60);
+  for(let i=0;i<w;i++){
+    const ph=sp-(w-i)/w*2.4;
+    const v=ecgSample(ph<0?ph+100:ph);
+    const yy=y+h*0.30-v*h*0.22;
+    i?g.lineTo(x+i,yy):g.moveTo(x+i,yy);
+  }
+  g.stroke();
+  // SpO2 脈波
+  g.strokeStyle="#58c8e8"; g.lineWidth=1.4; g.beginPath();
+  for(let i=0;i<w;i++){
+    const ph=((sp-(w-i)/w*2.4)%1+1)%1;
+    const v=Math.exp(-Math.pow((ph-0.18)/0.11,2))+0.42*Math.exp(-Math.pow((ph-0.40)/0.14,2));
+    const yy=y+h*0.70-v*h*0.17;
+    i?g.lineTo(x+i,yy):g.moveTo(x+i,yy);
+  }
+  g.stroke();
+  g.font="bold 13px monospace"; g.textAlign="right";
+  g.fillStyle="#4ee08a"; g.fillText(String(Math.round(hr)),x+w-6,y+18);
+  g.fillStyle="#58c8e8"; g.fillText(String(Math.round(o.spo2||98)),x+w-6,y+h*0.70+4);
+  g.fillStyle="#e8d06a"; g.font="bold 11px monospace";
+  g.fillText(`${Math.round(o.sbp||130)}/${Math.round(o.dbp||80)}`,x+w-6,y+h-6);
+  g.textAlign="left";
+}
+function drawBlanket(g,x,y,w,h){
+  g.fillStyle="rgba(168,190,212,.96)";
+  g.beginPath(); if(g.roundRect) g.roundRect(x,y,w,h,9); else g.rect(x,y,w,h); g.fill();
+  g.fillStyle="rgba(208,221,235,.96)";
+  g.beginPath(); if(g.roundRect) g.roundRect(x,y,w,11,9); else g.rect(x,y,w,11); g.fill();
+  g.strokeStyle="rgba(132,157,184,.85)"; g.lineWidth=1.4;
+  g.beginPath();
+  g.moveTo(x+w*0.40,y+13); g.lineTo(x+w*0.40,y+h-4);
+  g.moveTo(x+w*0.68,y+13); g.lineTo(x+w*0.68,y+h-4); g.stroke();
+}
+function urineColor(h){
+  const r=Math.round(lerp(232,146,h)), gg=Math.round(lerp(214,42,h)), b=Math.round(lerp(126,38,h));
+  return `rgb(${r},${gg},${b})`;
+}
+
+/* ============================================================
+   シーン
+   ============================================================ */
+function drawScene(dt){
+  const g=$("scene").getContext("2d");
+  sceneT+=dt;
+  const st=STEPS[JI]; if(!st) return;
+  const t=sceneT;
+  g.clearRect(0,0,SW,SH);
+  const hour=P.clock/60;
+  switch(st.scene){
+    case "ward": sceneWard(g,t,hour); break;
+    case "prep": scenePrep(g,t,hour); break;
+    case "or": sceneOR(g,t); break;
+    case "recovery": sceneRecovery(g,t); break;
+    case "discharge": sceneDischarge(g,t,hour); break;
+  }
+  // 時刻
+  g.fillStyle="rgba(170,255,250,.65)"; g.font="11px monospace"; g.textAlign="left";
+  g.fillText(fmtClock(),12,20);
+  g.textAlign="right";
+  g.fillText(sceneTitleOf(st.scene),SW-12,20);
+  g.textAlign="left";
+}
+
+function sceneWard(g,t,hour){
+  room(g,{});
+  drawWindow(g,595,70,170,130,hour);
+  // 床頭台
+  g.fillStyle="#4a5a70"; g.fillRect(96,FLOOR-96,78,96);
+  g.fillStyle="#5c6e86"; g.fillRect(96,FLOOR-96,78,8);
+  g.fillStyle="#9fd6c0"; g.beginPath(); g.arc(135,FLOOR-110,13,0,7); g.fill();  // 水差し
+  g.fillStyle="#7fc4ff"; g.fillRect(126,FLOOR-124,18,16);
+  drawBed(g,215,FLOOR-52,330,{rail:true});
+  const post=JI>=4;
+  drawIV(g,196,96,t,{to:[300,FLOOR-96]});
+  // 患者（臥床）
+  const pain=P.pain||0;
+  drawPerson(g,{
+    x:400, y:FLOOR-78, h:260, facing:1, shadow:false,
+    pose:poseSupine(t,{pain,rr:(P.rr||14)/13}),
+    cloth:"#b7d4e4", clothD:"#93b6ca", pants:true,
+    pain, asleep:pain<2.2 && post,
+    longHair:P.sex==="F",
+  });
+  drawBlanket(g,322,FLOOR-96,194,36);
+  // 尿器（血尿の色）
+  if(P.know.hematuria){
+    const ux=572;
+    g.fillStyle="rgba(230,238,245,.35)"; g.fillRect(ux,FLOOR-36,36,36);
+    g.fillStyle=urineColor(P.hematuria); g.fillRect(ux+2,FLOOR-21,32,20);
+    g.strokeStyle="rgba(255,255,255,.4)"; g.lineWidth=1.3; g.strokeRect(ux,FLOOR-36,36,36);
+    g.fillStyle="rgba(190,205,222,.8)"; g.font="10px monospace";
+    g.fillText(P.strainer?"採尿（ストレーナー）":"採尿",ux-14,FLOOR+14);
+    if(P.strainer){ g.strokeStyle="#cfd8e3"; g.lineWidth=1;
+      for(let i=0;i<5;i++){ g.beginPath(); g.moveTo(ux+3+i*7,FLOOR-36); g.lineTo(ux+3+i*7,FLOOR-29); g.stroke(); } }
+  }
+  // 看護師
+  drawPerson(g,{
+    x:640, y:FLOOR-128, h:255, facing:-1, shadowY:FLOOR+2,
+    pose:poseStand(t*0.8+1.7,{}),
+    cloth:"#4f9690", clothD:"#3c7872", pants:true, shoe:"#e8eef4",
+    skin:"#f0d0b0", hair:"#241c17", longHair:true, cap:"#6fb8b0",
+  });
+  if(P.colic>0.4){
+    g.fillStyle="rgba(226,87,76,.92)"; g.font="bold 13px sans-serif"; g.textAlign="center";
+    g.fillText("疝痛発作",400,FLOOR-170); g.textAlign="left";
+  }
+}
+
+function scenePrep(g,t,hour){
+  room(g,{w0:"#333f52",w1:"#26303f"});
+  // 処置台
+  drawBed(g,250,FLOOR-56,280,{sheet:"#e6ecf2"});
+  // 器材ワゴン
+  g.fillStyle="#44536a"; g.fillRect(96,FLOOR-86,86,10);
+  g.fillRect(100,FLOOR-76,6,70); g.fillRect(172,FLOOR-76,6,70);
+  g.fillStyle="#56687f"; g.fillRect(96,FLOOR-44,86,8);
+  // トレイの中身
+  g.fillStyle="#d6dde6"; g.fillRect(104,FLOOR-94,30,8);        // 坐薬
+  g.fillStyle="#8fd6c4"; g.fillRect(140,FLOOR-94,34,8);        // 留置針
+  drawIV(g,214,92,t,{to:[330,FLOOR-104]});
+  const pain=P.pain||0;
+  drawPerson(g,{
+    x:366, y:FLOOR-118, h:258, facing:1, shadow:false,
+    pose:poseSitEdge(t,{pain}),
+    cloth:P.gown?"#a9cfe1":"#c3cbd8", clothD:P.gown?"#86b0c6":"#9aa3b2",
+    pants:true, pain, longHair:P.sex==="F",
+  });
+  // 看護師が処置
+  drawPerson(g,{
+    x:500, y:FLOOR-128, h:255, facing:-1, shadowY:FLOOR+2,
+    pose:poseStand(t*0.9,{}),
+    cloth:"#4f9690", clothD:"#3c7872", pants:true, shoe:"#e8eef4",
+    skin:"#f0d0b0", hair:"#241c17", cap:"#6fb8b0",
+  });
+  drawWindow(g,640,80,140,110,hour);
+}
+
+function sceneOR(g,t){
+  room(g,{w0:"#242e3e",w1:"#1a222e",f0:"#242c3a",f1:"#161c26",base:"#2f3a4c"});
+  // 無影灯
+  g.fillStyle="#36465c"; g.fillRect(392,0,12,46);
+  g.fillStyle="#9fb3c8"; g.beginPath(); g.ellipse(398,56,56,16,0,0,7); g.fill();
+  g.fillStyle="rgba(255,250,215,.09)";
+  g.beginPath(); g.moveTo(348,66); g.lineTo(448,66); g.lineTo(540,FLOOR); g.lineTo(256,FLOOR); g.closePath(); g.fill();
+  // ESWLテーブル
+  const ty=FLOOR-72;
+  g.fillStyle="#2c3848"; g.fillRect(300,ty+14,60,FLOOR-ty-14);
+  g.fillStyle="#53657d"; g.fillRect(170,ty,420,16);
+  g.fillStyle="#3e4e63"; g.fillRect(170,ty+16,420,6);
+  g.fillStyle="#e2e8ef"; g.fillRect(176,ty-10,408,12);
+  // 衝撃波源（テーブル下から突き出す）
+  const headX=430;
+  g.fillStyle="#2a3545"; g.fillRect(headX-34,ty+16,68,46);
+  g.fillStyle="#3b4a5f"; g.fillRect(headX-30,ty+2,60,18);
+  // C アーム
+  g.strokeStyle="#5d7291"; g.lineWidth=13; g.lineCap="round";
+  g.beginPath(); g.arc(headX,ty-14,142,Math.PI*1.12,Math.PI*1.88); g.stroke();
+  g.fillStyle="#44546b"; g.fillRect(headX-26,ty-176,52,26);
+  g.fillStyle="#6a7f9c"; g.fillRect(headX-150,ty-30,22,34);
+  // 患者
+  const pain=P.pain||0;
+  drawPerson(g,{
+    x:400, y:ty-36, h:262, facing:1, shadow:false,
+    pose:poseSupine(t,{pain,rr:(S&&S.rr?S.rr:14)/13}),
+    cloth:"#a9cfe1", clothD:"#86b0c6", pants:true, pain,
+    asleep:(S&&S.mida>0)||false, longHair:P.sex==="F",
+  });
+  // 水クッション（テーブルの開口部から体側面に密着する）
+  g.fillStyle="rgba(86,168,220,.55)";
+  g.beginPath(); g.ellipse(headX,ty-16,33,21,0,0,7); g.fill();
+  g.strokeStyle="rgba(146,210,243,.9)"; g.lineWidth=2.2; g.stroke();
+  g.fillStyle="rgba(200,236,252,.28)";
+  g.beginPath(); g.ellipse(headX-11,ty-23,12,6,-0.45,0,7); g.fill();
+  g.fillStyle="rgba(190,205,222,.75)"; g.font="10px monospace"; g.textAlign="center";
+  g.fillText("衝撃波源",headX,ty+74); g.textAlign="left";
+  // 衝撃波の表現
+  if(MODE==="device" && S && S.flash>0){
+    g.strokeStyle=`rgba(255,235,170,${S.flash*0.75})`; g.lineWidth=3*S.flash;
+    for(let i=0;i<3;i++){
+      g.beginPath(); g.arc(headX,ty+4,16+i*13+(1-S.flash)*26,Math.PI*1.15,Math.PI*1.85); g.stroke();
+    }
+  }
+  // モニタカート
+  drawMonitor(g,652,FLOOR-212,132,86,t,{hr:(S?S.hr:P.hr),spo2:(S?S.spo2:P.spo2),sbp:(S?S.sbp:P.sbp),dbp:(S?S.dbp:P.dbp)});
+  g.fillStyle="#3b4a5f"; g.fillRect(712,FLOOR-120,10,120);
+  g.fillStyle="#44536a"; g.fillRect(676,FLOOR-8,82,8);
+  // スタッフ
+  drawPerson(g,{
+    x:120, y:FLOOR-128, h:256, facing:1, shadowY:FLOOR+2,
+    pose:poseStand(t*0.75+0.6,{}),
+    cloth:"#46707f", clothD:"#35565f", pants:true, shoe:"#dfe7ee",
+    skin:"#e9c6a2", hair:"#201814", cap:"#5e94a4",
+  });
+}
+
+function sceneRecovery(g,t){
+  room(g,{w0:"#2c3748",w1:"#202939"});
+  drawBed(g,230,FLOOR-52,330,{rail:true});
+  drawIV(g,206,96,t,{to:[315,FLOOR-96]});
+  drawMonitor(g,604,FLOOR-230,142,92,t,{hr:P.hr,spo2:P.spo2,sbp:P.sbp,dbp:P.dbp});
+  g.fillStyle="#3b4a5f"; g.fillRect(670,FLOOR-138,10,138);
+  const pain=P.pain||0;
+  drawPerson(g,{
+    x:412, y:FLOOR-78, h:260, facing:1, shadow:false,
+    pose:poseSupine(t,{pain}),
+    cloth:"#a9cfe1", clothD:"#86b0c6", pants:true, pain,
+    asleep:pain<2, longHair:P.sex==="F",
+  });
+  drawBlanket(g,334,FLOOR-96,194,36);
+  // 採尿バッグ
+  g.fillStyle="rgba(230,238,245,.28)"; g.fillRect(560,FLOOR-66,40,56);
+  g.fillStyle=urineColor(P.hematuria);
+  g.fillRect(562,FLOOR-66+56*(1-0.55),36,56*0.55-2);
+  g.strokeStyle="rgba(255,255,255,.35)"; g.lineWidth=1.3; g.strokeRect(560,FLOOR-66,40,56);
+  g.fillStyle="rgba(190,205,222,.8)"; g.font="10px monospace"; g.fillText("尿",574,FLOOR+6);
+  drawPerson(g,{
+    x:138, y:FLOOR-128, h:254, facing:1, shadowY:FLOOR+2,
+    pose:poseStand(t*0.85+2.4,{}),
+    cloth:"#4f9690", clothD:"#3c7872", pants:true, shoe:"#e8eef4",
+    skin:"#f0d0b0", hair:"#241c17", longHair:true, cap:"#6fb8b0",
+  });
+  if(P.temp>=38.0){
+    g.fillStyle="rgba(226,87,76,.95)"; g.font="bold 13px sans-serif"; g.textAlign="center";
+    g.fillText(`発熱 ${P.temp.toFixed(1)}℃`,412,FLOOR-176); g.textAlign="left";
+  }
+}
+
+function sceneDischarge(g,t,hour){
+  room(g,{w0:"#36435a",w1:"#27303f"});
+  drawWindow(g,330,62,150,118,hour);
+  // 受付カウンター（職員を先に描いて、カウンターで下半身を隠す）
+  drawPerson(g,{
+    x:150, y:FLOOR-168, h:248, facing:1, shadow:false,
+    pose:poseStand(t*0.7+3.1,{}),
+    cloth:"#dfe6ee", clothD:"#b8c3d1", pants:true,
+    skin:"#f0d0b0", hair:"#2a211c", longHair:true,
+  });
+  g.fillStyle="#4d5f78"; g.fillRect(40,FLOOR-92,230,92);
+  g.fillStyle="#657b99"; g.fillRect(34,FLOOR-100,242,10);
+  g.fillStyle="#2a3545"; g.fillRect(196,FLOOR-134,56,34);
+  g.fillStyle="#6fb8b0"; g.fillRect(200,FLOOR-130,48,26);
+  g.fillStyle="rgba(200,214,230,.85)"; g.font="11px monospace";
+  g.fillText("会計・予約",62,FLOOR-52);
+  // 自動ドア（右）
+  g.fillStyle="#3c4a60"; g.fillRect(580,FLOOR-214,186,214);
+  const op=clamp(Math.sin(t*0.45)*0.5+0.5,0,1)*28;
+  g.fillStyle="rgba(158,206,234,.26)";
+  g.fillRect(586,FLOOR-208,86-op,208); g.fillRect(674+op,FLOOR-208,86-op,208);
+  g.fillStyle="#5a6d87"; g.fillRect(578,FLOOR-222,190,10);
+  g.fillStyle="rgba(190,230,255,.12)";
+  g.beginPath(); g.moveTo(586,FLOOR); g.lineTo(760,FLOOR); g.lineTo(812,SH); g.lineTo(538,SH); g.closePath(); g.fill();
+  g.fillStyle="rgba(190,205,222,.7)"; g.font="10px monospace"; g.textAlign="center";
+  g.fillText("出口",673,FLOOR-232); g.textAlign="left";
+  // 歩いて退院する患者
+  const wx=330+((t*30)%250);
+  drawPerson(g,{
+    x:wx, y:FLOOR-128, h:258, facing:1, shadowY:FLOOR+4,
+    pose:poseWalk(t),
+    cloth:"#8a9bb4", clothD:"#6e7f98", pants:true, shoe:"#2f3a4a",
+    pain:Math.min(P.pain,3), longHair:P.sex==="F",
+  });
+  // 肩掛けの荷物（腕の振りに左右されないよう体幹に付ける）
+  const sb=Math.sin(t*5.2)*2;
+  g.strokeStyle="#6b5240"; g.lineWidth=3;
+  g.beginPath(); g.moveTo(wx-4,FLOOR-162); g.lineTo(wx-20,FLOOR-104+sb); g.stroke();
+  g.fillStyle="#8a6a52";
+  g.beginPath();
+  if(g.roundRect) g.roundRect(wx-34,FLOOR-104+sb,32,26,5); else g.rect(wx-34,FLOOR-104+sb,32,26);
+  g.fill();
+  g.fillStyle="#6b5240"; g.fillRect(wx-34,FLOOR-96+sb,32,4);
+}
+
+/* ============================================================
+   モード切替・起動
+   ============================================================ */
+function showMode(){
+  $("journeyWrap").style.display = MODE==="journey" ? "grid":"none";
+  $("deviceWrap").style.display  = MODE==="device"  ? "grid":"none";
+  $("timeline").style.display    = INJ ? "flex":"none";
+  $("btnRestart").textContent    = INJ ? "最初からやり直す":"症例選択";
+}
+function startJourneyWith(cs){
+  INJ=true; P=newPatient(cs); JI=0; S=null;
+  $("jlog").innerHTML=""; $("log").innerHTML="";
+  $("ovSetup").style.display="none"; $("ovResult").style.display="none";
+  $("caseLabel").textContent=`${P.nm}（${P.age}歳${P.sex==="M"?"男性":"女性"}）｜ ${cs.site} ${cs.dia}mm`;
+  jlog(`${P.nm} さんが ESWL 目的で入院しました`,"g");
+  enterStep();
+}
+$("btnEnd").onclick=()=>{ if(INJ) endLitho(); else result(); };
+
 /* ---------- 起動 ---------- */
 buildCaseList();
 bindMove();
+showMode();
 requestAnimationFrame(loop);
 </script>
 </body>
