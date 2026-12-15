@@ -247,8 +247,13 @@ footer{margin-top:18px;text-align:center;color:#55657f;font-size:11px;line-heigh
 :root{--cyan:#80e3d9;--dim:#b2c3d0;--line:#2a4253;--gold:#ffdc99;--amber:#ffd492;--ink:#f4f8fb}
 body{background:#081622;background-image:radial-gradient(ellipse at 70% 0%,#153145,transparent 73%);background-attachment:fixed}
 button:focus-visible{outline:3px solid #ffc66e;outline-offset:3px}
-#view{height:clamp(274px,51svh,710px);border:0;isolation:isolate}
-#view.off{display:none}
+html{scroll-padding-top:clamp(230px,48svh,720px)}
+#view{height:clamp(216px,46svh,710px);border:0;isolation:isolate}
+@media (max-height:490px) and (orientation:landscape){
+  body:not(.home) #view:not(.large){position:relative}
+  html{scroll-padding-top:0!important}
+}
+html:has(#view.off){scroll-padding-top:0}
 #vgrad{background:linear-gradient(#040f1c70,transparent 20%,transparent 71%,#040e1bb5)}
 #vload{background:linear-gradient(158deg,#102943,#324862 48%,#ca846d 71%,#101d2d 85%);color:white;pointer-events:none}
 #brand{position:absolute;top:clamp(13px,3vw,31px);left:5%;display:flex;align-items:center;gap:10px;pointer-events:none;
@@ -344,7 +349,8 @@ body.tour :is(#stage,#brand){display:none}
 }
 @media(max-width:760px){
   #app{padding:0 13px 32px}
-  #view{height:clamp(230px,41svh,440px)}
+  #view{height:clamp(168px,41svh,440px)}
+  html{scroll-padding-top:clamp(175px,43svh,455px)}
   body.home #view:not(.large){height:46svh;min-height:218px}
   #brand{top:17px}
   #vhint{display:none}
@@ -1132,9 +1138,11 @@ function gateStep(ev){
       ]});
   }
 }
+function scheduled(t){return t+S.delay+(S.flags.lateDay?1440:0);}
 function boardingCall(){
+  S.clock=Math.max(S.clock,scheduled(BOARD1));
   const c=CLASSES[S.cls];
-  const late=S.clock>CLOSE1+S.delay;
+  const late=S.clock>scheduled(CLOSE1);
   const kg=carryKg(), over=kg>c.carry;
   if(late){
     tick(4); fx({stam:-18,mood:-15,trouble:1});
@@ -1255,6 +1263,7 @@ function enterCabin(){
 function startLeg(leg){
   S.tl=leg===1?6:8;
   const L=LEGS[leg];
+  S.clock=Math.max(S.clock,leg===1?scheduled(DEP1):S.dep2);
   S.cabin={leg,turns:L.turns,route:L.route,meals:L.meals,per:Math.round(L.ft/L.turns),
     turn:0,hyd:60,slept:0,meals_n:0,movies:0,stretch:0,belt:true,feed:[],done:{},code:L.code,to:L.to};
   S.view=cabinKey();
@@ -1441,7 +1450,9 @@ function doAct(a){
 }
 function advanceTurns(t){
   const C=S.cabin;
-  C.turn+=t; tick(C.per*t);
+  const next=Math.min(C.turns,C.turn+t);
+  tick(next===C.turns?LEGS[C.leg].ft-C.per*C.turn:C.per*t);
+  C.turn=next;
   C.hyd=clamp(C.hyd-7*t);
   if(C.belt&&chance(.75)) C.belt=false;
   if(C.turn<C.turns && chance(.52)) cabinEvent();
@@ -2333,7 +2344,7 @@ function screen(x,y,z,w,h,canvas,o){return plate(x,y,z,w,h,screenM(canvas,o),o);
 /* 座席の機内エンタメ画面（フライトマップ）。1枚作って全席で使い回す。 */
 function ifeCanvas(){
   const C=S.cabin,L=LEGS[C?.leg||1],progress=C?C.turn/C.turns:0;
-  const mins=C?Math.max(0,L.ft-C.turn*C.per):L.ft;
+  const mins=C?(C.turn===C.turns?0:L.ft-C.turn*C.per):L.ft;
   return paint(768,432,(g,W,H)=>{
     const gr=g.createLinearGradient(0,0,W,H);
     gr.addColorStop(0,'#092339');gr.addColorStop(1,'#144367');
@@ -3401,17 +3412,22 @@ SCN.lounge=(a)=>{
   curtain(0,2.3,-24,30,4.6,0,0x8fb8e0);
   B(0,4.75,-24,30,.5,1.2,P?0x272f3c:(F?0x33261a:0x222b36));
   FL(0,-.25,-44,160,80,0x11161e,{r:.92,tex:['asphalt',20,10]});
-  jet(-9,1.367,-48,.42,0.78);
+  jet(-1,1.367,-38,.42,1.15);
   const bl=[];for(let i=0;i<16;i++)bl.push([-17+i*2.3,.1,-33,.26,.26,.26]);
   INST('sph',0x3fa3ff,{e:3},bl);
   /* ソファ・テーブル */
-  const sofa=(x,z,ry,c)=>{const ft={tex:['fabric',4,2],r:.95};
-    B(x,.14,z,2.2,.28,.90,0x1a1d24,{ry,r:.5});
-    B(x,.40,z,2.3,.30,.95,c,Object.assign({ry,sh:true,rec:true},ft));
-    B(x,.80,z-.40,2.3,.74,.24,c,Object.assign({ry,sh:true},ft));
-    B(x-1.07,.62,z,.18,.44,.95,c,Object.assign({ry,sh:true},ft));
-    B(x+1.07,.62,z,.18,.44,.95,c,Object.assign({ry,sh:true},ft));
-    B(x,.52,z+.14,1.9,.16,.6,c,Object.assign({ry},ft));};
+  const sofa=(x,z,ry,c)=>{
+    const g=new THREE.Group();root.add(g);g.position.set(x,0,z);g.rotation.y=ry;
+    const ft={into:g,tex:['fabric',4,2],r:.86,sh:true};
+    softShadow(0,.009,0,3.8,2.1,.73,g);
+    roundBox(0,.234,0,2.25,.34,.959,.079,0x19202b,{into:g});
+    for(const d of [-1,1]){
+      roundBox(d*.48,.421,0,.949,.212,.899,.082,c,ft);
+      roundBox(d*.48,.789,-.354,.944,.779,.256,.096,c,{...ft,rx:-.104});
+      roundBox(d*1.052,.553,0,.198,.642,.949,.074,c,ft);
+    }
+    roundBox(.69,.717,-.056,.436,.422,.189,.082,F?0xc3a270:0x6895a7,{...ft,rz:.28,rx:-.21});
+  };
   const sc=P?0x39424f:(F?0x6d4a30:0x27455c);
   if(P){
     for(let r=0;r<3;r++)for(let i=0;i<4;i++){
@@ -3440,9 +3456,15 @@ SCN.lounge=(a)=>{
       {w:1080,h:128,bg:F?'#241609':'#0d1f31',fg:F?'#f2cf86':'#8fd8ea',fs:62}),{e:.95});
     for(let i=0;i<3;i++)ppl(-12.5+i*1.6,-5.6,F?0x6b4a2a:0x2a4a66,Math.PI);
     /* 観葉植物 */
-    [[-2,-6],[9,-6],[-9,3]].forEach(p=>{CY(p[0],.3,p[1],.3,.6,0x3b2f24,{sh:true});
-      for(let k=0;k<5;k++)B(p[0]+Math.cos(k*1.3)*.4,1.0+k*.1,p[1]+Math.sin(k*1.3)*.4,1.2,.08,.4,0x2f6b43,{ry:k*1.3,rz:.25,sh:true});});
-    ppl(-5.6,-1.2,0x8a5a4a,0.2); ppl(5.4,2.4,0x3f5f7a,Math.PI);
+    [[-3.7,-6],[9,-6],[-9,3]].forEach(p=>plant(...p,1.16));
+    for(const s of [-1,1]){
+      const x=s>0?3.4:-4.4;
+      CY(x,.72,.8,.027,1.42,0xd1b179,{r:.25,m:.74});
+      CY(x,.041,.8,.225,.064,0x9e8256,{m:.66});
+      CY(x,1.466,.8,.211,.388,0xffe3b2,{e:1.08});
+      for(const dz of [-1,1])CY(x,1.466+dz*.194,.8,.212,.014,0xe1bb77,{m:.5});
+    }
+    ppl(-7.88,-1.53,0x8a5a4a,0.2);ppl(6.65,1.42,0x3f5f7a,Math.PI);
   }
   if(F){ /* シャンデリア */
     const ch=[];for(let i=0;i<22;i++)ch.push([Math.cos(i)*1.1*(1+i%3*.2),4.0-((i%4)*.22),-4+Math.sin(i)*1.1,.14,.14,.14]);
@@ -3456,12 +3478,13 @@ SCN.lounge=(a)=>{
     bin(-12.5,2.0); bin(12.5,2.0); plant(-12.6,-8,1.0); plant(12.6,-8,1.0);
     lamp(0,4,0,0xdfeaff,90,26); lamp(0,4,-12,0xdfeaff,70,24);}
   else { ceilPanels(4.3,-9,9,-16,2,F?0xffd9a0:0xbfe0f2,6); lamp(-6,3.4,0,0xffd2a0,90,20); lamp(5,3.4,0,0xffd2a0,90,20); lamp(-11,2.6,-7,0xffc078,50,14);}
-  setCam(.6,1.62,7.4,-0.06,-0.03,60);};
+  if(P)setCam(.6,1.62,7.4,.06,-.03,60);
+  else setCam(-2.94,1.52,5.86,.31,-.073,61);};
 
 /* ---------- 6. 免税店 ---------- */
 SCN.duty=()=>{
   env({bg:0x11182a,fogc:0x141d30,fn:22,ff:60,hs:0xdce4f2,hg:0x343b48,hi:.66,
-       sc:0xfff2dd,si:.44,sp:[4,16,10],sr:16,ex:.92,ei:.28,bloom:.32});
+       sc:0xfff2dd,si:.44,sp:[4,16,10],sr:16,ex:.92,ei:.28,bloom:.14});
   room(26,28,4.8,0x8d949f,0x2b3340,0x141c29,{r:.18,m:.14},false,'tile');
   ceilStruct(4.6,-11,11,-20,4);
   ceilPanels(4.3,-9,9,-18,4,0xfff4e4,4.5);
@@ -3519,7 +3542,7 @@ SCN.duty=()=>{
 /* ---------- 7. 搭乗ゲート ---------- */
 SCN.gate=([gate='112'])=>{
   env({bg:0x070e1c,fogc:0x0a1220,fn:32,ff:120,hs:0xc6d8f6,hg:0x323a47,hi:.88,
-       sc:0xfff0d8,si:.52,sp:[-10,18,14],sr:24,ex:1.04,ei:.38,bloom:.30});
+       sc:0xfff0d8,si:.52,sp:[-10,18,14],sr:24,ex:.99,ei:.34,bloom:.15});
   room(34,34,5.6,0x7e858f,0x2a323e,0x111925,{r:.24,m:.12},true,'tile');
   ceilStruct(5.3,-15,15,-24,6);
   ceilPanels(4.9,-12,12,-22,4,0xf0f6ff,5.5);
@@ -3566,7 +3589,7 @@ SCN.gate=([gate='112'])=>{
   cart(13.5,2.6,-.4); bin(-15.0,3.0); bin(15.0,3.0);
   plant(-15.5,-8,1.1); plant(15.5,-8,1.1);
   wayfind(7.5,4.2,-11.5,6.6,.95,gate==='B22'?'GATES  B1 - B32  →':gate==='145'?'GATES  140 - 150  →':'GATES  101 - 120  →',{bg:'#0d3f6e'});
-  lamp(-7,4.4,-7,0xfff0da,130,30); lamp(6,4.4,-2,0xdfeaff,90,28);
+  lamp(-7,4.4,-7,0xfff0da,46,24); lamp(6,4.4,-2,0xdfeaff,90,28);
   setCam(-3.2,1.65,4,.22,.033,50);};
 
 /* ---------- 8. 客室（クラス・座席列・時間帯で変化） ---------- */
@@ -3959,7 +3982,11 @@ SCN.claim=()=>{
   for(let i=0;i<30;i++){
     const a=i/30*Math.PI*2,x=Math.cos(a)*3.5,z=Math.sin(a)*3.5;
     mk('box',x,.62,z,.74,.09,.62,0x3c4552,{into:rg,ry:-a,rec:true});
-    if(i%3===0) mk('box',x,.84,z,.46,.36,.26,bagc[i%7],{into:rg,ry:-a,sh:true});}
+    if(i%3===0){
+      const bag=suitcase(x,.667,z,bagc[i%7],-a,rg);
+      bag.scale.set(.64,.84,.88);
+    }
+  }
   tick(t=>{rg.rotation.y=-t*0.26;});
   B(0,.72,-6,5.2,1.4,2.4,0x39424f,{sh:true,tex:['panel',3,1],r:.5});
   B(0,1.5,-6,4.0,.2,1.6,0x4b5663,{m:.4,r:.4});
@@ -4010,6 +4037,132 @@ SCN.customs=()=>{
   lamp(0,4,-8,0xeef5ff,62,26); lamp(0,2.4,-13.6,0xffffff,46,16);
   setCam(0,1.64,5.2,0,-0.02,62);};
 
+/* 到着地の街並み。車体の前はローカル +Z。 */
+function streetCar(x,y,z,colour,taxi=false,angle=0){
+  const g=new THREE.Group();g.position.set(x,y,z);g.rotation.y=angle;root.add(g);
+  const trim=0x141921,body=taxi?0x16191f:colour;
+  const metal={into:g,r:.25,m:.38,sh:true,rec:true},glass={into:g,r:.115,m:.24};
+  const rb=(x,y,z,w,h,d,r,c,o=metal)=>roundBox(x,y,z,w,h,d,r,c,o);
+  softShadow(0,.014,0,3.38,7.24,.94,g);
+  rb(0,.592,0,1.84,.642,4.38,.205,body);
+  rb(0,.823,-.593,1.816,.385,3.142,.167,body);
+  rb(0,.875,1.425,1.758,.155,1.38,.074,body,{...metal,rx:.079});
+  // 車窓とピラーの傾きを同じ基準面で合わせる
+  const tint=0x2e4154;
+  rb(0,1.105,-.375,1.728,.535,2.057,.118,tint,glass);
+  rb(0,1.144,.876,1.662,.092,.91,.043,tint,{...glass,rx:.596});
+  rb(0,1.14,-1.58,1.64,.085,.754,.038,tint,{...glass,rx:-.686});
+  rb(0,1.427,-.438,1.624,.11,2.075,.054,body);
+  for(const s of [-1,1]){
+    rb(s*.815,1.155,.874,.082,.104,.934,.036,body,{...metal,rx:.596});
+    rb(s*.812,1.141,-1.572,.105,.125,.811,.041,body,{...metal,rx:-.686});
+    rb(s*.862,1.117,-.372,.034,.523,.126,.016,trim);
+    rb(s*.875,.927,-.104,.048,.054,2.56,.017,0x9da9b2);
+    if(taxi){
+      rb(s*.924,.642,-.024,.04,.539,2.24,.018,0xffc410,{...metal,m:.15});
+      rb(s*.948,.647,-.251,.011,.509,.019,.004,trim);
+      CY(s*.953,.655,.432,.139,.012,0x333642,{into:g,rz:Math.PI/2});
+      CY(s*.961,.655,.432,.108,.012,0xfac433,{into:g,rz:Math.PI/2});
+    }
+    for(let i=0;i<2;i++)rb(s*.957,.832,-.977+1.126*i,.042,.039,.186,.019,0x757e8a);
+    rb(s*.969,1.023,.706,.245,.118,.16,.05,body);
+    rb(s*.979,1.035,.624,.183,.079,.015,.007,tint,glass);
+    for(const dz of [-1.453,1.453]){
+      const wheel=(xx,rr,dd,co,m)=>CY(s*xx,.342,dz,rr,dd,co,{rz:Math.PI/2,into:g,r:.47,m});
+      wheel(.852,.345,.236,0x111418,0);wheel(.975,.242,.019,0xb6bfcb,.59);wheel(.986,.184,.011,0x36404c,.35);
+      for(let j=0;j<5;j++)rb(s*.995,.342,dz,.014,.403,.03,.005,0xb4bdc4,{into:g,rx:j*Math.PI/5,m:.65});
+      wheel(1,.068,.01,0xb5bdc4,.57);
+    }
+    rb(s*.637,.762,2.115,.441,.138,.138,.062,0xe2edf6,{into:g,e:.41,m:.5});
+    rb(s*.645,.794,-2.144,.435,.151,.104,.04,0xb91513,{into:g,e:.46});
+  }
+  rb(0,.64,2.182,.812,.229,.041,.02,0x0d1320);
+  for(let i=0;i<4;i++)rb(0,.565+i*.052,2.203,.748,.014,.008,.003,0x73818b);
+  for(const s of [-1,1])rb(0,.47,s*2.199,.43,.119,.021,.01,0xe3e1d2);
+  if(taxi){
+    rb(0,1.578,-.064,.59,.21,.26,.054,0x232831);
+    screen(0,1.587,.069,.476,.157,signTex('TAXI',{w:352,h:116,fs:85,fg:'#191806',bg:'#ffda45'}),{into:g,e:.86});
+    B(-.204,1.691,-.063,.125,.027,.18,0x56ff96,{into:g,e:1.4});
+  }
+  return g;
+}
+// 葉軸を放物線状に曲げ、葉と葉の間に空が透けるようにする
+function roadsidePalm(x,y,z,size){
+  const g=new THREE.Group();root.add(g);g.position.set(x,y,z);g.scale.setScalar(size);
+  CY(0,2.62,0,.151,5.24,0x826048,{into:g,tex:['wood',2,13],r:.92});
+  mk('sph',0,5,0,.571,.814,.571,0x645238,{into:g});
+  softShadow(0,.018,0,2.48,2.48,.59,g);
+  const p=[],idx=[],color=[];
+  for(let j=0;j<19;j++){
+    const a=j*2.39996,dx=Math.cos(a),dz=Math.sin(a);
+    const reach=1.25+.94*Math.sin(j*1.6)*.55+j*.042;
+    const light=new THREE.Color([0x38613e,0x57834a,0x426e42,0x769254][j%4]);
+    const at=(t,b,drop)=>{
+      p.push(dx*t*reach-dz*b,5.2+(2.95-.08*j)*t-(1.08+.131*j)*t*t-drop,dz*t*reach+dx*b);
+      color.push(light.r,light.g,light.b);
+    };
+    for(let i=0;i<23;i++){
+      const t=i/23,r=.04+Math.sin(Math.PI*t)*.275;
+      for(const s of [-1,1]){
+        const k=p.length/3;at(t,0,0);at(t+.054,0,0);at(t+.133,r*s,r*.74);
+        at(t+.172,r*s*.79,r*.7);idx.push(k,k+1,k+2,k+1,k+2,k+3);
+      }
+    }
+  }
+  const geo=new THREE.BufferGeometry();geo.setIndex(idx);
+  geo.setAttribute('position',new THREE.Float32BufferAttribute(p,3));
+  geo.setAttribute('color',new THREE.Float32BufferAttribute(color,3));
+  geo.computeVertexNormals();tmpGeos.push(geo);
+  const m=new THREE.MeshStandardMaterial({side:THREE.DoubleSide,vertexColors:true,roughness:.88});tmpMats.push(m);
+  const leaves=new THREE.Mesh(geo,m);leaves.castShadow=true;g.add(leaves);
+  return g;
+}
+function boulevard(){
+  const block=new THREE.Group();root.add(block);
+  const palettes=['#e4bc8e','#d7c8af','#ad7966','#d5aa8e','#c3b59e','#e8d8bf'];
+  const walls=palettes.map((tone,i)=>{
+    const tile=paint(256,256,(g,w,h)=>{
+      g.fillStyle=tone;g.fillRect(0,0,w,h);
+      g.fillStyle='#715b4835';for(let j=0;j<h;j+=22)g.fillRect(0,j,w,1);
+      g.fillStyle='#644f4444';g.fillRect(55,28,157,209);
+      g.fillStyle='#ebd6b6';g.fillRect(51,21,154,207);
+      g.fillStyle='#3c454b';g.fillRect(60,30,136,188);
+      const sky=g.createLinearGradient(0,30,0,218);
+      sky.addColorStop(0,'#183245');sky.addColorStop(.7,'#628091');sky.addColorStop(1,'#27353b');
+      g.fillStyle=sky;g.fillRect(79,36,98,178);
+      g.fillStyle=i%2?'#43534b':'#6e6556';
+      g.fillRect(60,32,24,183);g.fillRect(172,32,24,183);
+      for(let k=42;k<213;k+=8){g.fillStyle='#23221d77';g.fillRect(60,k,24,2);g.fillRect(172,k,24,2);}
+      g.fillStyle='#302e2a';g.fillRect(126,32,5,178);g.fillRect(82,73,90,5);
+      g.fillStyle='#252525';for(let k=0;k<14;k++)g.fillRect(47+k*12.5,155,3,67);
+      g.fillRect(44,151,168,6);g.fillRect(45,202,166,4);
+      g.fillStyle='#eee3c8';g.fillRect(36,221,184,9);g.fillRect(0,0,w,6);
+    });
+    const m=screenM(tile,{e:.13,r:.92});
+    m.map.wrapS=m.map.wrapT=THREE.RepeatWrapping;
+    m.map.repeat.set(5,4+i%3);return m;
+  });
+  for(let i=0;i<12;i++)for(const s of [-1,1]){
+    const j=(i+(s>0?2:5))%6,height=(4+j%3)*3.07,z=9-18*i;
+    const x=s*15.5;
+    B(x+s*4.7,height/2-1.19,z,9.4,height,17.96,0xf4d4ad,{into:block});
+    plate(x-s*.02,height/2-1.19,z,17.96,height,walls[j],{into:block,ry:-s*Math.PI/2});
+    B(x,height-1.2,z,1.2,.32,17.99,0xf2dfc9,{into:block});
+    B(x-s*.3,1.96,z,.87,.17,17.2,0xffdfbb,{into:block});
+    for(let f=1;f<4;f++)B(x-s*.14,3.07*f-.925,z,.41,.14,17.91,0xd7c9af,{into:block});
+    B(x-s*.56,1.38,z,1.64,.105,8.14,[0x974633,0x3d6c63,0xd99454][j%3],{into:block,rz:s*.32});
+    CY(s*8.98,1.815,z,.068,6,0x415260,{into:block,m:.32});
+    B(s*8.31,4.75,z,1.45,.13,.22,0x334354,{into:block});
+    B(s*7.81,4.669,z,.51,.037,.195,0xffedcb,{into:block,e:.28});
+    const palm=roadsidePalm(s*10.7,-1.17,z-7,.9+.1*(i%3));block.add(palm);
+    softShadow(s*12.1,-1.111,z-7,18,7,.46,block);
+  }
+  // 18 m ごとにひと区画。模様と植栽の周期が揃う地点で折り返す。
+  const repeat=108;
+  tick(t=>{block.position.z=(t*15)%repeat;});
+}
+
+
 /* ---------- 13. 到着ロビー前のタクシー乗り場 ---------- */
 SCN.arrivals=()=>{
   env({bg:0x7fb0e2,fogc:0x9cc2e8,fn:45,ff:240,hs:0xcfe6ff,hg:0x6a6256,hi:.98,
@@ -4020,36 +4173,32 @@ SCN.arrivals=()=>{
   B(0,.08,-10.6,30,.08,.3,0xe8e4d8,{e:.05});
   /* ターミナル */
   B(0,6,-22,60,12,14,0xc9c5bc,{sh:true,rec:true,r:.6,tex:['concrete',12,3]});
-  curtain(0,2.4,-15.1,40,4.6,0,0x6ea8d4);
-  screen(0,9.4,-15.18,22,1.4,signTex('AEROPORT  DE  BARCELONA  —  T1  ARRIBADES',
+  B(0,2.42,-14.96,42,4.83,.04,0x294962,{r:.25,m:.38});
+  curtain(0,2.4,-14.79,40,4.6,0,0x6ea8d4);
+  for(let k=0;k<15;k++)B(-28+k*4,7.1,-14.974,3.78,2.84,.06,0x355572,{r:.18,m:.55});
+  screen(0,9.4,-14.94,22,1.4,signTex('AEROPORT  DE  BARCELONA  —  T1  ARRIBADES',
     {w:1400,h:92,bg:'#0d1520',fg:'#ffc457',fs:60}),{e:1.1});
   B(0,5.2,-14.0,44,.5,2.6,0xa6a299,{sh:true,r:.6});
   for(let i=0;i<9;i++)CY(-16+i*4,2.6,-13.4,.22,5.2,0x99958d,{sh:true,r:.5,m:.3});
   wayfind(-9,3.5,-10.8,6.4,.9,'TAXI  ·  TAXIS',{bg:'#f2d14a',fg:'#1b1b1b',e:.3,pole:false});
   wayfind( 9,3.5,-10.8,6.4,.9,'BUS  ·  AEROBÚS',{bg:'#0d4a7a',e:.5,pole:false});
   /* タクシー列 */
-  for(let i=0;i<5;i++){const z=2-i*5.2;
-    const g=new THREE.Group();g.position.set(-6,0,z);root.add(g);
-    mk('box',0,.62,0,1.85,.62,4.3,0x111418,{into:g,sh:true,rec:true,r:.35,m:.3});
-    mk('box',0,1.12,-.25,1.70,.56,2.1,0xf2d14a,{into:g,sh:true,r:.35,m:.2});
-    mk('box',0,1.12,-.25,1.72,.40,2.0,0x1b2838,{into:g,r:.08,m:.4,op:.85});
-    mk('box',0,1.48,-.1,.52,.18,.24,0xf7f4ea,{into:g,e:.5});
-    mk('box',0,.86,2.18,1.5,.26,.08,0xdcd6c8,{into:g,r:.5});
-    mk('box',-.94,.70,.2,.06,.5,3.6,0x0d1016,{into:g,r:.5});
-    mk('box', .94,.70,.2,.06,.5,3.6,0x0d1016,{into:g,r:.5});
-    [[-.86,1.5],[.86,1.5],[-.86,-1.5],[.86,-1.5]].forEach(w=>
-      mk('cyl',w[0],.33,w[1],.33,.24,.33,0x16181d,{into:g,rz:Math.PI/2}));
-    mk('box',0,.62,-2.2,1.5,.3,.1,0xffd9a0,{into:g,e:.8});}
-  /* ヤシ */
-  [[-16,6],[-16,-4],[14,6],[14,-4],[20,-12]].forEach(p=>{
-    CY(p[0],2.6,p[1],.22,5.2,0x6b5338,{sh:true});
-    for(let k=0;k<8;k++)B(p[0]+Math.cos(k*.8)*1.7,5.2+(k%3)*.18,p[1]+Math.sin(k*.8)*1.7,
-      3.6,.1,.7,0x2f7d4a,{ry:-k*.8,rz:.26,sh:true});});
+  B(-6,.054,0,5,.079,32,0x444853,{r:.86,tex:['asphalt',2,12],rec:true});
+  for(const s of [-1,1])B(-6+s*2.4,.098,0,.112,.01,32,0xfcca42);
+  const cars=[];
+  for(let i=0;i<3;i++)cars.push(streetCar(-6,.094,1.5-i*5.7,0,true,i===0?.12:0));
+  batchParts(cars);
+  for(const [x,z] of [[-12,6],[-12,-5],[14,6],[14,-4],[20,-12]])roadsidePalm(x,0,z,1);
+  for(let j=0;j<11;j++){
+    const h=6+j%5;
+    B(-32,h/2,-45+j*9,11,h,8.9,0xc7bcb1);
+    B(-26.45,h*.58,-45+j*9,.11,2.4,8.88,0x3f6584,{m:.45,r:.3});
+  }
   const cc=[0x8c3f4a,0x2f5f8a,0x3f6d52,0x6b4a7a,0xcfcfcf,0x45506b];
   for(let i=0;i<8;i++)(i%3===0?pplBag:ppl)(-2+((i*2.3)%9),-2+((i*3.1)%7),cc[i%6],Math.random()*6);
   suitcase(-3.4,0,1.2,0x2f5f8a,.2); suitcase(1.8,0,-1.6,0x8a7340,-.4);
   cart(6.4,2.0,.4); bin(10.5,-2); bin(-10.5,-2);
-  setCam(3.6,1.68,9.4,0.30,-0.02,62);};
+  setCam(-1.79,1.57,7.96,.511,-.044,57);};
 
 /* ---------- 14. 立体駐車場（白タク） ---------- */
 SCN.parking=()=>{
@@ -4102,57 +4251,30 @@ SCN.ride=()=>{
   /* 歩道の縁石 */
   B(-7.2,-1.06,-60,.6,.26,400,0xb0aa9e,{rec:true,r:.9,tex:['concrete',1,160]});
   B( 7.2,-1.06,-60,.6,.26,400,0xb0aa9e,{rec:true,r:.9,tex:['concrete',1,160]});
-  /* 車内（横長画面なのでピラーは置かず、ダッシュとルーフで上下だけ切り取る） */
-  B(0,-1.46,-2.1,11,.60,4.0,0x2b2e34,{r:.98,rec:true,tex:['fabric',8,4],bs:.05});
-  B(0,-1.10,-4.02,10,.34,.1,0x1c1f24,{r:.95,e:.03});
-  B(0,-1.145,-3.40,10,.05,1.2,0x34383f,{r:.92});
-  B(0,2.00,-2.6,11,.34,1.1,0x2e333c,{r:.8});
-  B(0,1.76,-2.55,2.0,.16,.3,0x15171b,{e:.05});
-  /* ルームミラー */
-  B(0,1.60,-2.45,.62,.18,.08,0x1b1f26);
-  B(0,1.60,-2.40,.56,.14,.03,0x8fa8bd,{m:.9,r:.15,e:.12});
-  /* ハンドルとメーター（左手前） */
-  mk('tor',-1.50,-.74,-3.00,.66,.66,.66,0x1b1e24,{rx:1.24});
-  CY(-1.50,-.74,-3.00,.07,.09,0x2a2e35,{rx:1.24});
-  B(-1.50,-.92,-3.52,.56,.22,.06,0x0e1116,{e:.06});
-  CY(-1.64,-.92,-3.48,.07,.02,0x4fd3e0,{rx:1.57,e:1.6});
-  CY(-1.36,-.92,-3.48,.07,.02,0xf5b942,{rx:1.57,e:1.6});
-  /* タクシーメーター */
-  B(.60,-.90,-3.48,.36,.18,.07,0x0d1016,{e:.05});
-  B(.60,-.90,-3.52,.28,.10,.02,0xff8a3a,{e:2.2});
-  /* 流れる路面の白線・街・海 */
-  const dash=[],blds=[],palm=[];
-  for(let i=0;i<30;i++)dash.push(B(0,-1.1,-i*9,.5,.04,4.4,0xf0ece0,{e:.25}));
-  tick(t=>{dash.forEach((d,i)=>{d.position.z=((i*9+t*26)%270)-250;});});
-  for(let i=0;i<22;i++){
-    const s=i%2?1:-1, h=4+Math.random()*12;
-    const b=B(s*(12+Math.random()*10),h/2-1.2,-i*13,6+Math.random()*4,h,6+Math.random()*4,
-      [0xd8cfc0,0xc8b9a6,0xbfc8cf,0xd0c0b0][i%4],
-      {sh:true,rec:true,r:.75,tex:['panel',3,Math.max(2,Math.round(h/2.4))],bs:.05});
-    blds.push(b);}
-  tick(t=>{blds.forEach((b,i)=>{b.position.z=((i*13+t*26)%286)-266;});});
-  for(let i=0;i<14;i++){
-    const g=new THREE.Group();g.position.set((i%2?1:-1)*8.5,-1.2,-i*18);root.add(g);
-    mk('cyl',0,2.6,0,.2,5.2,.2,0x6b5338,{into:g,sh:true});
-    for(let k=0;k<7;k++)mk('box',Math.cos(k*.9)*1.5,5.2,Math.sin(k*.9)*1.5,3.2,.1,.6,0x2f7d4a,
-      {into:g,ry:-k*.9,rz:.25,sh:true});
-    palm.push(g);}
-  tick(t=>{palm.forEach((p,i)=>{p.position.z=((i*18+t*26)%252)-232;});});
-  B(-60,-1.3,-120,90,.1,260,0x2f7fa8,{e:.25,r:.3,m:.5});
-  const cars=[];
-  for(let i=0;i<5;i++){const cc=[0xcc3a3a,0x3a5fcc,0xe8e8e4,0x2a2a2e,0xd8b03a][i];
-    const g=new THREE.Group(); g.position.set(i%2?3.5:-3.5,0,-20-i*26); root.add(g);
-    mk('box',0,-.75,0,1.8,.68,4.2,cc,{into:g,sh:true,rec:true,r:.35,m:.3});
-    mk('box',0,-.33,-.2,1.64,.5,2.1,0x1b2230,{into:g,r:.1,m:.45,op:.9});
-    mk('box',0,-.78,-2.14,1.4,.22,.08,0xf4ecd8,{into:g,e:.3});
-    mk('box',0,-.78, 2.14,1.4,.22,.08,0xd85a4a,{into:g,e:.5});
-    [[-.88,1.42],[.88,1.42],[-.88,-1.42],[.88,-1.42]].forEach(w=>
-      mk('cyl',w[0],-1.0,w[1],.32,.22,.32,0x15171c,{into:g,rz:Math.PI/2}));
-    cars.push(g);}
-  tick(t=>{cars.forEach((c,i)=>{c.position.z=((i*30+t*(14+i*3))%150)-172;});});
+  /* ダッシュボード越しに走る市街地 */
+  roundBox(0,-.454,-1.26,3,.508,.654,.129,0x1a2431,{r:.81,tex:['fabric',11,2]});
+  roundBox(0,-.204,-1.299,1.764,.063,.441,.022,0x27303b);
+  roundBox(-.556,-.135,-1.239,.35,.183,.136,.036,0x081323);
+  screen(-.556,-.13,-1.169,.298,.137,signTex('TAXI   39,70 €',{w:472,h:176,fs:62,bg:'#1e1814',fg:'#ffb25c'}),{e:.72});
+  B(0,1.132,-1.58,3.62,.513,.53,0x252931);
+  for(const s of [-1,1])B(s*1.525,.294,-1.38,.112,1.42,.26,0x222831,{rz:s*.319});
+  roundBox(-.372,.791,-1.44,.499,.152,.073,.031,0x16191d);
+  roundBox(-.372,.791,-1.401,.456,.107,.012,.005,0x536576,{r:.13,m:.45});
+  const dash=[];
+  for(let i=0;i<30;i++)dash.push(B(-2.51,-1.105,-i*9,.178,.016,4.42,0xf0ece0));
+  tick(t=>{dash.forEach((line,i)=>{line.position.z=((i*9+t*15)%270)-250;});});
+  boulevard();
+  const cars=[streetCar(-5.01,-1.1,-9,0xa63c38),streetCar(.244,-1.1,-17,0,true,Math.PI),
+    streetCar(3.88,-1.1,-26,0x5874a5,false,Math.PI),streetCar(.256,-1.1,-56,0xdcd5c7,false,Math.PI)];
+  tick(t=>{
+    cars[0].position.z=(t*29)%117-110;
+    cars[1].position.z=-16.8-2*Math.sin(t*.32);
+    cars[2].position.z=-23+6*Math.sin(t*.19);
+    cars[3].position.z=-54-7*Math.sin(t*.18);
+  });
   lamp(0,1.5,-1.6,0xffd9b0,7,4);
-  setCam(0,.64,0,0.02,-0.03,66);
-  camFn=(t,b)=>{b.y=.64+Math.sin(t*2.1)*.013;b.pitch=-.03+Math.sin(t*1.7)*.006;};};
+  setCam(0,.35,0,.016,-.043,71);
+  camFn=(t,b)=>{b.y=.35+Math.sin(t*2.1)*.009;b.pitch=-.03+Math.sin(t*1.7)*.006;};};
 
 /* ---------- 16. ホテルの部屋（結果） ---------- */
 SCN.hotel=()=>{
@@ -4186,13 +4308,15 @@ SCN.hotel=()=>{
   INST('box',0x2a3446,{},bl); INST('box',0xffd79a,{e:2.4},wins);
   /* ベッドとランプ */
   B(-2.9,.26,-4.4,3.1,.52,4.6,0x4a3f32,{sh:true,rec:true,r:.6,tex:['wood',3,4]});
-  B(-2.9,.70,-4.4,3.0,.34,4.5,0xeae4d6,{sh:true,r:.95,tex:['fabric',5,7]});
-  B(-2.9,.96,-6.3,2.7,.3,.72,0xf6f2e8,{sh:true,r:.96,tex:['fabric',4,1]});
-  B(-2.9,.80,-2.9,3.1,.1,1.7,0x8a4a4a,{r:.95,tex:['fabric',4,2]});
-  B(-2.9,1.80,-6.75,3.1,1.8,.12,0x5a4c3e,{r:.7,tex:['panel',3,1],sh:true});
+  softShadow(-2.9,.01,-4.4,6.4,7.1,.86);
+  roundBox(-2.9,.70,-4.4,3.0,.34,4.5,.108,0xeae4d6,{sh:true,r:.95,tex:['fabric',5,7]});
+  for(const dx of [-.69,.69])roundBox(-2.9+dx,.964,-6.28,1.34,.323,.73,.153,0xf6f2e8,{sh:true,r:.96,tex:['fabric',4,1]});
+  roundBox(-2.9,.892,-2.92,3.07,.086,1.63,.038,0x874843,{r:.95,tex:['fabric',4,2]});
+  for(const s of [-1,1])roundBox(-2.9+s*1.49,.688,-2.92,.104,.456,1.63,.04,0x874843,{tex:['fabric',1,2]});
+  roundBox(-2.9,1.39,-6.75,3.1,1.15,.13,.063,0x5a4c3e,{r:.7,tex:['panel',3,1],sh:true});
   B(-4.9,.45,-6.3,.9,.9,.9,0x5a4a38,{sh:true,r:.6,tex:['wood',2,2]});
   CY(-4.9,1.25,-6.3,.3,.7,0xffd9a0,{e:2.2});
-  lamp(-4.9,1.5,-6.3,0xffc488,34,9);
+  lamp(-4.9,1.5,-6.3,0xffc488,11,9);
   /* デスクと椅子、間接照明 */
   B(3.6,.72,-5.6,2.0,.1,.9,0x7a6950,{sh:true,rec:true,r:.55,tex:['wood',3,1]});
   B(3.6,.34,-5.6,.12,.68,.8,0x5a4a38); B(3.6,.34,-5.6,1.8,.06,.1,0x5a4a38);
@@ -4210,8 +4334,10 @@ SCN.hotel=()=>{
   B(1.5,.26,-2.4,1.1,.5,.7,0x4a3f32,{sh:true,r:.6,tex:['wood',2,1]});
   suitcase(1.5,.5,-2.4,0x2f5f8a,.25);
   plant(5.0,-3.0,.9);
-  setCam(2.1,1.54,4.6,0.17,-0.035,62);
-  camFn=(t,b)=>{b.yaw=0.17+Math.sin(t*.05)*0.09;};};
+  for(const side of [-1,1])for(let i=0;i<14;i++)
+    CY(side*(2.38+i*.112),1.62,WZ+.498,.081,2.77,0xc1ad91,{tex:['fabric',1,6]});
+  setCam(.52,1.434,2.42,.085,-.071,63);
+  camFn=(t,b)=>{b.yaw=.085+Math.sin(t*.05)*.04;};};
 
 /* ============================================================ 切替API */
 let screenTurn='';
