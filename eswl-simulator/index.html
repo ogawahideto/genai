@@ -1534,7 +1534,7 @@ function newPatient(cs){
   const pr=profFor(cs);
   return {
     cs, pr, nm:pr.nm, age:pr.age, sex:pr.sex,
-    stayPlan:STAY_MODE, extendedStay:false,
+    stayPlan:STAY_MODE, extendedStay:false, extendReason:"",
     anticoag:pr.anticoag, anticoagStopped:false,
     uti:pr.uti, utiTreated:false,
     day:1, clock:8*60+30,
@@ -1551,10 +1551,13 @@ function isDayStay(){ return !!(P && P.stayPlan==="day" && !P.extendedStay); }
 function stepText(v){ return typeof v==="function" ? v() : v; }
 function checkExtendStay(reason){
   if(!P || P.stayPlan!=="day" || P.extendedStay) return;
-  P.extendedStay=true;
+  P.extendedStay=true; P.extendReason=reason;
   jlog(`【入院延長】${reason}のため、日帰り予定から1泊入院へ切り替えました`,"b");
 }
-function addClock(m){ P.clock+=m; while(P.clock>=1440){ P.clock-=1440; P.day++; } }
+function addClock(m){ P.clock+=m;
+  while(P.clock>=1440){ P.clock-=1440; P.day++;
+    // 日帰り予定のまま日付をまたいだ＝当日中に退院できていない。1泊入院として扱う
+    checkExtendStay("当日中に退院できず日付をまたいだ滞在"); } }
 function fmtClock(){ const h=(P.clock/60)|0, m=P.clock%60;
   return `${P.day}日目 ${String(h).padStart(2,"0")}:${String(m).padStart(2,"0")}`; }
 function jlog(msg,cls){
@@ -1988,9 +1991,10 @@ function finalReport(){
   else { grade="D"; gcol="var(--bad)"; head="破砕不十分"; }
 
   const course=[];
-  if(isDayStay()) course.push(`日帰り入院（当日 ${fmtClock()} 退院）`);
-  else if(P.stayPlan==="day" && P.extendedStay) course.push(`<b style="color:var(--warn)">日帰り予定から入院延長</b>（${P.day}日間・${fmtClock()} 退院）`);
-  else course.push(`1泊2日入院（${P.day}日間・${fmtClock()} 退院）`);
+  // 滞在形態は予定ではなく「実際に何日目に退院したか」で判定する
+  if(P.stayPlan!=="day") course.push(`1泊2日入院（${P.day}日間・${fmtClock()} 退院）`);
+  else if(P.day<=1) course.push(`日帰り入院（当日 ${fmtClock()} 退院）`);
+  else course.push(`<b style="color:var(--warn)">日帰り予定から入院延長</b>（${P.day}日間・${fmtClock()} 退院）`);
   course.push(`破砕: 衝撃波 ${o.shocks.toLocaleString()} 発 / ${o.minutes} 分 / 焦点内命中率 ${(o.hit*100).toFixed(0)}%`);
   course.push(`残石: 最大 ${d.toFixed(1)} mm、破片 ${o.frags} 個 / 滞在中に ${P.passed} 個が自然排出`);
   course.push(`透視被曝 ${Math.round(o.dap)} mGy·cm²（透視 ${o.fluoroTime.toFixed(0)} 秒）`);
@@ -2006,7 +2010,9 @@ function finalReport(){
 
   const miss=P.miss.slice(), good=P.good.slice();
   if(isDayStay() && !P.sepsis && !P.hematoma) good.push("合併症なく予定通り日帰り退院できた");
-  if(P.extendedStay) miss.push("合併症の経過観察のため、日帰り予定から入院延長となった");
+  if(P.extendedStay) miss.push(P.day>=2
+    ? `${P.extendReason||"経過観察"}のため、日帰り予定から入院延長となった（${P.day}日間）`
+    : `${P.extendReason||"経過観察"}のため、予定より退院が遅れた`);
   if(P.anticoag && !P.anticoagStopped) miss.push("抗凝固薬を内服したまま破砕した");
   if(P.uti && !P.utiTreated) miss.push("活動性の尿路感染を治療せずに破砕した");
   if(!P.premed) miss.push("前投薬を行わず、破砕中の疼痛が大きかった");
