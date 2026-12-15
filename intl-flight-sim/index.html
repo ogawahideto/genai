@@ -1,5 +1,6 @@
 <!--
 AIモデル: Claude Opus 5 (Claude Code)
+描画更新: Codex / GPT-6.3 Astra（2026-12-15）
 作成日時: 2026-12-07
 ユーザープロンプト:
   国際線航空機乗客シミュレータを作ってほしい。チェックインから始まり、保安検査、出国手続き、
@@ -20,7 +21,7 @@ AIのアプローチ:
   - 免税店での買い物が後の税関（酒の免税枠・高額品・食肉製品の検疫）とタクシー（現地通貨/eSIM）に
     影響する因果の連鎖を仕込み、選択に後からツケが回る構造にした。
   - 3Dレイヤーは three.js r180 を importmap + CDN で読み込む ES モジュールとして後段に足した。
-    ゲームロジックは一切触らず、S.view に入れた文字列キー（例 "cabin|first|K|dawn"）を見て
+    S.view に入れた文字列キー（例 "cabin|first|K|dawn"）を見て
     16種類の場面を組み立てるだけの一方向の依存にしてある。
     ジオメトリ／マテリアルは使い回しキャッシュ、窓・誘導灯・ビル窓は InstancedMesh、
     金属が黒くならないよう PMREM でキャンバス製グラデーションから環境マップを生成している。
@@ -29,7 +30,7 @@ AIのアプローチ:
 実装の意図:
   空港と客室で実際に起きる手続き・判断・小さな不幸を、体力/気分/所持金/時刻の4リソース管理ゲームに
   翻訳した国際線フライト体験シミュレータ。単一HTML・ビルド不要・スマホ対応で、
-  3D は CDN の three.js のみ（GitHub Pages の https 配信で動作。file:// 直開きでは2Dにフォールバック）。
+  3D は CDN の three.js のみ（WebGL2 または CDN が利用できない場合は2Dにフォールバック）。
 -->
 <!DOCTYPE html>
 <html lang="ja">
@@ -242,23 +243,159 @@ footer{margin-top:18px;text-align:center;color:#55657f;font-size:11px;line-heigh
   .ch .m{font-size:10.5px}
   .porthole{width:84px;height:110px}
 }
+/* Skyorient • 展望デッキと搭乗案内 */
+:root{--cyan:#80e3d9;--dim:#b2c3d0;--line:#2a4253;--gold:#ffdc99;--amber:#ffd492;--ink:#f4f8fb}
+body{background:#081622;background-image:radial-gradient(ellipse at 70% 0%,#153145,transparent 73%);background-attachment:fixed}
+button:focus-visible{outline:3px solid #ffc66e;outline-offset:3px}
+#view{height:clamp(274px,51svh,710px);border:0;isolation:isolate}
+#view.off{display:none}
+#vgrad{background:linear-gradient(#040f1c70,transparent 20%,transparent 71%,#040e1bb5)}
+#vload{background:linear-gradient(158deg,#102943,#324862 48%,#ca846d 71%,#101d2d 85%);color:white;pointer-events:none}
+#brand{position:absolute;top:clamp(13px,3vw,31px);left:5%;display:flex;align-items:center;gap:10px;pointer-events:none;
+  font:italic 800 clamp(16px,2vw,25px)/1 Arial,sans-serif;letter-spacing:.15em;text-shadow:0 2px 12px #06132995}
+#brand svg{width:1.9em;filter:drop-shadow(0 3px 8px #07132645)}
+#brand small{display:block;color:white;font:600 9px/1.1 Arial,sans-serif;letter-spacing:.55em;margin-top:5px}
+body:not(.home) #brand{display:none}
+#vlabel{bottom:17px;left:4%;max-width:55%;font:600 12px/1.4 system-ui,sans-serif;color:#fff;letter-spacing:.08em}
+#controls,#views{display:flex;align-items:center;gap:4px;position:absolute}
+#controls{top:14px;right:3%}
+#views{bottom:12px;left:50%;transform:translateX(-50%);background:#061224cf;padding:4px;border:1px solid #ffffff35;border-radius:28px}
+#views:empty,#view:not(.ready) :is(#controls,#vhint),#view.cabin #vlabel{display:none}
+#view button,.look{color:#fff;cursor:pointer;background:#081927ae;border:1px solid #ffffff45;display:inline-flex;align-items:center;justify-content:center;gap:7px;
+  border-radius:99px;padding:0 15px;height:38px;font:600 13px system-ui,sans-serif;backdrop-filter:blur(10px)}
+#view button:hover,.look:hover{background:#254258}
+#controls button{width:38px;padding:0}
+#views button{border:0;background:transparent;height:34px;min-width:76px;backdrop-filter:none}
+#views button[aria-pressed=true]{color:#0b2431;background:#edfaf8}
+#views button:hover:not([aria-pressed=true]){background:#ffffff20}
+#vhint{bottom:14px;right:3%;background:none;border:none;color:#fff;letter-spacing:.05em;font-size:11px;text-shadow:0 1px 4px #000}
+#view.large{position:fixed;inset:0;height:100dvh;width:100%;z-index:100;touch-action:none}
+body:has(#view.large){overflow:hidden}
+#app{max-width:1110px;padding:0 22px 60px}
+#hud{position:static;display:flex;gap:8px;flex-wrap:wrap;justify-content:space-between;margin:0;padding:12px 0;background:none;
+  border:0;border-radius:0;box-shadow:none;backdrop-filter:none}
+.hud-row,.hud-row+.hud-row{gap:12px;margin:0}
+.pill{padding:0;border:0;background:none;gap:5px}
+.pill .lbl{font-size:11px}
+.bar{width:48px}
+#tl{border-top:1px solid #ffffff20;padding:9px 0 12px;gap:13px}
+.tlx,.tlx.done,.tlx.on{background:none;padding:0;font-size:11px;color:#829bac;border:none}
+.tlx.on{color:var(--cyan)}
+.tlx.done{color:#accbcf}
+.card{padding:22px 24px;border-radius:16px;border:1px solid #243d51;background:#0f2232;box-shadow:0 10px 38px #010b141a}
+.card h2{font-size:clamp(20px,2vw,26px);letter-spacing:.03em}
+.ch{align-items:center;border-radius:11px;background:#172f42;border-color:#314b60}
+.ch:hover:not(:disabled){background:#214157}
+.ch .t,.ch .h{display:block}
+.ch .m .t2{color:var(--dim)}
+.art:has(.artbar){padding:0;border:none;margin:5px 0 0}
+.artbar{padding:0;border:none;margin:0;background:#0f2232}
+.artbar .e,.ready~#app .porthole{display:none}
+.artbar .c{color:#90b7c9;font-size:11px}
+.ready~#app .cabinfo br{display:none}
+.ready~#app .cabinfo{display:flex;flex-wrap:wrap;align-items:baseline;gap:4px 10px}
+#journal{box-shadow:none;background:none}
+footer{color:#93a8ba}
+body.home #view:not(.large){position:relative;height:61svh;min-height:310px;max-height:900px}
+body.home #vgrad{background:linear-gradient(#020d2070,transparent 23%,transparent 72%,#081622b0 94%,#081622)}
+body.home #app{max-width:1240px;padding:0 5% 24px}
+body.home :is(#hud,#tl,#journal,footer),body.booking :is(#hud,#tl,#journal){display:none}
+body.home .card{border:none;box-shadow:none;background:none;border-radius:0;padding:8px 0;display:grid;grid-template-columns:minmax(0,1fr) auto;
+  align-items:center;column-gap:4vw}
+.home .eyebrow{font:600 11px/1.5 Arial,sans-serif;color:#f1c883;letter-spacing:.25em}
+.home .card h2{margin:6px 0 8px;font-size:clamp(24px,3.2vw,44px);font-weight:700;letter-spacing:.015em}
+.home .card .sub{font-size:clamp(13px,1.18vw,16px);color:#ced9e3}
+.home .card .body{grid-column:1/-1;grid-row:4}
+.home .choices{margin:0;grid-row:1/4;grid-column:2;gap:9px}
+.home .ch,.home .choices .look{justify-content:center;border-radius:9px;font-size:14px;gap:14px;min-width:194px}
+.home .ch.primary{padding:15px 23px;background:linear-gradient(115deg,#ffdfa2,#f3b863);color:#171d24;border:0;box-shadow:0 5px 24px #f1b45519}
+.home .ch.primary:hover{background:#ffe1a9}
+.home .ch .tx{flex:none}
+.home .ch .t{font-size:17px;letter-spacing:.06em}
+.home .ch .k{width:auto;line-height:1;order:2}
+.home .look{background:#102534;border:1px solid #395667;height:40px}
+.home .look:hover{background:#17374d}
+.itin{display:flex;align-items:center;justify-content:space-between;border-top:1px solid #ffffff28;padding-top:15px;gap:2.2vw}
+.stop{display:grid;grid-template-columns:auto auto;gap:0 12px;align-items:center;font:600 13px/1.45 system-ui,sans-serif}
+.stop strong{grid-row:span 2;font:500 clamp(25px,2.8vw,40px)/1 Arial,sans-serif;letter-spacing:.04em}
+.stop small{font:500 12px/1.5 ui-monospace,monospace;color:#a6c2d4}
+.leg{display:flex;align-items:center;gap:8px;flex:auto;position:relative;color:#8cc8cb;font:600 11px/1.4 ui-monospace,monospace;letter-spacing:.14em}
+.leg:before,.leg:after{content:"";display:block;height:1px;background:#4b707e;flex:1}
+.leg svg{height:17px;fill:currentColor}
+body.booking #app{padding-top:14px}
+#tour{padding:20px 0 4px;display:none}
+body.tour #tour{display:block}
+body.tour :is(#stage,#brand){display:none}
+#tour nav{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+#tour button[aria-pressed=true]{background:#99e3db;color:#082132}
+#tour p{font-size:14px;line-height:1.6;color:#bed1df}
+#tour .leave{margin-left:auto}
+#tour .time{display:flex;gap:12px;align-items:center;font-size:13px;margin-top:14px}
+.time button.look{padding:0;height:32px;border:0;background:none}
+#tour .time button.look[aria-pressed=true]{background:none;color:#ffce81;border-radius:0;border-bottom:2px solid}
+#no3d{display:none;color:#ffd993;font-size:13px;padding:18px 0}
+#view.off~#app #no3d{display:block}
+@media(min-width:850px){
+  .choices:has(>.ch:nth-child(4)){grid-template-columns:1fr 1fr}
+  .booking .choices:has(>.ch:nth-child(3)){grid-template-columns:repeat(3,1fr)}
+  .booking .choices:has(>.ch:nth-child(3)) .ch{flex-wrap:wrap;align-content:flex-start;align-items:flex-start;padding:17px}
+  .booking .ch .m{width:100%;display:flex;justify-content:space-between;align-items:center;font-size:14px}
+  .booking .ch .m .t2{font-size:11px}
+}
+@media(max-width:760px){
+  #app{padding:0 13px 32px}
+  #view{height:clamp(230px,41svh,440px)}
+  body.home #view:not(.large){height:46svh;min-height:218px}
+  #brand{top:17px}
+  #vhint{display:none}
+  #vlabel{max-width:92%;bottom:12px;font-size:10px}
+  #hud{padding:9px 0;gap:7px}
+  .hud-row,.hud-row+.hud-row{gap:7px 10px}
+  .pill b,.pill.clock b,.badge{font-size:11px}
+  .bar{width:32px}
+  .card{padding:15px}
+  body.home .card{display:flex;flex-direction:column;align-items:stretch;padding:10px 0}
+  .home .card h2{font-size:clamp(19px,5.78vw,36px)}
+  .home .card .sub{font-size:13px;line-height:1.6}
+  .home .choices{margin-top:20px}
+  .home .ch,.home .choices .look{min-width:0}
+  .home .ch.primary{padding:13px}
+  .stop{display:flex;flex-direction:column;gap:2px;font-size:11px}
+  .stop small{font-size:10px}
+  .leg{gap:3px;letter-spacing:0;font-size:9px}
+  .leg svg{display:none}
+  #tour .look{font-size:12px;padding:0 10px}
+  #tour .time .look{padding:0 2px}
+  #tour .leave{margin:0}
+  #tour .time{flex-wrap:wrap;gap:7px}
+  #views button{min-width:66px;padding:0 10px;font-size:12px}
+}
+@media(prefers-reduced-motion:reduce){.fade{animation:none}*{transition:none!important}}
 </style>
 </head>
 <body>
 <div id="view">
-  <canvas id="gl"></canvas>
+  <canvas id="gl" tabindex="0" aria-label="3Dの眺め。ドラッグまたは矢印キーで見回す"></canvas>
   <div id="vgrad"></div>
-  <div id="vload">LOADING 3D…</div>
+  <div id="vload">SKYORIENT　/　3Dを準備中</div>
+  <div id="brand"><svg viewBox="0 0 64 45" aria-hidden="true"><path fill="#ffda91" d="M0 37Q32 33 63 1L42 33Q25 40 0 37"/><path fill="#a0efe6" d="M16 42Q38 40 58 20L46 40Q34 45 16 42"/></svg><span>SKYORIENT<small>AIRWAYS</small></span></div>
   <div id="vlabel"></div>
   <div id="vhint">ドラッグで見回す</div>
-  <div id="hud"></div>
+  <div id="views" role="group" aria-label="客室の視点"></div>
+  <div id="controls">
+    <button id="center" title="視点を戻す" aria-label="視点を戻す"><svg width="19" height="19" fill="none" stroke="currentColor" stroke-width="1.7" viewBox="0 0 24 24"><path d="M4 4v6h6M4 10a8 8 0 1 1 1 7"/></svg></button>
+    <button id="expand" title="映像を拡大" aria-label="映像を拡大" aria-pressed="false"><svg width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path d="M9 3H3v6m12-6h6v6M3 15v6h6m12-6v6h-6"/></svg></button>
+  </div>
 </div>
 <div id="app">
+  <div id="hud"></div>
+  <div id="no3d">3Dを利用できないため、テキストモードでプレイできます。</div>
+  <section id="tour" aria-label="客室プレビュー"></section>
   <div id="tl"></div>
   <div id="stage"></div>
   <details id="journal"><summary>旅の記録</summary><div id="logbox"></div></details>
   <footer>
-    国際線フライト・シミュレータ — 単一HTML / 依存ゼロ<br>
+    国際線フライト・シミュレータ　·　SKYORIENT AIRWAYS<br>
     航空会社・便名・空港ラウンジ等はすべて架空です。手続きの流れは実際の国際線を参考にしています。
   </footer>
 </div>
@@ -387,20 +524,22 @@ function renderHud(){
 }
 function renderTimeline(){
   $('#tl').innerHTML=TL.map((t,i)=>`<div class="tlx ${i===S.tl?'on':(i<S.tl?'done':'')}">${i+1}. ${t}</div>`).join('');
-  const on=$('#tl .tlx.on'); if(on) on.scrollIntoView({block:'nearest',inline:'center',behavior:'smooth'});
+  const on=$('#tl .tlx.on'); if(on) $('#tl').scrollLeft=on.offsetLeft-$('#tl').offsetLeft-($('#tl').clientWidth-on.clientWidth)/2;
 }
 function renderLog(){
   $('#logbox').innerHTML=S.log.slice().reverse().map(l=>`<div class="logline"><b>${l.t}</b><span>${l.x}</span></div>`).join('');
 }
 
 function scene(o){
-  S.lastScene=o;
+  document.body.classList.toggle('home',!!o.home);
+  document.body.classList.toggle('booking',!o.home&&S.view==='title'&&!S.cls);
+  $('#vlabel').textContent='';
   if(window.V&&V.ok&&S.view) V.set(S.view);
   let A=o.art||'';
-  if(window.V&&V.ok&&A.indexOf('<div class="big">')===0){
+  if(A.indexOf('<div class="big">')===0){
     const mb=A.match(/<div class="big">([\s\S]*?)<\/div>/), mc=A.match(/<div class="cap">([\s\S]*?)<\/div>/);
     const cap=mc?mc[1]:'';
-    V.label(cap.replace(/<[^>]+>/g,''));
+    $('#vlabel').textContent=cap.replace(/<[^>]+>/g,'');
     A=`<div class="artbar"><span class="e">${mb?mb[1]:''}</span><span class="c">${cap}</span></div>`;
   }
   o=Object.assign({},o,{art:A});
@@ -426,7 +565,7 @@ function scene(o){
     box.appendChild(b);
   });
   renderHud(); renderTimeline();
-  if(o.noscroll!==true) window.scrollTo({top:0,behavior:'smooth'});
+  if(o.noscroll!==true) window.scrollTo({top:0,behavior:'instant'});
 }
 function resolveScene(o){
   scene({eyebrow:o.eyebrow,title:o.title,sub:o.sub,art:o.art,body:o.body,
@@ -435,26 +574,44 @@ function resolveScene(o){
 const art=(big,cap)=>`<div class="big">${big}</div>${cap?`<div class="cap">${cap}</div>`:''}`;
 
 /* ============================================================ 1. タイトル */
+const planeIcon='<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M2 5h2l3 5h4L8 1h2l6 9h5q4 2 0 4h-5l-6 9H8l3-9H7l-3 5H2l2-7z"/></svg>';
 function pTitle(){
   resetState(); renderLog(); S.view='title';
-  scene({
-    eyebrow:'SKYORIENT AIRWAYS · INTERNATIONAL',
+  scene({home:true,eyebrow:'INTERNATIONAL  ·  PASSENGER SIMULATOR',
     title:'国際線フライト・シミュレータ',
-    sub:'羽田 → ドバイ乗継 → バルセロナ。チェックインから市内のホテルに着くまでの18時間を、あなたが決める。',
-    art:art('🧳 ✈️ 🛂','HND 21:55 ─ DXB ─ BCN 11:15 (+1)'),
-    body:`
-    <div class="kv"><span>本日の便</span><b>SO021 HND 21:55 → DXB 04:35 (+1)</b></div>
-    <div class="kv"><span>乗継便</span><b>SO455 DXB 07:10 → BCN 11:15</b></div>
-    <div class="kv"><span>旅の総予算</span><b>${yen(BUDGET)}</b></div>
-    <p style="margin-top:12px">運賃は総予算から引かれる。<b>ファーストは快適だが、現地で使える金が消える。</b>
-    体力・気分・所持金・時刻の4つを管理しながら、13の関門を抜けて市内のホテルまでたどり着こう。</p>
-    <div class="tags">
-      <span class="tag">保安検査ミニゲーム</span><span class="tag">シートマップ指定</span>
-      <span class="tag">ターン制の機内アクティビティ</span><span class="tag">入国審査の質問応答</span>
-      <span class="tag">免税店の買い物が税関に響く</span>
-    </div>`,
-    choices:[{icon:'🎫',label:'旅を始める',cls:'primary',hint:'まずは搭乗クラスを決める',go:pClass}]
-  });
+    sub:'羽田からドバイを経て、バルセロナへ。予算50万円で、座席も機内での過ごし方も自分で選ぶ旅。',
+    body:'<div class="itin">'+
+      '<div class="stop"><strong>HND</strong>東京・羽田<small>21:55</small></div>'+
+      '<div class="leg">SO021'+planeIcon+'</div>'+
+      '<div class="stop"><strong>DXB</strong>ドバイ<small>04:35 – 07:10</small></div>'+
+      '<div class="leg">SO455'+planeIcon+'</div>'+
+      '<div class="stop"><strong>BCN</strong>バルセロナ<small>11:15 +1</small></div></div>',
+    choices:[{icon:'→',label:'旅を始める',cls:'primary',go:pClass}]});
+  $('#vlabel').textContent='HND　 /　 東京国際空港　 第3ターミナル';
+  offerTour();
+}
+function offerTour(){
+  const box=$('#stage .choices');
+  if(!window.V?.ok||!document.body.classList.contains('home')||box.querySelector('.look'))return;
+  const b=document.createElement('button'); b.className='look'; b.textContent='客室を見学する';
+  b.onclick=()=>{document.body.classList.add('tour'); showTour('business','dawn');};
+  box.appendChild(b);
+}
+function showTour(cls,sky){
+  const el=$('#tour');
+  el.innerHTML='<nav aria-label="搭乗クラス"></nav><div class="time">外の景色</div><p></p>';
+  function option(parent,label,pressed,fn){
+    const b=document.createElement('button'); b.className='look'; b.textContent=label;
+    if(pressed!==null)b.setAttribute('aria-pressed',pressed);
+    b.onclick=fn; $(parent,el).appendChild(b); return b;
+  }
+  for(const k of ['economy','business','first'])option('nav',CLASSES[k].name,cls===k,()=>showTour(k,sky));
+  option('nav','← タイトルへ',null,()=>{document.body.classList.remove('tour'); pTitle();}).classList.add('leave');
+  for(const [k,label] of Object.entries({ground:'駐機中',dusk:'夕暮れ',star:'星空',dawn:'夜明け',day:'昼'})){
+    option('.time',label,sky===k,()=>showTour(cls,k));
+  }
+  $('p',el).textContent=CLASSES[cls].seat+'　·　'+yen(CLASSES[cls].fare);
+  V.set('cabin|'+cls+'|K|'+sky);
 }
 
 /* ============================================================ 2. クラス選択 */
@@ -474,7 +631,7 @@ function pClass(){
     choices:[mk('first'),mk('business'),mk('economy')]});
 }
 function pickClass(k){
-  S.cls=k; const c=CLASSES[k]; S.money=BUDGET-c.fare;
+  S.cls=k; S.view=cabinKey(); const c=CLASSES[k]; S.money=BUDGET-c.fare;
   logit(`${c.name}クラスで SO021 を予約した（運賃 ${yen(c.fare)}）`);
   if(k==='economy'){ S.mood-=2; S.exp+=1; }
   if(k==='first'){ S.mood+=8; award('空の上の特権','ファーストクラスを選んだ'); }
@@ -488,6 +645,7 @@ function pickClass(k){
 
 /* ============================================================ 3. 空港到着時刻 */
 function pArrive(){
+  S.view='title';
   const o=(t,icon,label,hint,f)=>({icon,label,hint,meta:hm(t),meta2:`出発まで ${Math.floor((DEP1-t)/60)}h${(DEP1-t)%60||''}`,go:()=>{
     S.clock=t; S.startClock=t; f&&f(); logit(`羽田空港 第3ターミナルに到着（${hm(t)}）`); pCheckin();}});
   scene({eyebrow:'STEP 2 · ARRIVAL AT AIRPORT',title:'空港に何時に着く？',
@@ -917,6 +1075,7 @@ function gateStep(ev){
   if(!ev.length) return boardingCall();
   const e=ev.shift();
   if(e==='gatechange'){
+    S.view='gate|145';
     tick(14); fx({stam:-6,mood:-6});
     logit('搭乗ゲートが112→145に変更された');
     return resolveScene({eyebrow:'GATE CHANGE',title:'ゲート変更のアナウンス',
@@ -1096,9 +1255,9 @@ function enterCabin(){
 function startLeg(leg){
   S.tl=leg===1?6:8;
   const L=LEGS[leg];
-  S.view=cabinKey();
   S.cabin={leg,turns:L.turns,route:L.route,meals:L.meals,per:Math.round(L.ft/L.turns),
     turn:0,hyd:60,slept:0,meals_n:0,movies:0,stretch:0,belt:true,feed:[],done:{},code:L.code,to:L.to};
+  S.view=cabinKey();
   if(leg===1){ S.place='HND'; logit(`SO021 離陸（${hm(S.clock)} JST）`); }
   else { logit(`SO455 離陸（ドバイ ${hm(S.clock+AP.DXB.off)}）`); }
   const takeoff=leg===1?
@@ -1243,7 +1402,7 @@ function cabinTurn(){
   if(C.turn>=C.turns) return endLeg();
   const r=C.route[Math.min(C.turn,C.route.length-1)];
   S.view=cabinKey();
-  const left=(C.turns-C.turn)*C.per;
+  const left=LEGS[C.leg].ft-C.turn*C.per;
   const loc=AP[C.to];
   const acts=cabinActs();
   const feed=C.feed.join(''); C.feed=[];
@@ -1530,7 +1689,7 @@ function missConnection(){
     label:'振替便に搭乗する',go:boardLeg2});
 }
 function boardLeg2(){
-  S.tl=8; S.view='gate';
+  S.tl=8; S.view='gate|B22';
   resolveScene({eyebrow:'SO455 · DXB → BCN',title:'2本目の搭乗',
     art:art('🎟️ ✈️',`SEAT ${S.seat.id} · 飛行時間 7h05`),
     body:`<p>同じクラス、同じ座席番号。だが体はもうどこの時間でもない。
@@ -1912,7 +2071,7 @@ function cabinKey(){
   const c=S.cls||'economy', col=S.seat?S.seat.col:'K';
   let sky='ground';
   if(S.cabin){
-    const SKY1=['dusk','night','night','night','star','star','night','predawn','dawn','day','day','day'];
+    const SKY1=['night','night','night','night','star','star','night','predawn','dawn','day','day','day'];
     const SKY2=['dawn','day','day','day','day','day','day'];
     sky=S.cabin.leg===1?SKY1[Math.min(S.cabin.turn,11)]:SKY2[Math.min(S.cabin.turn,6)];
   }
@@ -1933,15 +2092,19 @@ resetState(); renderLog(); pTitle();
    場面ごとの3Dシーンを組み立てて sticky なビューポートに描画する。
    読み込みに失敗した場合はビューポートを隠して2Dのまま動作する。
    ============================================================ */
-let THREE=null;
+let THREE=null,renderer=null;
 try{ THREE=await import('three'); }
 catch(err){ console.warn('three.js の読み込みに失敗しました:',err); }
 
-if(!THREE){
+if(THREE){
+  try{renderer=new THREE.WebGLRenderer({canvas:document.getElementById('gl'),antialias:true,powerPreference:'high-performance'});}
+  catch(err){console.warn('WebGL2 を利用できません',err);}
+}
+if(!renderer){
   const v=document.getElementById('view'); if(v) v.classList.add('off');
 }else{
 const cv=document.getElementById('gl'), host=document.getElementById('view');
-const renderer=new THREE.WebGLRenderer({canvas:cv,antialias:true,powerPreference:'high-performance'});
+
 renderer.setPixelRatio(Math.min(window.devicePixelRatio||1,1.75));
 renderer.shadowMap.enabled=true; renderer.shadowMap.type=THREE.PCFSoftShadowMap;
 renderer.toneMapping=THREE.ACESFilmicToneMapping; renderer.toneMappingExposure=1;
@@ -1956,8 +2119,8 @@ sun.shadow.camera.near=.5; sun.shadow.camera.far=160; sun.shadow.bias=-.0008; su
 SC3.add(sun); SC3.add(sun.target);
 
 /* ---------- ポストプロセス（ブルーム）。失敗したら素のレンダラにフォールバック ---------- */
-let composer=null, bloomPass=null;
-try{
+let composer=null,bloomPass=null,composerRatio=renderer.getPixelRatio();
+if(renderer.extensions.has('EXT_color_buffer_float'))try{
   const [EC,RP,UB,OP]=await Promise.all([
     import('three/addons/postprocessing/EffectComposer.js'),
     import('three/addons/postprocessing/RenderPass.js'),
@@ -2134,7 +2297,7 @@ function mat(c,o){o=o||{};
   return M;}
 
 /* 文字や映像を焼いた板。空港は看板で出来ているので、これがあるだけで一気に空港に見える。 */
-let tmpMats=[],tmpTexs=[];
+let tmpMats=[],tmpTexs=[],tmpGeos=[];
 function paint(W,H,draw){const c=cnv(W,H);draw(c.getContext('2d'),W,H);return c;}
 function signTex(lines,o){
   o=o||{};
@@ -2169,23 +2332,38 @@ function screen(x,y,z,w,h,canvas,o){return plate(x,y,z,w,h,screenM(canvas,o),o);
 
 /* 座席の機内エンタメ画面（フライトマップ）。1枚作って全席で使い回す。 */
 function ifeCanvas(){
-  return paint(512,320,(g,W,H)=>{
-    const gr=g.createLinearGradient(0,0,0,H);
-    gr.addColorStop(0,'#06182f'); gr.addColorStop(1,'#042a4e');
-    g.fillStyle=gr; g.fillRect(0,0,W,H);
-    g.fillStyle='#16405c';
-    [[60,205,125,72],[235,125,165,92],[405,235,135,62],[155,55,95,42]].forEach(r=>{
-      g.beginPath();g.ellipse(r[0],r[1],r[2],r[3],0,0,7);g.fill();});
-    g.strokeStyle='#ffcf6b'; g.lineWidth=3; g.setLineDash([9,7]);
-    g.beginPath(); g.moveTo(40,252); g.quadraticCurveTo(250,58,470,148); g.stroke();
-    g.setLineDash([]);
-    g.fillStyle='#ffffff'; g.save(); g.translate(300,112); g.rotate(-.3);
-    g.fillRect(-4,-17,8,36); g.fillRect(-23,-4,46,8); g.fillRect(-9,15,18,5); g.restore();
-    g.fillStyle='#d2e8ff'; g.font='700 30px Helvetica,Arial,sans-serif';
-    g.fillText('HND → DXB',22,40);
-    g.textAlign='right'; g.fillStyle='#ffcf6b'; g.fillText('残り 5:40',W-22,40);
-    g.textAlign='left'; g.font='600 21px Helvetica,Arial,sans-serif'; g.fillStyle='#86b4d8';
-    g.fillText('高度 11,278m   対地速度 902km/h   外気 -56℃',22,H-24);});}
+  const C=S.cabin,L=LEGS[C?.leg||1],progress=C?C.turn/C.turns:0;
+  const mins=C?Math.max(0,L.ft-C.turn*C.per):L.ft;
+  return paint(768,432,(g,W,H)=>{
+    const gr=g.createLinearGradient(0,0,W,H);
+    gr.addColorStop(0,'#092339');gr.addColorStop(1,'#144367');
+    g.fillStyle=gr;g.fillRect(0,0,W,H);
+    g.strokeStyle='#b6e6ea1b';g.lineWidth=1;
+    for(let i=0;i<15;i++)g.strokeRect(i*54,0,54,H);
+    for(let i=0;i<8;i++)g.strokeRect(0,i*54,W,54);
+    g.fillStyle='#255464';
+    const land=C?.leg===2?
+      'M0 0H768V360L700 334L683 318L660 348L605 348L580 315L516 220L494 266L531 328L544 432H0V330L70 266L215 255L386 278L472 274L490 222L438 199L381 231L329 168L246 118L293 199L286 237L266 199L195 119L144 162L111 168L53 225L0 216Z':
+      'M0 0H768L726 137L668 178L606 151L591 199L555 138L516 222L503 268L550 371L472 307L445 279L378 317L321 432L243 277L189 288L115 253L151 367L105 432H0Z M622 252L657 206L690 138L705 160L692 207L656 253Z';
+    g.fill(new Path2D(land));
+    g.fillStyle='#081a2de0';g.fillRect(0,342,W,90);
+    g.font='bold 23px Arial';g.fillStyle='#fbd59d';g.fillText('SKYORIENT     /     '+L.code,30,43);
+    g.fillStyle='#d8ebf9';g.textAlign='right';g.fillText('FLIGHT INFORMATION',738,43);
+    const at=t=>[660-550*t,224-412*t*(1-t)];
+    g.strokeStyle='#92c5cf';g.lineWidth=4;g.setLineDash([9,7]);
+    g.beginPath();g.moveTo(660,224);g.quadraticCurveTo(385,18,110,224);g.stroke();
+    g.setLineDash([]);g.strokeStyle='#fbd59d';g.beginPath();
+    for(let i=0;i<=48;i++)g.lineTo(...at(progress*i/48));g.stroke();
+    for(const t of [0,1]){
+      const [x,y]=at(t);g.fillStyle='white';g.beginPath();g.arc(x,y,8,0,7);g.fill();
+      g.font='bold 46px Arial';g.textAlign='center';g.fillText(t?L.to:L.from,x,294);
+    }
+    g.save();g.translate(...at(progress));g.rotate(Math.atan2(824*progress-412,-550));
+    g.fillStyle='#ffcf7c';g.fill(new Path2D('M28 0Q22 -4 18 -4H5L-8 -26H-14L-7 -4L-18 -3L-23 -10H-26V10H-23L-18 3L-7 4L-14 26H-8L5 4H18Q22 4 28 0'));g.restore();
+    g.fillStyle='#a7d4e6';g.font='bold 24px Arial';g.textAlign='left';g.fillText('TIME TO DESTINATION',32,396);
+    g.fillStyle='white';g.font='bold 42px Arial';g.textAlign='right';g.fillText(Math.floor(mins/60)+'h '+String(mins%60).padStart(2,'0')+'m',736,401);
+  });
+}
 function mk(g,x,y,z,sx,sy,sz,c,o){o=o||{};
   const m=new THREE.Mesh(GEO[g],mat(c,o));
   m.position.set(x,y,z); m.scale.set(sx||.0001,sy||.0001,sz||.0001);
@@ -2211,66 +2389,376 @@ const SKIN=[0xf0d4b4,0xe4bc94,0xcf9e72,0xb07d50,0x8a5c38,0x5f3d26];
 const HAIR=[0x14100e,0x241b14,0x3d2c1e,0x6b5a46,0x0c0c0c,0x8d7a5e,0xa8a29b];
 const PANT=[0x222a3c,0x2b2b31,0x394252,0x463c30,0x1d2430];
 function pick(a){return a[(Math.random()*a.length)|0];}
-/* 頭・首・胴・腕・脚・靴・髪。輪郭が人らしくなるだけで情報量がかなり変わる。 */
+/* 丸みのある成形部品を寸法単位で共有する。角にだけ分割線を寄せる。 */
+const rounded=new Map();
+function roundBox(x,y,z,w,h,d,radius,c,o={}){
+  const r=Math.min(radius,w*.49,h*.49,d*.49);
+  const key=[w,h,d,r].join('/');
+  let geo=rounded.get(key);
+  if(!geo){
+    const segments=3;
+    geo=new THREE.BoxGeometry(w,h,d,segments,segments,segments);
+    const p=geo.attributes.position,n=geo.attributes.normal,v=new THREE.Vector3(),a=v.clone();
+    const half=new THREE.Vector3(w,h,d).multiplyScalar(.5);
+    for(let i=0;i<p.count;i++){
+      v.fromBufferAttribute(p,i);
+      for(const k of ['x','y','z']){
+        const s=Math.sign(v[k]);
+        a[k]=s*(half[k]-r);
+        v[k]=s*(Math.abs(v[k])/half[k]-1/segments);
+      }
+      v.normalize(); n.setXYZ(i,v.x,v.y,v.z);
+      v.multiplyScalar(r).add(a); p.setXYZ(i,v.x,v.y,v.z);
+    }
+    rounded.set(key,geo);
+  }
+  const m=mk('box',x,y,z,1,1,1,c,o); m.geometry=geo; return m;
+}
+const shadeTexture=new THREE.CanvasTexture(paint(128,128,g=>{
+  const f=g.createRadialGradient(64,64,0,64,64,64);
+  f.addColorStop(0,'#080d19'); f.addColorStop(.41,'#080d1999'); f.addColorStop(1,'#080d1900');
+  g.fillStyle=f;g.fillRect(0,0,128,128);
+}));
+const shades=new Map();
+function softShadow(x,y,z,w,d,opacity,into=root){
+  if(!shades.has(opacity))shades.set(opacity,new THREE.MeshBasicMaterial({
+    map:shadeTexture,transparent:true,opacity,depthWrite:false,polygonOffset:true,polygonOffsetFactor:-1
+  }));
+  return plate(x,y,z,w,d,shades.get(opacity),{rx:-Math.PI/2,into});
+}
+/* 固定部品をまとめ、座席数や人の数に比例して描画呼び出しが増えるのを防ぐ。 */
+function batchParts(objects){
+  const groups=new Map();
+  for(const obj of objects)obj.traverse(m=>{
+    if(!m.isMesh||m.isInstancedMesh||m.material.transparent)return;
+    const key=[m.geometry.id,m.material.id,m.castShadow,m.receiveShadow].join('/');
+    if(!groups.has(key))groups.set(key,[]);
+    groups.get(key).push(m);
+  });
+  for(const list of groups.values()){
+    if(list.length<2)continue;
+    const m=list[0],batch=new THREE.InstancedMesh(m.geometry,m.material,list.length);
+    batch.castShadow=m.castShadow; batch.receiveShadow=m.receiveShadow;
+    list.forEach((part,i)=>{part.updateWorldMatrix(true,false);batch.setMatrixAt(i,part.matrixWorld);part.removeFromParent();});
+    root.add(batch);
+  }
+}
+/* 重心、腕の曲げ方、手荷物を変えた旅客。ローカルの +Z が正面。 */
+let passengers=[];
 function ppl(x,z,c,ry,sh){
   const g=new THREE.Group(); g.position.set(x,0,z); g.rotation.y=ry||0;
-  g.scale.setScalar(.94+Math.random()*.15); root.add(g);
+  const h=.92+Math.random()*.15; g.scale.set(h*(.91+Math.random()*.15),h,h);
+  root.add(g); passengers.push(g);
   const o={into:g,sh:sh!==false,r:.88};
-  const sk=pick(SKIN), hr=pick(HAIR), pa=pick(PANT), lean=(Math.random()-.5)*.09;
-  mk('cyl',-.115,.40,0,.155,.80,.165,pa,o);
-  mk('cyl', .115,.40,0,.155,.80,.165,pa,o);
-  mk('box',-.115,.05,-.035,.175,.10,.30,0x16181d,o);
-  mk('box', .115,.05,-.035,.175,.10,.30,0x16181d,o);
-  mk('cyl',0,1.08,0,.395,.66,.255,c,{into:g,sh:o.sh,r:.9,tex:['fabric',2,2]});
-  mk('box',0,1.33,0,.40,.20,.255,c,o);
-  mk('cyl',-.245,1.04,0,.115,.62,.115,c,{into:g,sh:o.sh,r:.9,rz:.09+lean});
-  mk('cyl', .245,1.04,0,.115,.62,.115,c,{into:g,sh:o.sh,r:.9,rz:-.09+lean});
-  mk('cyl',0,1.455,0,.085,.12,.085,sk,o);
-  mk('sph',0,1.60,.005,.205,.25,.215,sk,o);
-  mk('sph',0,1.645,-.022,.218,.215,.225,hr,o);
-  return g;}
-/* スーツケースを引いて歩く人 */
+  const sk=pick(SKIN),hr=pick(HAIR),pa=pick(PANT),long=Math.random()<.32,pose=Math.random();
+  const ell=(x,y,z,w,h,d,c,rot={})=>mk('sph',x,y,z,w,h,d,c,{...o,...rot});
+  const segment=(a,b,r1,r2,color)=>{
+    const v=new THREE.Vector3(...b).sub(new THREE.Vector3(...a)),mid=new THREE.Vector3(...a).addScaledVector(v,.5);
+    const m=mk('cyl',mid.x,mid.y,mid.z,r1,v.length(),r2,color,o);
+    m.quaternion.setFromUnitVectors(new THREE.Vector3(0,1,0),v.normalize());
+  };
+  softShadow(0,.012,0,1.25,.89,.72,g);
+  ell(0,.86,0,.37,.27,.27,pa);
+  ell(0,1.125,0,.402,.63,.285,c);
+  ell(0,1.321,0,.44,.224,.255,c);
+  roundBox(0,1.043,0,.371,.505,.253,.108,c,o);
+  mk('cyl',0,1.44,0,.12,.16,.124,sk,o);
+  ell(0,1.604,.015,.207,.267,.229,sk);
+  ell(0,1.668,-.006,.219,.177,.247,hr);
+  ell(0,1.592,-.052,.21,.209,.148,hr);
+  ell(0,1.584,.125,.028,.042,.035,sk);
+  if(long)ell(0,1.494,-.098,.239,.39,.164,hr);
+  else if(pose>.72)ell(0,1.634,-.137,.135,.124,.137,hr);
+  for(const s of [-1,1]){
+    const step=s*(pose-.5)*.22;
+    const foot=[s*.116,.089,step],knee=[s*.096,.444,step*.55+.037];
+    segment([s*.09,.87,0],knee,.157,.186,pa); segment(knee,foot,.128,.143,pa);
+    ell(...knee,.15,.139,.16,pa);
+    ell(foot[0],.065,step+.04,.151,.13,.282,0x171a20,{ry:s*.13});
+    const bend=pose>.55&&s<0;
+    const elbow=[s*.252,1.057,-.023],wrist=[s*(bend?.135:.251),bend?1.145:.821,bend?.219:.072];
+    ell(s*.191,1.314,0,.14,.175,.191,c);
+    segment([s*.194,1.335,0],elbow,.132,.151,c);
+    ell(...elbow,.128,.14,.13,c);segment(elbow,wrist,.098,.113,c);
+    ell(...wrist,.079,.133,.091,sk);
+    if(bend)roundBox(-.123,1.197,.22,.077,.14,.015,.006,0x202538,{...o,rx:.26});
+    ell(.041*s,1.61,.121,.016,.009,.01,hr);
+    if(pose<.38)mk('box',s*.13,1.276,0,.043,.34,.26,0x273042,{...o,rz:s*.05});
+  }
+  if(pose<.38){
+    roundBox(0,1.153,-.174,.345,.468,.192,.078,0x273042,o);
+    roundBox(0,1.077,-.273,.295,.21,.074,.036,0x394457,o);
+    B(0,1.143,-.312,.235,.012,.01,0xc1a06a,o);
+  }
+  return g;
+}
 function pplBag(x,z,c,ry,bc){
-  const g=ppl(x,z,c,ry);
-  const h=new THREE.Group(); h.position.set(.34,0,-.30); g.add(h);
-  const o={into:h,sh:true,r:.55};
-  mk('box',0,.40,0,.40,.62,.24,bc===undefined?0x2a3340:bc,Object.assign({tex:['fabric',2,2]},o));
-  mk('box',0,.74,0,.05,.10,.04,0x9aa6b8,o);
-  mk('cyl',-.14,.05,0,.055,.05,.055,0x15171c,{into:h,rz:Math.PI/2});
-  mk('cyl', .14,.05,0,.055,.05,.055,0x15171c,{into:h,rz:Math.PI/2});
-  return g;}
+  const g=ppl(x,z,c,ry); suitcase(.34,0,-.19,bc??0x394b62,0,g);return g;
+}
 function suitcase(x,y,z,c,ry,g){
-  const o={into:g||root,sh:true,r:.55,ry};
-  mk('box',x,y+.30,z,.46,.62,.27,c,Object.assign({tex:['fabric',3,3]},o));
-  mk('box',x,y+.30,z,.40,.56,.29,c,Object.assign({r:.7},o));
-  mk('box',x,y+.63,z,.07,.13,.05,0x9aa6b8,o);
-  mk('box',x,y+.695,z,.17,.04,.05,0x9aa6b8,o);
-  const dx=Math.cos(ry||0)*.16, dz=-Math.sin(ry||0)*.16;
-  mk('cyl',x-dx,y+.035,z-dz,.06,.05,.06,0x15171c,Object.assign({rz:Math.PI/2},o));
-  mk('cyl',x+dx,y+.035,z+dz,.06,.05,.06,0x15171c,Object.assign({rz:Math.PI/2},o));}
+  const bag=new THREE.Group(); bag.position.set(x,y,z);bag.rotation.y=ry||0;(g||root).add(bag);
+  const o={into:bag,sh:true,r:.36,m:.25};
+  roundBox(0,.347,0,.412,.582,.264,.057,c,o);
+  roundBox(0,.347,0,.42,.587,.024,.011,0x242a36,o);
+  for(const s of [-1,1]){
+    CY(s*.076,.723,0,.012,.193,0xaab6c3,o);
+    for(const t of [-1,1])CY(s*.154,.04,t*.09,.04,.035,0x171e25,{into:bag,rz:Math.PI/2});
+    for(let i=-2;i<=2;i++)roundBox(i*.066,.35,s*.128,.027,.461,.022,.01,c,o);
+  }
+  B(0,.82,0,.179,.029,.036,0x232d3c,o);
+  B(.104,.573,.138,.102,.05,.01,0xdab472,o);
+  softShadow(0,.012,0,.97,.79,.57,bag);return bag;
+}
+// Local coordinates: nose -Z, port -X, tire contact y = -3.85.
 function jet(x,y,z,s,ry,body){
-  const g=new THREE.Group(); g.position.set(x,y,z); g.rotation.y=ry||0; root.add(g);
-  const C=body===undefined?0xeef2f8:body, o={into:g,sh:true,r:.45,m:.15};
-  mk('cyl',0,0,0,2.9*s,30*s,2.9*s,C,Object.assign({rx:Math.PI/2},o));          // 胴体
-  mk('cone',0,0,-17*s,2.9*s,5*s,2.9*s,C,Object.assign({rx:-Math.PI/2},o));      // 機首
-  mk('cone',0,.3*s,16*s,2.6*s,4*s,2.6*s,C,Object.assign({rx:Math.PI/2},o));     // 尾部
-  mk('box',-15*s,-.6*s,3*s,26*s,.5*s,5.5*s,C,Object.assign({ry:.16,rz:.05},o)); // 主翼L
-  mk('box',15*s,-.6*s,3*s,26*s,.5*s,5.5*s,C,Object.assign({ry:-.16,rz:-.05},o));// 主翼R
-  mk('box',0,5.2*s,14*s,.5*s,8*s,5.4*s,0x2f6fa8,Object.assign({},o));           // 垂直尾翼
-  mk('box',-5*s,.4*s,15.4*s,9*s,.4*s,2.6*s,C,Object.assign({ry:.2},o));
-  mk('box',5*s,.4*s,15.4*s,9*s,.4*s,2.6*s,C,Object.assign({ry:-.2},o));
-  mk('cyl',-9*s,-2.1*s,1*s,2.1*s,4.6*s,2.1*s,0xb9c3d2,Object.assign({rx:Math.PI/2},o));
-  mk('cyl',9*s,-2.1*s,1*s,2.1*s,4.6*s,2.1*s,0xb9c3d2,Object.assign({rx:Math.PI/2},o));
-  const win=[];for(let i=0;i<26;i++)win.push([ -2.75*s,.7*s,-12*s+i*s,.14*s,.42*s,.5*s,0,0,0]);
-  for(let i=0;i<26;i++)win.push([ 2.75*s,.7*s,-12*s+i*s,.14*s,.42*s,.5*s,0,0,0]);
-  const wm=new THREE.InstancedMesh(GEO.box,mat(0xffd79a,{e:1.5}),win.length),d=new THREE.Object3D();
-  win.forEach((w,i)=>{d.position.set(w[0],w[1],w[2]);d.scale.set(w[3],w[4],w[5]);d.updateMatrix();wm.setMatrixAt(i,d.matrix);});
-  wm.instanceMatrix.needsUpdate=true; g.add(wm);
-  mk('box',0,-2.2*s,-13*s,.3*s,.5*s,.3*s,0x202733,o);
-  const nv=mk('sph',-13.5*s,-.5*s,4*s,.5*s,.5*s,.5*s,0xff4444,{into:g,e:3});
-  const nv2=mk('sph',13.5*s,-.5*s,4*s,.5*s,.5*s,.5*s,0x44ff66,{into:g,e:3});
-  tick(t=>{const b=Math.sin(t*3.4)>.55?1.5*s:.1*s;nv.scale.setScalar(b);nv2.scale.setScalar(b);});
-  return g;}
+  const g=new THREE.Group(), pi=Math.PI, hi=s>=.8;
+  g.position.set(x,y,z); g.rotation.y=ry||0; g.scale.setScalar(s); root.add(g);
+  const white=body??0xf5f7fa, navy=0x07334b, gold=0xe7b560, steel=0xa2b0c1;
+  const alloy=mat(steel,{m:.76,r:.29,side:2}), enamel=mat(white,{r:.26,m:.13,side:2});
+  const painted=(w,h,draw)=>{
+    const t=new THREE.CanvasTexture(paint(w,h,draw));
+    t.colorSpace=THREE.SRGBColorSpace; t.anisotropy=MAXANI; tmpTexs.push(t);
+    const m=new THREE.MeshStandardMaterial({map:t,roughness:.29,metalness:.12,side:THREE.DoubleSide});
+    tmpMats.push(m); return m;
+  };
+  // Indexed surface. Weld the normal across the UV seam of closed sections.
+  function skin(n,k,point,m,reverse=false,closed=false,cast=true,split=0){
+    const p=[],uv=[],idx=[],stride=k+1;
+    for(let i=0;i<=n;i++)for(let j=0;j<=k;j++){
+      const u=i/n,v=j/k,[a,b,c,U=u,V=v]=point(u,v,i,j);
+      p.push(a,b,c); uv.push(U,V);
+      if(i<n&&j<k&&(!split||(i+1)%split!==0)){
+        const l=i*stride+j,r=l+stride;
+        if(reverse)idx.push(l,l+1,r,r,l+1,r+1);
+        else idx.push(l,r,l+1,r,r+1,l+1);
+      }
+    }
+    const geo=new THREE.BufferGeometry();
+    geo.setAttribute('position',new THREE.Float32BufferAttribute(p,3));
+    geo.setAttribute('uv',new THREE.Float32BufferAttribute(uv,2));
+    geo.setIndex(idx); geo.computeVertexNormals();
+    if(closed){
+      const a=geo.attributes.normal, v=new THREE.Vector3(),w=v.clone();
+      for(let i=0;i<=n;i++){
+        const l=i*stride;
+        v.fromBufferAttribute(a,l).add(w.fromBufferAttribute(a,l+k)).normalize();
+        a.setXYZ(l,v.x,v.y,v.z); a.setXYZ(l+k,v.x,v.y,v.z);
+      }
+    }
+    tmpGeos.push(geo);
+    const mesh=new THREE.Mesh(geo,m); mesh.castShadow=cast; mesh.receiveShadow=true;
+    g.add(mesh); return mesh;
+  }
+  const detail={into:g,r:.38,m:.4};
+  const oval=(X,Y,Z,w,h,d,c)=>mk('sph',X,Y,Z,w,h,d,c,detail);
+  const tube=(X,Y,Z,r,h,c,rx=0)=>CY(X,Y,Z,r,h,c,{...detail,rx});
+  function emblem(c,X,Y,W,H){
+    c.save(); c.translate(X,Y); c.scale(W,H);
+    c.scale(1/64,1/45);
+    c.fillStyle='#ffda91';
+    c.beginPath(); c.moveTo(0,37); c.quadraticCurveTo(32,33,63,1);
+    c.lineTo(42,33); c.quadraticCurveTo(25,40,0,37); c.fill();
+    c.fillStyle='#a0efe6';
+    c.beginPath(); c.moveTo(16,42); c.quadraticCurveTo(38,40,58,20);
+    c.lineTo(46,40); c.quadraticCurveTo(34,45,16,42); c.fill();
+    c.restore();
+  }
+  // Half-cylinder atlas per side. Canvas units are longitudinal position and polar angle.
+  const res=hi?4096:2048,coat=painted(res,res*3/8,(c,W,H)=>{
+    for(let side=0;side<2;side++){
+      c.save(); c.translate(W*.5,side*H*.5); c.scale(W/38,H/(2*pi));
+      c.beginPath(); c.rect(-19,0,38,pi); c.clip();
+      c.fillStyle='#'+new THREE.Color(white).getHexString(); c.fillRect(-19,0,38,pi);
+      const path=()=>{
+        c.beginPath(); c.moveTo(-19,1.92); c.bezierCurveTo(-12,2.37,4,2.53,10,1.74);
+        c.bezierCurveTo(13,1.35,14,.11,17,0); c.lineTo(20,0); c.lineTo(20,3.2); c.lineTo(-19,3.2); c.closePath();
+      };
+      path(); c.fillStyle='#062d45'; c.fill();
+      c.strokeStyle='#daaa5f'; c.lineWidth=.047; c.stroke();
+      c.translate(0,.105); path(); c.strokeStyle='#10777d'; c.lineWidth=.125; c.stroke(); c.translate(0,-.105);
+      c.strokeStyle='rgba(40,55,68,.18)'; c.lineWidth=.011;
+      for(let a=-15.4;a<16;a+=2.12){
+        c.beginPath(); c.moveTo(a,.12); c.lineTo(a,2.95); c.stroke();
+      }
+      c.beginPath(); c.moveTo(-18.04,0); c.quadraticCurveTo(-17.97,1.5,-17.7,3.15); c.stroke();
+      const rect=(a,b,w,h,r,fill,stroke,l=.018)=>{
+        c.beginPath(); c.roundRect(a,b,w,h,r);
+        if(fill){c.fillStyle=fill; c.fill();}
+        if(stroke){c.lineWidth=l;c.strokeStyle=stroke;c.stroke();}
+      };
+      const doors=[-13.88,-5.35,5.64,12.68];
+      for(let i=0;i<65;i++){
+        const a=-13.15+i*.394;
+        if(doors.some(d=>Math.abs(a-d)<.51)||i===31||i===42)continue;
+        rect(a-.125,1.212,.25,.264,.112,'#96a2ac','#dce2e5',.023);
+        rect(a-.098,1.228,.196,.226,.095,'#132a3c');
+        rect(a-.076,1.26,.152,.174,.073,i%13===3?'#78858b':i%7===1?'#38546a':'#24445b');
+        if(i%7!==1)rect(a-.071,1.362,.142,.059,.029,i%4?'#ffdc91':'#f2b563');
+      }
+      doors.forEach((a,i)=>{
+        rect(a-.326,1.006,.652,1.075,.127,null,'#506072',.026);
+        rect(a-.29,1.03,.58,1.028,.105,null,'#aeb9bd');
+        rect(a-.071,1.245,.142,.157,.07,'#173046','#8999a2');
+        rect(a-.22,1.568,.21,.044,.02,'#8596a0');
+        rect(a-.21,1.534,.125,.015,.007,'#d5493b');
+        for(let j=0;j<3;j++)rect(a+.29,1.18+j*.31,.067,.07,.013,'#89939c');
+        rect(a-.24,1.94,.48,.056,.017,i===3?'#c29a60':'#b4bdc1');
+      });
+      function lettering(txt,a,b,w,h,color){
+        c.save(); c.translate(a,b); c.font='bold 100px Arial, sans-serif'; c.textAlign='center';
+        c.scale((side?-1:1)*w/c.measureText(txt).width,h/72); c.fillStyle=color; c.fillText(txt,0,0); c.restore();
+      }
+      lettering('SKYORIENT',-9.51,1.115,7.19,.442,'#07334b');
+      lettering('JA 820S',9.24,1.69,1.53,.094,'#243e52');
+      rect(10.15,1.584,.33,.119,.004,'#fff','#a9b2bc',.008);
+      rect(10.264,1.602,.101,.082,.04,'#bc283f');
+      // Wraparound windshield with a continuous gasket and separate panes.
+      function glass(points,color){
+        c.beginPath(); points.forEach(([a,b],i)=>i?c.lineTo(a,b):c.moveTo(a,b));
+        c.closePath(); c.lineJoin='round'; c.strokeStyle=color; c.lineWidth=.045; c.stroke();
+        c.fillStyle=color; c.fill();
+      }
+      glass([[-17.86,0],[-17.58,.63],[-16.64,1.08],[-15.76,1.197],[-15.49,1.12],[-15.67,.848],[-16.58,.59],[-17.09,0]],'#071b2a');
+      const glassTone=c.createLinearGradient(-17.68,1.12,-16.75,.38);
+      glassTone.addColorStop(0,'#122437'); glassTone.addColorStop(.57,'#214660'); glassTone.addColorStop(1,'#6c899b');
+      glass([[-17.77,.052],[-17.51,.565],[-16.84,.633],[-17.14,.052]],glassTone);
+      glass([[-17.43,.67],[-16.65,1.018],[-16.17,.893],[-16.71,.71]],glassTone);
+      glass([[-16.49,1.05],[-15.78,1.14],[-15.58,1.085],[-15.72,.91],[-16.04,.918]],'#19344b');
+      c.restore();
+    }
+  });
+  // Pick out the cabin lights and glass in the painted atlas without a second 4K map.
+  coat.onBeforeCompile=shader=>{
+    shader.fragmentShader=shader.fragmentShader.replace('#include <roughnessmap_fragment>',`
+      #include <roughnessmap_fragment>
+      float polar=fract((1.-vMapUv.y)*2.)*3.141593;
+      if(vMapUv.x<.094 && polar<1.23 && diffuseColor.r<.19){
+        roughnessFactor=.112;
+      }
+      if(polar>1.21 && polar<1.47 && diffuseColor.r>1.6*diffuseColor.b){
+        totalEmissiveRadiance+=diffuseColor.rgb*.78;
+      }
+    `);
+  };
+  const stations=[[-19,.004,-.62],[-18.94,.39,-.61],[-18.72,.78,-.59],[-18.29,1.12,-.53],
+    [-17.85,1.34,-.46],[-17.47,1.49,-.36],[-16.99,1.73,-.205],[-16.37,1.91,-.09],
+    [-15.45,2.028,-.02],[-13.45,2.08,0],[-10,2.09,0],[7.6,2.09,0],[10,2.055,.035],
+    [12,1.92,.15],[14,1.54,.425],[16,1.038,.729],[17.9,.513,.981],[19,.212,1.1]];
+  const axis=new THREE.CatmullRomCurve3(stations.map(p=>new THREE.Vector3(...p)));
+  const rings=axis.getPoints((stations.length-1)*(hi?5:2));
+  for(const side of [-1,1]){
+    skin(rings.length-1,hi?48:23,(u,v,i)=>{
+      const {x:a,y:r,z:h}=rings[i];
+      return [side*r*Math.sin(pi*v),h+r*Math.cos(pi*v),a,(a+19)/38,1-((side+1)/2+.005+v*.99)/2];
+    },coat,side<0);
+  }
+  tube(0,1.1,19,.211,.07,0x4b535b,pi/2);
+  tube(0,1.1,19.04,.154,.08,0x171d28,pi/2);
+  oval(0,2.024,2.9,.93,.41,2.15,white);
+  oval(0,-1.58,1,5.33,1.27,10.5,0x16384c);
+  // Each airfoil station specifies span, height, leading edge, chord and half thickness.
+  const fin=painted(512,768,(c,w,h)=>{
+    const grad=c.createLinearGradient(0,h,w,0);
+    grad.addColorStop(0,'#06616b'); grad.addColorStop(.56,'#07304b'); grad.addColorStop(1,'#041e35');
+    c.fillStyle=grad; c.fillRect(0,0,w,h);
+    c.fillStyle='#d9a357'; c.fillRect(0,0,w,28); c.fillRect(0,36,w,6);
+    c.beginPath(); c.moveTo(0,510); c.quadraticCurveTo(180,718,512,679);
+    c.lineTo(512,704); c.quadraticCurveTo(95,753,0,510); c.fill();
+    emblem(c,20,112,478,480);
+    c.fillStyle='#00192b77'; c.fillRect(377,50,3,680);
+  });
+  const wing=painted(512,1024,(c,w,h)=>{
+    c.fillStyle='#cdd6e0'; c.fillRect(0,0,w,h);
+    c.fillStyle='#96a6b6'; c.fillRect(0,0,69,h);
+    c.fillStyle='#edf1f6'; c.fillRect(0,0,18,h);
+    c.fillStyle='#a8b6c4'; c.fillRect(300,0,80,h);
+    c.fillStyle='#5b6879';
+    for(const l of [70,299,380,468])c.fillRect(l,0,2,h);
+    for(let j=0;j<11;j++)c.fillRect(302,j*95,210,3);
+    c.fillStyle='#07354b'; c.fillRect(0,0,w,114);
+    c.fillStyle='#efba63'; c.fillRect(0,103,w,11);
+  });
+  function foil(rows,d,m,vertical=false){
+    skin(rows.length-1,hi?36:20,(u,v,i)=>{
+      const [span,h,a,l,r]=rows[i],f=(1-Math.cos(2*pi*v))*.5;
+      const q=Math.sin(2*pi*v)*r*(1.36-.89*f);
+      const H=vertical?h:span,first=rows[0][vertical?1:0],last=rows[rows.length-1][vertical?1:0];
+      return [vertical?q:d*span,vertical?h:h+q+r*(.08-.34*f),a+l*f,f,(H-first)/(last-first)];
+    },m,!vertical&&d>0,true);
+  }
+  foil([[0,1.06,8.7,8.4,.38],[0,1.86,10.4,6.91,.44],[0,2.6,11.51,5.99,.397],
+    [0,7.33,15.49,2.81,.128],[0,7.62,15.92,2.43,.08],[0,7.64,16,2.31,0]],1,fin,true);
+  const hoops=hi?52:28,tires=[],hubs=[],axles=[];
+  for(const d of [-1,1]){
+    foil([[1.24,-.91,-4.85,10.23,.64],[2.5,-.85,-4.02,9.07,.54],[5.6,-.51,-2,6.85,.38],
+      [8.8,-.18,.12,4.98,.27],[13.8,.26,3.55,2.89,.136],[16.3,.6,5.35,1.8,.081],
+      [17.19,.81,6.12,1.31,.064],[17.46,.99,6.46,1.06,.053],[17.68,1.41,6.83,.89,.044],
+      [17.99,2.16,7.49,.55,.03],[18.03,2.22,7.6,.39,0]],d,wing);
+    foil([[.2,.84,11.95,5.36,.295],[2,1.22,13.21,4.39,.23],
+      [6,2.09,16.15,2.3,.11],[7.13,2.38,17.14,1.31,.062],[7.17,2.4,17.22,1.15,0]],d,enamel);
+    for(const [a,b,h] of [[4,4.37,-1.03],[7.58,4.54,-.6],[11,5.12,-.16],[14,5.94,.19]]){
+      oval(d*a,h,b,.31,.34,2.58,0x9babb9);
+    }
+    SP(d*17.47,1,6.49,.074,d<0?0xff1c10:0x12ffab,{into:g,e:7});
+    SP(d*2.87,-.8,-3.81,.118,0xffe8c1,{into:g,e:6});
+    const X=d*6.15,Y=-1.976;
+    oval(X,-.938,-1.98,.79,1.53,4.69,0xa3b0bd);
+    // Axial sections run from intake to exhaust. The lip turns back inside the nacelle.
+    function lathe(rows,m,cast=false){
+      skin(rows.length-1,hoops,(u,v,i)=>{
+        const [a,r,h=0]=rows[i]; return [X+r*Math.sin(2*pi*v),Y+h+r*Math.cos(2*pi*v),a];
+      },m,false,true,cast);
+    }
+    lathe([[-4.38,1.335],[-4.13,1.411],[-3.66,1.46],[-2.94,1.468],[-2,1.405,.024],
+      [-1.17,1.264,.056],[-.86,1.19,.063]],mat(navy,{r:.2,m:.25,side:2}),true);
+    lathe([[-4.24,1.176],[-4.42,1.188],[-4.498,1.222],[-4.515,1.266],[-4.47,1.309],[-4.37,1.338]],alloy);
+    lathe([[-3.71,1.126],[-4.05,1.152],[-4.25,1.178]],mat(0x344151,{side:2,r:.42,m:.4}));
+    lathe([[-4.19,1.404],[-4.106,1.42]],mat(gold,{m:.41,r:.253,side:2}));
+    lathe([[-.855,1.19,.063],[-.83,1.136,.063],[-1.085,.894]],alloy);
+    lathe([[-1.2,.909],[-.5,.803],[.157,.61],[.174,.49],[-.29,.38]],mat(0x414956,{m:.7,r:.35,side:2}));
+    lathe([[.05,.37],[.72,.128],[.77,.008]],alloy);
+    const disc=tube(X,Y,-3.73,1.14,.11,0x080d15,pi*.5);
+    disc.material=mat(0x070d15,{r:.89});
+    if(hi){
+      // Each blade uses five separate radial rows in the same index buffer.
+      const blades=24;
+      skin(blades*5-1,3,(u,v,i)=>{
+        const t=(i%5)/4, a=(Math.floor(i/5)+.8*t*t+.56*v)*2*pi/blades;
+        const r=.217+.911*t;
+        return [X+r*Math.sin(a),Y+r*Math.cos(a),-3.7-.212*v+.014*t];
+      },mat(0x526171,{m:.67,r:.39,side:2}),false,false,false,5);
+    }
+    lathe([[-4.04,.002],[-3.997,.108],[-3.9,.201],[-3.69,.301]],mat(0x232b36,{r:.4,side:2}));
+    if(hi)skin(32,1,(u,v)=>{
+      const r=.025+.17*u+.017*v,a=pi*3.42*u;
+      return [X+r*Math.sin(a),Y+r*Math.cos(a),-4.052+.157*Math.pow(r/.21,1.5)];
+    },enamel,false,false,false);
+    tube(d*2.77,-2.16,2.02,.151,2.26,steel);
+    tube(d*2.77,-2.966,2.02,.194,.44,0x596374);
+    mk('cyl',d*2.312,-2.31,2.02,.156,1.938,.156,steel,{...detail,rz:d*.49});
+    B(d*3.087,-1.87,2.047,.086,1.786,1.06,0x8092a6,detail);
+    for(const dz of [-.58,.58]){
+      axles.push([d*2.77,-3.35,2.02+dz,.23,1.32,.23,0,0,pi/2]);
+      for(const off of [-.384,.384])wheel(d*2.77+off,2.02+dz,.5,.411);
+    }
+    wheel(d*.184,-13.15,.342,.26);
+    B(d*.39,-2.347,-13.1,.054,.795,1.048,white,detail);
+  }
+  tube(0,-2.695,-13.15,.111,1.76,steel);
+  mk('cyl',0,-2.588,-12.712,.14,1.46,.14,steel,{...detail,rx:.73});
+  SP(0,-2.91,-13.27,.092,0xffe8c4,{into:g,e:5});
+  function wheel(a,b,r,w){
+    const h=r-3.85;
+    tires.push([a,h,b,r*2,w,r*2,0,0,pi/2]);
+    hubs.push([a,h,b,r*1.063,w+.013,r*1.063,0,0,pi/2]);
+    axles.push([a,h,b,r*.55,w+.031,r*.55,0,0,pi/2]);
+  }
+  g.add(INST('cyl',0x10141c,{sh:true,r:.91},tires),INST('cyl',steel,{m:.44},hubs),
+    INST('cyl',0x41495a,{m:.41},axles));
+  const beacon=SP(0,2.114,-3,.084,0xff2510,{into:g,e:8});
+  tick(t=>{beacon.visible=t%1.42<.105;});
+  return g;
+}
 function bridge(x,y,z,len,ry){  /* 搭乗橋 */
   const g=new THREE.Group();g.position.set(x,y,z);g.rotation.y=ry||0;root.add(g);
   const o={into:g,sh:true,r:.7};
@@ -2329,11 +2817,15 @@ function bin(x,z){
   CY(x,.86,z,.27,.06,0x272d38,{r:.6});}
 function plant(x,z,sc){
   sc=sc||1;
+  softShadow(x,.013,z,1.54*sc,1.54*sc,.67);
   CY(x,.28*sc,z,.30*sc,.56*sc,0x4a4238,{sh:true,r:.8,tex:['concrete',2,2]});
   CY(x,.58*sc,z,.27*sc,.06*sc,0x2e2a22,{r:.95});
-  for(let i=0;i<9;i++){const a=i*0.7,rr=(.30+Math.random()*.45)*sc;
-    mk('box',x+Math.cos(a)*rr*.5,(.75+Math.random()*.55)*sc,z+Math.sin(a)*rr*.5,
-      .09*sc,.5*sc,rr,0x3c6b46,{sh:true,r:.85,ry:-a,rz:(Math.random()-.5)*.8});}}
+  for(let i=0;i<21;i++){
+    const a=i*2.399,lean=.19+(i%7)*.157,len=sc*(1.28-lean*.39),r=len*.48*Math.sin(lean);
+    mk('sph',x+Math.cos(a)*r,.56*sc+len*.46*Math.cos(lean),z+Math.sin(a)*r,
+      .048*sc,len,.144*sc,[0x366748,0x4b885a,0x538057][i%3],{r:.6,ry:-a,rz:-lean});
+  }
+}
 function belt(x,z,n,dx,dz){
   for(let i=0;i<n;i++){const px=x+dx*i,pz=z+dz*i;
     CY(px,.5,pz,.05,1.0,0x9aa5b8,{m:.7,r:.35,sh:true});
@@ -2354,57 +2846,100 @@ function env(o){
   const r=o.sr||22; const c=sun.shadow.camera;
   c.left=-r;c.right=r;c.top=r;c.bottom=-r;c.far=o.sf||160;c.updateProjectionMatrix();
   sun.castShadow=o.shadow!==false;
+  renderer.shadowMap.autoUpdate=false;
+  renderer.shadowMap.needsUpdate=true;
   SC3.environment=ENVM[o.envm==='out'?'out':'in'];
   SC3.environmentIntensity=o.ei===undefined?.38:o.ei;
   renderer.toneMappingExposure=(o.ex===undefined?1:o.ex)*0.88;
   if(bloomPass){bloomPass.strength=o.bloom===undefined?.24:o.bloom;
                 bloomPass.threshold=o.bth===undefined?.95:o.bth;}}
-function setCam(x,y,z,yaw,pitch,fov){base={x,y,z,yaw:yaw||0,pitch:pitch||0};
-  camera.fov=fov||58;camera.updateProjectionMatrix();uYaw=0;uPitch=0;}
+let resizeFn=null,frameW=0,frameH=0,fov0=58;
+const still=matchMedia('(prefers-reduced-motion: reduce)');
+function resizeView(){
+  const w=cv.clientWidth,h=cv.clientHeight;
+  if(w<1||h<1)return;
+  if(w!==frameW||h!==frameH){
+    frameW=w;frameH=h;
+    const ratio=Math.min(devicePixelRatio||1,1.75,Math.sqrt(2600000/(w*h)));
+    renderer.setPixelRatio(ratio);
+    renderer.setSize(w,h,false);
+    if(composer){
+      if(composerRatio!==ratio){composer.setPixelRatio(ratio);composerRatio=ratio;}
+      composer.setSize(w,h);
+    }
+  }
+  camera.aspect=w/h;
+  if(resizeFn)resizeFn(camera.aspect);
+  else{
+    const a=camera.aspect;
+    const tele=curKey.startsWith('cabin')?1.62:1.36;
+    camera.fov=THREE.MathUtils.radToDeg(2*Math.atan(Math.tan(fov0*Math.PI/360)*Math.min(1.34,Math.max(.66,Math.pow(tele/a,.47)))));
+  }
+  camera.updateProjectionMatrix();
+}
+function setCam(x,y,z,yaw,pitch,fov){
+  base={x,y,z,yaw:yaw||0,pitch:pitch||0};
+  fov0=fov||58;uYaw=uPitch=0;resizeView();
+}
 function tick(f){ticks.push(f);}
 function clearScene(){
-  root.traverse(o=>{if(o.isInstancedMesh&&o.dispose)o.dispose();});
-  root.clear(); ticks=[]; camFn=null;
-  tmpMats.forEach(m=>m.dispose()); tmpTexs.forEach(t=>t.dispose());
-  tmpMats=[]; tmpTexs=[];}
-
-/* 見回し操作 */
-(function input(){
-  let drag=null;
-  const pt=e=>e.touches&&e.touches[0]?{x:e.touches[0].clientX,y:e.touches[0].clientY}:{x:e.clientX,y:e.clientY};
-  const down=e=>{const p=pt(e);drag={x:p.x,y:p.y};lastTouch=performance.now();host.classList.add('grab');};
-  const move=e=>{if(!drag)return;const p=pt(e),dx=p.x-drag.x,dy=p.y-drag.y;
-    uYaw-=dx*0.0050; uPitch=Math.max(-.55,Math.min(.55,uPitch-dy*0.0038));
-    drag={x:p.x,y:p.y};lastTouch=performance.now();
-    if(e.cancelable&&Math.abs(dx)>Math.abs(dy))e.preventDefault();};
-  const up=()=>{drag=null;host.classList.remove('grab');};
-  host.addEventListener('mousedown',down);
-  window.addEventListener('mousemove',move);window.addEventListener('mouseup',up);
-  host.addEventListener('touchstart',down,{passive:true});
-  host.addEventListener('touchmove',move,{passive:false});
-  window.addEventListener('touchend',up);
-})();
-
-let t0=performance.now();
-function loop(){
-  requestAnimationFrame(loop);
+  root.traverse(o=>{if(o.isInstancedMesh)o.dispose();});
+  root.clear();ticks=[];camFn=null;resizeFn=null;
+  for(const all of [tmpMats,tmpTexs,tmpGeos]){for(const asset of all)asset.dispose();all.length=0;}
+  passengers=[];pickView=null;flightScreen=null;
+  document.getElementById('views').replaceChildren();
+}
+function look(dx,dy){
+  const wing=pickView&&cabinMode==='wing',seat=pickView&&cabinMode==='seat';
+  const yaw=wing?.57:seat?1.18:curKey==='title'?.61:1.47;
+  uYaw=THREE.MathUtils.clamp(uYaw-dx*.004,-yaw,yaw);
+  uPitch=THREE.MathUtils.clamp(uPitch-dy*.0035,wing?-.38:-.54,.49);
+  lastTouch=performance.now();
+}
+let drag=null;
+cv.addEventListener('pointerdown',e=>{
+  if(!e.isPrimary)return;
+  cv.setPointerCapture(e.pointerId);drag=[e.clientX,e.clientY];host.classList.add('grab');
+});
+cv.addEventListener('pointermove',e=>{
+  if(!drag||!e.isPrimary)return;
+  look(e.clientX-drag[0],e.clientY-drag[1]);drag=[e.clientX,e.clientY];
+});
+cv.addEventListener('lostpointercapture',()=>{drag=null;host.classList.remove('grab');});
+const center=()=>{uYaw=uPitch=0;lastTouch=performance.now();};
+const expand=document.getElementById('expand');
+function enlarge(on){
+  host.classList.toggle('large',on);
+  document.getElementById('app').inert=on;
+  expand.setAttribute('aria-pressed',on);
+  expand.setAttribute('aria-label',expand.title=on?'映像を元に戻す':'映像を拡大');
+  expand.querySelector('path').setAttribute('d',on?'M3 9h6V3M15 3v6h6M3 15h6v6m6 0v-6h6':'M9 3H3v6m12-6h6v6M3 15v6h6m12-6v6h-6');
+  resizeView();
+}
+document.getElementById('center').onclick=center;
+expand.onclick=()=>enlarge(!host.classList.contains('large'));
+window.addEventListener('keydown',e=>{
+  if(e.key==='Escape'&&host.classList.contains('large'))enlarge(false);
+  if(e.target!==cv)return;
+  const step={ArrowRight:[34,0],ArrowLeft:[-34,0],ArrowUp:[0,-34],ArrowDown:[0,34]}[e.key];
+  if(step){e.preventDefault();look(...step);}
+  if(e.key==='Home')center();
+});
+const t0=performance.now();
+function loop(now){
   if(host.classList.contains('off'))return;
-  const r=host.getBoundingClientRect();
-  if(r.bottom<0||r.top>window.innerHeight||r.width<2)return;
-  const w=Math.round(r.width),h=Math.round(r.height);
-  if(cv.clientWidth!==w||cv.clientHeight!==h||renderer.domElement.width===0){
-    renderer.setSize(w,h,false); camera.aspect=w/h; camera.updateProjectionMatrix();
-    if(composer)composer.setSize(w,h);}
-  const t=(performance.now()-t0)/1000;
+  requestAnimationFrame(loop);
+  if(document.hidden||!curKey||host.getBoundingClientRect().bottom<1)return;
+  if(cv.clientWidth!==frameW||cv.clientHeight!==frameH)resizeView();
+  const t=still.matches?0:(now-t0)/1000;
   for(const f of ticks)f(t);
   if(camFn)camFn(t,base);
-  const idle=(performance.now()-lastTouch)>5000;
-  const sway=idle?Math.sin(t*0.17)*0.075:0;
+  const sway=lastTouch===0?Math.sin(t*.19)*.012:0;
   camera.position.set(base.x,base.y,base.z);
   camera.rotation.y=base.yaw+uYaw+sway;
   camera.rotation.x=base.pitch+uPitch;
-  if(composer)composer.render(); else renderer.render(SC3,camera);}
-loop();
+  if(composer)composer.render();else renderer.render(SC3,camera);
+}
 
 /* ============================================================ シーン定義 */
 const SCN={};
@@ -2455,48 +2990,258 @@ function wayfind(x,y,z,w,h,txt,o){
   if(o.pole!==false){CY(x-w/2+.3,y+h/2+.9,z,.035,1.8,0x6b7484,{m:.7,r:.35});
                      CY(x+w/2-.3,y+h/2+.9,z,.035,1.8,0x6b7484,{m:.7,r:.35});}}
 
-/* ---------- 1. 夜のエプロン（タイトル／クラス選択） ---------- */
+/* ---------- 1. 夕暮れのエプロン ---------- */
 SCN.title=()=>{
-  env({bg:0x0d1727,fogc:0x0d1727,fn:40,ff:280,hs:0x4a6694,hg:0x0a0f18,hi:.95,
-       sc:0xbdd0f2,si:.55,sp:[-40,50,30],sr:46,sf:220,ex:1.22,ei:.30,envm:'out',bloom:.36});
-  FL(0,0,-40,460,460,0x232b38,{r:.88,tex:['concrete',46,46]});
-  B(0,.02,-120,40,.04,320,0x2d3645,{rec:true,tex:['asphalt',10,80]});
-  const dash=[];for(let i=0;i<26;i++)dash.push([0,.05,-20-i*12,1.3,.02,6]);
-  INST('box',0xe6edf8,{e:1.4},dash);
-  const blue=[],wht=[];
-  for(let i=0;i<30;i++){blue.push([-24,.22,0-i*9,.3,.3,.3]);blue.push([24,.22,0-i*9,.3,.3,.3]);}
-  for(let i=0;i<26;i++){wht.push([-20,.2,-20-i*12,.26,.26,.26]);wht.push([20,.2,-20-i*12,.26,.26,.26]);}
-  INST('sph',0x3fa3ff,{e:3.2},blue); INST('sph',0xfff1cf,{e:2.6},wht);
-  /* ターミナル */
-  B(-16,9,-62,130,18,30,0x2b3850,{sh:true,rec:true,tex:['concrete',22,4]});
-  const win=[];
-  for(let r=0;r<4;r++)for(let i=0;i<34;i++) if(Math.random()>.12) win.push([-74+i*3.6,5+r*3.4,-47.2,2.5,1.9,.2]);
-  INST('box',0xffd79c,{e:1.5},win);
-  B(-16,18.6,-62,132,.8,32,0x2a3346);
-  screen(-30,15.4,-46.9,34,2.2,signTex('TOKYO  INTERNATIONAL  AIRPORT   —   HANEDA',
-    {w:1600,h:104,bg:'#101826',fg:'#ffd27a',fs:64}),{e:1.05});
-  /* 管制塔 */
-  CY(44,16,-72,2.4,32,0x232c3d,{sh:true,tex:['concrete',3,12]});
-  CY(44,33,-72,4.4,4.2,0x8fd4e6,{e:.55,op:.85});
-  CY(44,36,-72,4.8,.5,0x1b2433);
-  /* 駐機中の機体と搭乗橋 */
-  jet(-13,6.0,-26,.62,0.30);
-  bridge(-20.5,0,-40,15,0.30);
-  /* 誘導路を走る機体 */
-  const tx=jet(46,5.2,-14,.5,-Math.PI/2,0xf2f4f8);
-  tick(t=>{tx.position.x=46-((t*5)%120);});
-  /* 遠くの離陸灯 */
-  const far=SP(80,10,-170,1.1,0xfff2d0,{e:3});
-  tick(t=>{const k=(t*.06)%1;far.position.set(60-k*40,8+k*60,-170-k*90);});
-  /* 投光器の鉄塔 */
-  [[-34,-34],[26,-40],[-4,-56]].forEach(m=>{
-    CY(m[0],9,m[1],.4,18,0x2a3346,{sh:true});
-    B(m[0],18.4,m[1],4.6,.7,1.0,0xfff3d2,{e:2.4});
-    lamp(m[0],17.6,m[1],0xdce8ff,170,70);});
-  lamp(-14,16,-24,0xcfe0ff,260,80); lamp(10,10,-10,0x8fa8e0,120,70);
-  lamp(-20,7,-38,0xffe3b4,90,40);
-  setCam(10,3.6,16,-0.16,0.02,60);
-  camFn=(t,b)=>{b.x=10+Math.sin(t*.055)*5;b.yaw=-0.16+Math.sin(t*.04)*0.09;};};
+  env({bg:0xeba580,fogc:0xdda292,fn:48,ff:255,hs:0xfff3ef,hg:0x827586,hi:1.04,
+    sc:0xffb16d,si:3.42,sp:[-46,19,-97],st:0,sr:29,sf:190,ex:1.18,ei:.57,
+    envm:'out',bloom:.29,bth:.96});
+  // A single repeatable noise field feeds both cloud layers and the rain-slick pavement.
+  let seed=941;
+  const rand=()=>((seed=Math.imul(1664525,seed)+1013904223>>>0)/4294967296);
+  const bytes=new Uint8Array(256*256);
+  for(let i=0;i<bytes.length;i++)bytes[i]=rand()*256;
+  const grain=new THREE.DataTexture(bytes,256,256,THREE.RedFormat);
+  grain.wrapS=grain.wrapT=THREE.RepeatWrapping;
+  grain.magFilter=THREE.LinearFilter; grain.minFilter=THREE.LinearMipmapLinearFilter;
+  grain.generateMipmaps=true; grain.needsUpdate=true; tmpTexs.push(grain);
+  const haze=`
+    uniform sampler2D apronNoise;
+    float nSky(vec2 p){return texture2D(apronNoise,p/256.).r;}
+    float fSky(vec2 p){
+      return .53*nSky(p)+.26*nSky(p*2.12+8.)+.14*nSky(p*4.34)+.07*nSky(p*9.25);
+    }
+    const vec3 eveningSun=vec3(-.40929,.1413,-.9014);
+    vec3 twilight(vec3 ray){
+      float h=max(ray.y,0.);
+      float d=length(ray-eveningSun);
+      vec3 warm=mix(vec3(1.65,.355,.112),vec3(1.95,.78,.258),exp(-3.2*d));
+      vec3 mid=mix(vec3(.485,.20,.292),vec3(1.,.36,.19),exp(-3.*d));
+      vec3 col=mix(warm,mid,smoothstep(.0,.162,h));
+      col=mix(col,vec3(.074,.117,.254),smoothstep(.068,.335,h));
+      col=mix(col,vec3(.009,.031,.099),smoothstep(.24,.66,h));
+      return col+vec3(1.7,.48,.085)*exp(-6.5*d);
+    }`;
+  const domeMat=new THREE.ShaderMaterial({
+    side:THREE.BackSide,depthWrite:false,uniforms:{apronNoise:{value:grain}},
+    vertexShader:`
+      varying vec3 skyDir;
+      void main(){
+        skyDir=position;
+        gl_Position=projectionMatrix*vec4(mat3(viewMatrix)*position,1.);
+        gl_Position.z=gl_Position.w;
+      }`,
+    fragmentShader:haze+`
+      varying vec3 skyDir;
+      void main(){
+        vec3 ray=normalize(skyDir);
+        float h=max(0.,ray.y);
+        float d=length(ray-eveningSun);
+        vec2 p=ray.xz/(.053+h);
+        vec2 high=p*vec2(3.8,11.);
+        high.y+=.36*high.x+1.7*nSky(p*2.8);
+        float cirrus=smoothstep(.49,.74,fSky(high));
+        vec2 low=p*vec2(1.66,4.6);
+        low.y+=.21*low.x+1.33*nSky(low*.31);
+        float deck=fSky(low);
+        float rim=smoothstep(.466,.575,deck);
+        float cloud=smoothstep(.516,.686,deck);
+        vec3 sky=twilight(ray);
+        float clear=smoothstep(.024,.14,d)*smoothstep(.003,.07,h);
+        sky+=clear*(.37*cirrus+.42*rim)*vec3(1.,.389,.192)*exp(-1.6*h);
+        vec3 shadow=mix(vec3(.61,.182,.127),vec3(.042,.046,.128),smoothstep(.005,.264,h));
+        sky=mix(sky,shadow,clear*cloud*.84);
+        sky+=vec3(2.8,1.08,.32)*exp(-19.*d)+vec3(2.8,1.44,.49)*exp(-65.*d);
+        sky+=vec3(10.,7.,3.6)*(1.-smoothstep(.020,.0215,d));
+        gl_FragColor=vec4(sky,1.);
+        #include <tonemapping_fragment>
+        #include <colorspace_fragment>
+      }`
+  });
+  tmpMats.push(domeMat);
+  const dome=new THREE.Mesh(GEO.sph,domeMat);
+  dome.frustumCulled=false; dome.renderOrder=-10; root.add(dome);
+  const heading=2.19,cs=Math.cos(heading),sn=Math.sin(heading);
+  jet(0,3.85,0,1,heading);
+  const fill=new THREE.DirectionalLight(0xffebd4,1.46);
+  fill.position.set(-17,14,24); root.add(fill);
+  lamp(6,8,12,0xbedfff,158,32);
+  lamp(-16,7,14,0xffdbc2,92,21);
+  // Ground shadows and centerline share the aircraft's local coordinates.
+  const stand=new THREE.Group(); stand.rotation.y=heading; root.add(stand);
+  softShadow(0,.009,-.1,10,43,.81,stand);
+  softShadow(0,.012,2,35,8,.57,stand);
+  softShadow(0,.021,-13.15,2.34,1.55,.95,stand);
+  for(const d of [-1,1]){
+    softShadow(d*6.15,.016,-2.67,5.4,7.6,.89,stand);
+    softShadow(d*2.77,.018,2.02,3.65,3.46,.98,stand);
+  }
+  // Fragment-space wet coat over a shadow-receiving concrete slab. Sample the reflected
+  // view direction and break up long light streaks with several scales of surface ripple.
+  const ramp=new THREE.MeshStandardMaterial({color:0x39465a,roughness:.64,metalness:.14});
+  tmpMats.push(ramp);
+  ramp.onBeforeCompile=shader=>{
+    shader.uniforms.apronNoise={value:grain};
+    shader.vertexShader='varying vec3 rampPos;\n'+shader.vertexShader.replace('#include <begin_vertex>',
+      '#include <begin_vertex>\nrampPos=(modelMatrix*vec4(position,1.)).xyz;');
+    shader.fragmentShader='varying vec3 rampPos;\n'+haze+`
+      float lightTrace(vec3 ray,vec3 src,float spread){
+        vec3 aim=normalize(src-cameraPosition);
+        float lateral=abs(aim.x*ray.z-aim.z*ray.x);
+        return exp(-lateral/spread-abs(ray.y-aim.y)*16.);
+      }
+      float barRamp(float x,float w){
+        float a=max(.002,fwidth(x)*.63);
+        return 1.-smoothstep(w-a,w+a,abs(x));
+      }
+    `+shader.fragmentShader.replace('#include <color_fragment>',`
+      #include <color_fragment>
+      vec2 q=rampPos.xz;
+      float baseWet=fSky(q*.84);
+      float grainWet=nSky(q*26.);
+      float puddle=smoothstep(.37,.63,baseWet+.16*(grainWet-.5));
+      vec2 tile=q/6.35;
+      vec2 seam=(fract(tile+.5)-.5)*6.35;
+      float gap=max(barRamp(seam.x,.019),barRamp(seam.y,.019));
+      float slabs=nSky(floor(tile+.5)*17.);
+      diffuseColor.rgb*=.56+.27*slabs+.39*grainWet-.26*puddle;
+      vec2 gate=mat2(${cs},${sn},${-sn},${cs})*q;
+      float stripe=barRamp(gate.x,.108)*step(gate.y,-11.5);
+      stripe=max(stripe,barRamp(gate.y+13.15,.083)*step(abs(gate.x),1.43));
+      float edging=barRamp(abs(gate.x)-9.46,.073);
+      float border=barRamp(abs(gate.x)-9.19,.044);
+      float wear=smoothstep(.12,.46,.45*baseWet+.55*grainWet);
+      diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.81,.384,.035),stripe*wear);
+      diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.65,.701,.773),edging*wear);
+      diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.68,.062,.022),border*wear);
+      diffuseColor.rgb*=1.-gap*.59;
+    `).replace('#include <opaque_fragment>',`
+      vec3 ray=normalize(rampPos-cameraPosition);
+      ray.y=-ray.y;
+      float rip=fSky(q*vec2(4.2,32.))-.5;
+      ray.x+=.081*rip+.025*(baseWet-.5);
+      ray.y+=.34*rip+.087*(grainWet-.5);
+      ray=normalize(ray);
+      float fres=.046+.54*pow(1.-clamp(abs(normalize(rampPos-cameraPosition).y),0.,1.),5.);
+      float water=fres*(.19+.81*puddle)*(1.-.72*gap);
+      vec3 shine=twilight(ray)*.36;
+      shine+=vec3(3.2,1.19,.275)*lightTrace(ray,cameraPosition+eveningSun*115.,.023);
+      shine+=vec3(1.,.73,.36)*lightTrace(ray,vec3(37.,13.,-46.),.011);
+      shine+=vec3(.46,.68,1.1)*lightTrace(ray,vec3(9.,14.,-54.),.009);
+      shine+=vec3(.33,.55,1.)*lightTrace(ray,vec3(-36.,12.,-43.),.01);
+      // Occlusion under the aircraft, with a dark fan reflection in front of the intake.
+      float under=exp(-.034*gate.x*gate.x-.0025*gate.y*gate.y);
+      vec2 offEngine=vec2(abs(gate.x)-6.15,gate.y+3.);
+      float engine=exp(-dot(offEngine*offEngine,vec2(.21,.041)));
+      shine*=1.-.87*max(under,engine);
+      shine*=1.-.83*lightTrace(ray,vec3(-.1,1.87,7.6),.054);
+      outgoingLight+=shine*water;
+      #include <opaque_fragment>
+    `);
+  };
+  const apron=new THREE.Mesh(GEO.pl,ramp);
+  apron.rotation.x=-Math.PI/2; apron.position.z=-35; apron.scale.set(650,650,1);
+  apron.receiveShadow=true; root.add(apron);
+  // Glass concourse, alternating bays, roof trusses and boarding piers.
+  const frames=[],lights=[],cool=[],dim=[],struts=[],beams=[],gates=[],rail=[];
+  B(57,4.2,-99,112,8.4,20,0x1e2d43);
+  B(57,8.49,-97,115,.34,25,0x374457);
+  B(57,8,-84.46,115,.12,.24,0xffd39d,{e:1.67});
+  for(let i=0;i<32;i++){
+    const a=2.75+i*3.5;
+    frames.push([a-1.75,5.47,-88.72,.114,5.61,.42]);
+    for(let j=0;j<3;j++){
+      const col=rand();
+      (col<.28?dim:col<.74?lights:cool).push([a,3.58+1.73*j,-88.95,3.35,1.48,.12]);
+      if(rand()<.55)rail.push([a+rand()-.5,3.19+1.73*j,-88.66,.13,.83,.13]);
+    }
+    if(i%2===0){
+      struts.push([a,4.02,-85.42,.43,8.04,.62]);
+      for(const d of [-1,1])struts.push([a+1.61*d,6.636,-85.42,.193,4.4,.27,0,0,-d*.819]);
+      beams.push([a,8.946,-96,.34,.625,24.8]);
+    }
+    if(i%5===1){
+      gates.push([a,3.61,-82,2.81,2.25,13],[a,3.63,-75,3.06,2.63,2.93],
+        [a,1.76,-75.9,.62,3.51,.73]);
+      dim.push([a,3.78,-73.48,2.62,1.17,.12]);
+      lights.push([a,5.23,-75,.27,.28,.29]);
+    }
+  }
+  INST('box',0x192938,{},frames.concat(rail));
+  INST('box',0xffcd87,{e:1.42},lights); INST('box',0xb6e4ff,{e:1.05},cool);
+  INST('box',0x46708d,{e:.28},dim);
+  INST('box',0x8b939c,{},struts.concat(gates));
+  INST('box',0x68738a,{},beams);
+  const skyline=[],beacons=[];
+  for(let i=0;i<88;i++){
+    const a=rand()*300-150,h=1.4+rand()**3*5.9,b=-127-rand()*53;
+    skyline.push([a,h/2,b,3+rand()*12,h,5+rand()*9]);
+    if(i%3===0)beacons.push([a,h+.22,b,.31,.34,.33]);
+  }
+  INST('box',0x33445a,{},skyline);
+  INST('sph',0xff3d29,{e:3.3},beacons);
+  // Cantilevered control cab with wraparound glazing and antenna deck.
+  const tx=57,tz=-101;
+  CY(tx,9.69,tz,1.89,19.38,0x778497);
+  CY(tx,17.49,tz,2.565,1.02,0x32425c);
+  CY(tx,19.35,tz,3.844,.66,0x202b3e);
+  CY(tx,20.64,tz,3.64,2.06,0x38536a,{m:.32,r:.25,e:.25});
+  CY(tx,21.72,tz,4.32,.28,0x25354c);
+  CY(tx,21.412,tz,3.69,.13,0xffc782,{e:2});
+  CY(tx,22.316,tz,2.93,.918,0x606b78);
+  CY(tx,24.35,tz,.11,4.3,0x394355);
+  SP(tx,26.513,tz,.162,0xff3017,{e:5});
+  const posts=[];
+  for(let i=0;i<14;i++){
+    const a=i*Math.PI/7;
+    posts.push([tx+3.657*Math.cos(a),20.67,tz+3.657*Math.sin(a),.125,2.05,.14]);
+  }
+  INST('box',0x162737,{},posts);
+  // Compact additive halos are also visible on devices without bloom.
+  const haloMap=new THREE.CanvasTexture(paint(96,96,c=>{
+    const gradient=c.createRadialGradient(48,48,0,48,48,48);
+    gradient.addColorStop(0,'rgba(255,255,255,.9)');
+    gradient.addColorStop(.137,'rgba(255,255,255,.39)');
+    gradient.addColorStop(.42,'rgba(255,255,255,.107)');
+    gradient.addColorStop(1,'rgba(255,255,255,0)');
+    c.fillStyle=gradient; c.fillRect(0,0,96,96);
+  }));
+  tmpTexs.push(haloMap);
+  function halo(a,b,c,w,h,color,opacity){
+    const m=new THREE.SpriteMaterial({map:haloMap,blending:THREE.AdditiveBlending,
+      color,opacity,depthWrite:false,transparent:true});
+    tmpMats.push(m);
+    const sprite=new THREE.Sprite(m);
+    sprite.position.set(a,b,c); sprite.scale.set(w,h,1); root.add(sprite);
+  }
+  const flood=[];
+  for(const [a,h,b] of [[-36,12,-43],[9,14,-54],[37,13,-46],[67,12,-48],[-59,11,-71]]){
+    CY(a,h/2,b,.123,h,0x384559,{m:.54});
+    CY(a,1,b,.286,2,0x333f51);
+    B(a,h,b,3.38,1.04,.39,0x192b3d);
+    for(let i=-2;i<=2;i++)flood.push([a+.638*i,h,b+.225,.511,.718,.13]);
+    halo(a,h,b+.43,8.4,6.2,a===37?0xffd299:0xd6edff,.84);
+    halo(a,h,b+.48,13,.49,0xffedda,.53);
+  }
+  INST('box',0xfff4dd,{e:5.87},flood);
+  const blue=[],amber=[],foot=[],streak=[];
+  for(let j=0;j<3;j++)for(let i=-22;i<=22;i++){
+    const a=3.41*i+2.87*j,b=-19-j*16.46-.111*a;
+    (j===1?amber:blue).push([a,.153,b,.14,.174,.14]);
+    foot.push([a,.059,b,.219,.118,.219]);
+    if(j!==1)streak.push([a*.938,.023,b+3.04,.091,.006,1.6,0,-a/63]);
+  }
+  INST('cyl',0x323745,{},foot);
+  INST('sph',0x379cff,{e:5},blue); INST('sph',0xffb259,{e:3.7},amber);
+  INST('box',0x437fff,{e:1.65,op:.24},streak);
+  // Keep the horizontal angle constant on phones. Extra height reveals the sky and apron.
+  setCam(.05,2.38,40,-.011,.052,32);
+  resizeFn=aspect=>{
+    const a=Math.max(.45,aspect);
+    camera.fov=THREE.MathUtils.radToDeg(2*Math.atan(Math.max(.213,.633/a)));
+    camera.updateProjectionMatrix();
+  };
+  resizeFn(camera.aspect);
+};
 
 /* ---------- 2. 出発ロビー／チェックイン ---------- */
 SCN.checkin=()=>{
@@ -2506,7 +3251,7 @@ SCN.checkin=()=>{
   ceilStruct(7.0,-22,22,-34,10);
   ceilPanels(6.6,-18,18,-32,8,0xfff6e6,5.5);
   /* 柱列 */
-  [-15,-5,5,15].forEach(x=>{column(x,-1,7.4);column(x,-19,7.4);});
+  [-16,-9,9,16].forEach(x=>{column(x,-1,7.4);column(x,-19,7.4);});
   /* 背面：夜の駐機場が見えるガラス壁 */
   curtain(0,4.0,-23.6,48,7.2,0,0x8fb4d8);
   B(0,1.0,-24.6,48,2.0,.4,0x2b3340,{rec:true});
@@ -2528,36 +3273,39 @@ SCN.checkin=()=>{
       {w:384,h:232,bg:'#07111f',fg:'#5fe0ea',fs:58}),{e:1.1});
     screen(x-1.0,1.22,-8.08,.42,.26,signTex('BAG DROP',{w:320,h:198,bg:'#0d1b2e',fg:'#d8e6f5',fs:52}),
       {rx:-0.55,e:.85});
-    ppl(x+.2,-9.6,0x24405f,Math.PI);
-    if(i%3===1)ppl(x-1.0,-9.6,0x24405f,Math.PI+.3);
+    ppl(x+.2,-9.6,0x24405f,0);
+    if(i%3===1)ppl(x-1.0,-9.6,0x24405f,.3);
   }
   /* カウンター上の吊りサイン */
-  wayfind(-7,4.5,-7.0,7.4,1.0,'CHECK-IN  A - D');
-  wayfind( 7,4.5,-7.0,7.4,1.0,'CHECK-IN  E - H');
+  wayfind(-8.25,4.35,-7.0,5.9,.86,'CHECK-IN  A - D');
+  wayfind( 8.25,4.35,-7.0,5.9,.86,'CHECK-IN  E - H');
   /* 出発便案内板 */
-  sign(0,4.6,-13.2,15,3.0,0x070d18,0x7cf0b4,0,
+  sign(0,4.6,-13.2,14.3,3.0,0x070d18,0x7cf0b4,0,
     [['21:55','SO 021','DUBAI','112','BOARDING'],
      ['22:10','EK 319','DUBAI','96','GATE OPEN'],
      ['22:40','SQ 637','SINGAPORE','108','ON TIME'],
      ['23:05','AF 275','PARIS CDG','145','ON TIME'],
      ['23:30','LH 717','FRANKFURT','141','DELAYED'],
      ['23:55','TG 661','BANGKOK','103','ON TIME']]);
-  screen(-19.6,3.2,-12,.1,4.0,signTex(['出発','DEPARTURES'],{w:256,h:1024,bg:'#0f2f55',fg:'#f2f8ff',fs:92}),
+  screen(-19.6,3.2,-12,1.1,4.0,signTex(['出発','DEPARTURES'],{w:256,h:1024,bg:'#0f2f55',fg:'#f2f8ff',fs:92}),
     {ry:Math.PI/2,e:1.0});
   /* 行列と人 */
   belt(-8.2,-2.0,9,1.9,0); belt(-8.2,1.2,9,1.9,0);
   belt(-8.2,-2.0,3,0,1.6); belt(8.9,-2.0,3,0,1.6);
-  const cols=[0x8c3f4a,0x2f5f8a,0x3f6d52,0x6b4a7a,0x8a7340,0x35506e,0x4a4f5e,0x7a4a3a];
+  const cols=[0x954d40,0x426689,0x37534a,0x333a52,0xd0a36c,0x2d4259,0x697078,0x977974];
   for(let i=0;i<11;i++){const x=-7.6+i*1.45;
     (i%3===0?pplBag:ppl)(x,-.4,cols[i%8],Math.PI+(Math.random()-.5)*.35);}
-  for(let i=0;i<8;i++) ppl(-7+i*2.0,2.6,cols[(i+3)%8],Math.PI+(Math.random()-.5)*.5);
+  for(let i=0;i<8;i++){
+    if(i===4)continue;
+    (i%2?pplBag:ppl)(-7+i*2.04,2.1+Math.random()*.71,cols[(i+3)%8],Math.PI+(Math.random()-.5)*.98);
+  }
   for(let i=0;i<7;i++) ppl(-13+i*4.4,7.5,cols[(i+5)%8],(Math.random()-.5)*2.4);
   cart(-16.5,3.5,.5); cart(11.5,5.0,-1.1); cart(-4.0,9.0,2.2);
   suitcase(-15.6,0,2.6,0x2f5f8a,.5); suitcase(12.6,0,4.2,0x7a6a3a,-.4);
   bin(-19.5,2.0); bin(19.5,2.0);
   plant(-20.5,-6,1.15); plant(20.5,-6,1.15); plant(-20.5,6,1.0); plant(20.5,6,1.0);
   lamp(0,6.0,-6,0xfff0da,120,45); lamp(-11,4.4,2,0xcfe0ff,55,30); lamp(11,4.4,2,0xcfe0ff,55,30);
-  setCam(2.0,1.98,13.5,-0.07,-0.045,60);};
+  setCam(1.5,1.72,6.15,.105,.066,53);};
 
 /* ---------- 3. 保安検査場 ---------- */
 SCN.security=()=>{
@@ -2653,7 +3401,7 @@ SCN.lounge=(a)=>{
   curtain(0,2.3,-24,30,4.6,0,0x8fb8e0);
   B(0,4.75,-24,30,.5,1.2,P?0x272f3c:(F?0x33261a:0x222b36));
   FL(0,-.25,-44,160,80,0x11161e,{r:.92,tex:['asphalt',20,10]});
-  jet(-9,3.2,-48,.42,0.18);
+  jet(-9,1.367,-48,.42,0.78);
   const bl=[];for(let i=0;i<16;i++)bl.push([-17+i*2.3,.1,-33,.26,.26,.26]);
   INST('sph',0x3fa3ff,{e:3},bl);
   /* ソファ・テーブル */
@@ -2769,7 +3517,7 @@ SCN.duty=()=>{
   setCam(0,1.76,7.4,0,-0.04,62);};
 
 /* ---------- 7. 搭乗ゲート ---------- */
-SCN.gate=()=>{
+SCN.gate=([gate='112'])=>{
   env({bg:0x070e1c,fogc:0x0a1220,fn:32,ff:120,hs:0xc6d8f6,hg:0x323a47,hi:.88,
        sc:0xfff0d8,si:.52,sp:[-10,18,14],sr:24,ex:1.04,ei:.38,bloom:.30});
   room(34,34,5.6,0x7e858f,0x2a323e,0x111925,{r:.24,m:.12},true,'tile');
@@ -2780,7 +3528,7 @@ SCN.gate=()=>{
   curtain(0,2.6,-26,34,5.2,0,0x8fb8e0);
   B(0,5.1,-26,34,.5,1.2,0x2a323e);
   FL(0,-.3,-52,180,90,0x11161e,{r:.92,tex:['asphalt',24,12]});
-  jet(-5,3.4,-50,.6,0.05); bridge(-13,-.3,-33,9,0.08);
+  jet(-5,2.01,-50,.6,0.64); bridge(-13,-.3,-33,9,0.08);
   const bl=[];for(let i=0;i<18;i++)bl.push([-19+i*2.3,-.05,-36,.26,.26,.26]);
   INST('sph',0x3fa3ff,{e:3},bl);
   /* ゲートカウンター */
@@ -2789,7 +3537,7 @@ SCN.gate=()=>{
   B(-7,.6,-9.72,5.0,1.2,.1,0x14355c,{e:.08});
   ppl(-8.2,-9.9,0x27405e,Math.PI); ppl(-5.8,-9.9,0x27405e,Math.PI);
   /* 搭乗口の表示 */
-  screen(-7,3.25,-9.70,5.6,1.5,signTex(['GATE 112','SO 021   DUBAI   21:55'],
+  screen(-7,3.25,-9.70,5.6,1.5,signTex(['GATE '+gate,gate==='B22'?'SO 455   BARCELONA':'SO 021   DUBAI   21:55'],
     {w:1120,h:300,bg:'#081627',fg:'#53e0c0',fs:104}),{e:1.2});
   screen(-7,2.08,-9.70,4.4,.78,signTex(['BOARDING','PRIORITY / GROUP 1'],
     {w:1000,h:178,bg:'#1d1405',fg:'#ffbe52',fs:70}),{e:1.15});
@@ -2817,9 +3565,9 @@ SCN.gate=()=>{
   suitcase(-10.4,0,-6.6,0x2f5f8a,.2); suitcase(3.2,0,-4.2,0x8a7340,-.3);
   cart(13.5,2.6,-.4); bin(-15.0,3.0); bin(15.0,3.0);
   plant(-15.5,-8,1.1); plant(15.5,-8,1.1);
-  wayfind(7.5,4.2,-11.5,6.6,.95,'GATES  101 - 120  →',{bg:'#0d3f6e'});
+  wayfind(7.5,4.2,-11.5,6.6,.95,gate==='B22'?'GATES  B1 - B32  →':gate==='145'?'GATES  140 - 150  →':'GATES  101 - 120  →',{bg:'#0d3f6e'});
   lamp(-7,4.4,-7,0xfff0da,130,30); lamp(6,4.4,-2,0xdfeaff,90,28);
-  setCam(1.0,1.82,8.8,-0.14,-0.04,60);};
+  setCam(-3.2,1.65,4,.22,.033,50);};
 
 /* ---------- 8. 客室（クラス・座席列・時間帯で変化） ---------- */
 const COLX={
@@ -2827,192 +3575,300 @@ const COLX={
   business:{A:-2.40,D:-0.80,F:0.80,K:2.40},
   first:{A:-2.42,D:-0.82,F:0.82,K:2.42}};
 const SKYSET={
-  ground :{sky:0x3f6898,hi:.42,si:.38,sp:[16,26,14],sc:0xffeccf,ceil:1.1,amb:.55,shade:.10,ex:.96,ei:.26,apron:true},
-  dusk   :{sky:0xc8743a,hi:.36,si:.40,sp:[-30,8,-26],sc:0xffb066,ceil:1.0,amb:.45,shade:.15,ex:1.00,ei:.22},
-  night  :{sky:0x05080f,hi:.40,si:.08,sp:[-20,10,-30],sc:0x6f86b8,ceil:.85,amb:.14,shade:.55,ex:1.26,ei:.16},
-  star   :{sky:0x050812,hi:.34,si:.06,sp:[-20,14,-30],sc:0x7f93c8,ceil:.72,amb:.12,shade:.62,ex:1.30,ei:.14,stars:true},
-  predawn:{sky:0x1d2e52,hi:.50,si:.16,sp:[-24,6,-28],sc:0x9fb0e0,ceil:.78,amb:.24,shade:.45,ex:1.14,ei:.20},
-  dawn   :{sky:0xdd8347,hi:.38,si:.32,sp:[-34,7,-20],sc:0xffb270,ceil:.7,amb:.42,shade:.30,ex:.88,ei:.20},
-  day    :{sky:0x5e9ad8,hi:.62,si:.60,sp:[-26,22,-16],sc:0xffffff,ceil:.9,amb:.70,shade:.22,ex:.88,ei:.28}};
-
-function cabinShell(len,cols,sk){
-  /* 天井アーチ（平板を円弧状に並べる） */
-  const segs=9,cy=1.45,ry=1.25,rx=3.15;
-  for(let i=0;i<segs;i++){
-    const t0=Math.PI*i/segs,t1=Math.PI*(i+1)/segs;
-    const x0=-rx*Math.cos(t0),y0=cy+ry*Math.sin(t0),x1=-rx*Math.cos(t1),y1=cy+ry*Math.sin(t1);
-    const mx=(x0+x1)/2,my=(y0+y1)/2,dx=x1-x0,dy=y1-y0;
-    B(mx,my,-len/2+4,Math.hypot(dx,dy)+.05,.10,len,cols.wall,{rz:Math.atan2(dy,dx),rec:true,r:.9});}
-  /* 側壁（窓の上下） */
-  [-1,1].forEach(s=>{
-    B(s*rx,.46,-len/2+4,.12,.92,len,cols.wall,{rec:true,r:.9});
-    B(s*rx,1.40,-len/2+4,.12,.12,len,cols.wall,{r:.9});});
-  /* 窓の柱（柱の間が窓＝外が見える） */
-  const pil=[],pitch=.82;
-  for(let i=-3;i<len/pitch;i++){[-1,1].forEach(s=>pil.push([s*rx,1.16,4-i*pitch-pitch/2,.13,.46,pitch*.42]));}
-  INST('box',cols.wall,{r:.9},pil);
-  /* 窓枠とガラス。ただの隙間ではなく「窓」に見せる。 */
-  const fr=[],gl=[],ww=pitch*.42,hh=.46;
-  for(let i=-3;i<len/pitch;i++){const z=4-i*pitch;[-1,1].forEach(s=>{
-    const X=s*(rx-.06);
-    fr.push([X,1.16+hh/2+.04,z,.10,.08,ww+.16]);
-    fr.push([X,1.16-hh/2-.04,z,.10,.08,ww+.16]);
-    fr.push([X,1.16,z-ww/2-.04,.10,hh+.16,.08]);
-    fr.push([X,1.16,z+ww/2+.04,.10,hh+.16,.08]);
-    gl.push([s*(rx-.02),1.16,z,.02,hh,ww]);});}
-  INST('box',cols.bin,{r:.65},fr);
-  INST('box',0xbcd6ef,{op:.14,r:.04,m:.35},gl);
-  /* 閉まっているシェード */
-  const sh=[];
-  for(let i=-3;i<len/pitch;i++){[-1,1].forEach(s=>{if(Math.random()<sk.shade)
-    sh.push([s*(rx-.04),1.16,4-i*pitch,.06,.46,pitch*.52]);});}
-  if(sh.length)INST('box',cols.shade,{r:.8},sh);
-  /* 床・通路（カーペットと中央のランナー） */
-  FL(0,0,-len/2+4,6.4,len,cols.floor,{r:.96,tex:['carpet',10,Math.round(len/1.4)]});
-  FL(0,.012,-len/2+4,1.5,len,cols.runner||cols.floor,{r:.98,tex:['carpet',3,Math.round(len/1.1)]});
-  /* 天井の照明帯 */
-  B(-1.45,2.56,-len/2+4,.34,.06,len,cols.light,{e:sk.ceil});
-  B(1.45,2.56,-len/2+4,.34,.06,len,cols.light,{e:sk.ceil});
-  B(0,2.68,-len/2+4,1.5,.08,len,cols.wall,{r:1});
-  /* 手荷物収納棚（扉の割りと取っ手） */
-  [-1,1].forEach(s=>{
-    B(s*2.52,2.02,-len/2+4,1.25,.56,len,cols.bin,
-      {rz:s*0.22,sh:true,rec:true,r:.72,tex:['panel',1,Math.round(len/1.6)],bs:.015});
-    B(s*2.22,1.73,-len/2+4,.70,.05,len,cols.wall,{rz:s*0.22});
-    const hd=[];for(let i=0;i<Math.round(len/1.55);i++)hd.push([s*2.26,1.84,4-i*1.55,.26,.05,.34,0,0,s*0.22]);
-    INST('box',0x9aa0a8,{r:.45,m:.4},hd);});}
-
-function outside(sk){
-  /* 空のドーム */
-  SP(0,0,0,340,sk.sky,{side:1,e:1.0,r:1});
-  if(sk.stars){
-    const st=[];for(let i=0;i<220;i++){
-      const a=Math.random()*Math.PI*2,b=Math.acos(2*Math.random()-1),r=260;
-      const y=r*Math.cos(b); if(y<-20)continue;
-      st.push([r*Math.sin(b)*Math.cos(a),y,r*Math.sin(b)*Math.sin(a),1.4,1.4,1.4]);}
-    INST('sph',0xffffff,{e:3},st);}
-  if(sk.apron){
-    FL(0,-9,-40,400,400,0x15191f,{r:1});
-    const bl=[];for(let i=0;i<22;i++){bl.push([-40,-8.6,10-i*7,.5,.5,.5]);bl.push([40,-8.6,10-i*7,.5,.5,.5]);}
-    INST('sph',0x3fa3ff,{e:3},bl);
-    B(-60,-4,-70,70,10,24,0x1d2534);
-  }else{
-    /* 雲海 */
-    const cl=[];for(let i=0;i<34;i++)cl.push([(Math.random()-.5)*300,-40-Math.random()*30,(Math.random()-.5)*300,
-      30+Math.random()*50,6,20+Math.random()*40]);
-    INST('box',sk.stars||sk.sky===0x05080f?0x121a2c:0xf0f4ff,{e:sk.stars?.3:.55,r:1},cl);}
-  /* 主翼とエンジン（窓から見える） */
-  [-1,1].forEach(s=>{
-    B(s*8.6,-.55,3.6,11.5,.34,4.4,0xeaeef6,{ry:s*0.17,rz:s*-0.05,sh:true,r:.5,m:.15});
-    CY(s*6.6,-1.35,2.2,.95,2.6,0xc3cbd8,{rx:Math.PI/2,r:.4,m:.3});
-    const n=SP(s*14.0,-.45,5.6,.26,s<0?0xff4040:0x40ff70,{e:4});
-    tick(t=>{n.scale.setScalar(Math.sin(t*3.2)>.6?1.3:.25);});
-    const st=SP(s*13.0,-.40,4.4,.2,0xffffff,{e:4});
-    tick(t=>{st.scale.setScalar((t%1.2)<0.08?1.6:.0001);});});}
-
-function seatBlock(x,z,n,w,cols,scrM,near){
-  const W=n*w, ft={tex:['fabric',Math.round(n*2),2],r:.95}, sh=near!==false;
-  B(x,.50,z,W-.04,.22,.50,cols.seat,Object.assign({sh,rec:true},ft));           // 座面
-  B(x,.92,z+.23,W-.04,.74,.14,cols.seat,Object.assign({sh},ft));                // 背もたれ
-  B(x,1.33,z+.21,W-.12,.24,.17,cols.head,Object.assign({sh},ft));               // ヘッドレスト
-  for(let i=0;i<n;i++){
-    const sx=x-W/2+w/2+i*w;
-    B(sx,1.04,z+.298,w*.72,.44,.02,0x12171f,{r:.4});                            // モニタ枠
-    if(scrM)plate(sx,1.04,z+.312,w*.62,.34,scrM);                               // 画面
-    if(near!==false){
-      B(sx,.74,z+.30,w*.56,.16,.03,0x1a2029,{r:.75,tex:['fabric',2,1]});        // ポケット
-      B(sx-w*.12,.78,z+.318,w*.2,.13,.01,[0xc8503f,0x3f6bc8,0xd8a83a][i%3],{r:.8});}// 機内誌
-  }
-  if(near!==false){
-    for(let i=1;i<n;i++) B(x-W/2+i*w,.76,z+.08,.045,.46,.48,cols.head,{r:.7,m:.1});
-    B(x-W/2,.72,z+.02,.075,.12,.46,cols.head,{r:.7,m:.1});
-    B(x+W/2,.72,z+.02,.075,.12,.46,cols.head,{r:.7,m:.1});}}
-
-SCN.cabin=(a)=>{
-  const cls=a[0]||'economy', col=a[1]||'K', skk=a[2]||'night', sk=SKYSET[skk]||SKYSET.night;
-  const E=cls==='economy', Jb=cls==='business', F=cls==='first';
-  const cols=E?{wall:0xc2bfb8,floor:0x27323f,runner:0x1e2733,seat:0x2b4258,head:0x22384c,bin:0xcbc8c1,light:0x9fc8ff,shade:0xb9b5ad,pitch:.82}
-         :Jb?{wall:0xcbc8c0,floor:0x1e2a37,runner:0x18222d,seat:0x1f3346,head:0x16283a,bin:0xd2cfc7,light:0xbfe0ff,shade:0xc2beb6,pitch:1.9}
-             :{wall:0xc0b399,floor:0x33281e,runner:0x271e16,seat:0x6b4a2e,head:0x513521,bin:0xc4b89f,light:0xffd9a0,shade:0xbcae93,pitch:2.5};
-  const IFE=screenM(ifeCanvas(),{e:E?.75:.85,r:.22});
-  env({bg:sk.sky,fog:false,hs:sk.sky===0x05080f||sk.sky===0x050812?0x5a6a88:sk.sky,
-       hg:0x20242c,hi:sk.hi,sc:sk.sc,si:sk.si,sp:sk.sp,
-       sr:14,sf:90,ex:sk.ex,ei:sk.ei===undefined?.24:sk.ei,shadow:true,bloom:.16,bth:.97});
-  const len=E?30:26;
-  outside(sk);
-  cabinShell(len,cols,sk);
-  const X=COLX[cls]||COLX.economy;
-  if(E){
-    for(let i=-2;i<13;i++){const z=-i*.82, nr=i<6;
-      seatBlock(-1.87,z,3,.48,cols,IFE,nr); seatBlock(0,z,4,.48,cols,IFE,nr); seatBlock(1.87,z,3,.48,cols,IFE,nr);}
-  }else if(Jb){
-    for(let i=-1;i<8;i++){const z=-i*1.9;
-      [[-2.40,1],[-0.80,-1],[0.80,1],[2.40,-1]].forEach(p=>{
-        const x=p[0],sd=p[1];
-        B(x,.17,z,1.06,.34,1.86,cols.bin,{sh:true,rec:true,r:.6});        // 台座
-        B(x,1.00,z+.96,1.06,1.60,.12,cols.bin,{sh:true,rec:true,r:.6});   // 後ろの壁
-        B(x+sd*.53,.92,z+.1,.09,1.34,1.70,cols.bin,{rec:true,r:.65});     // 仕切り
-        B(x,.50,z-.15,.88,.18,1.36,cols.seat,{sh:true,r:.95,tex:['fabric',3,4]}); // 座面
-        B(x,.95,z+.60,.88,.82,.18,cols.seat,{sh:true,r:.95,tex:['fabric',3,3]});  // 背もたれ
-        B(x,1.40,z+.56,.72,.26,.20,cols.head,{sh:true,r:.9,tex:['fabric',2,1]});  // ヘッドレスト
-        B(x,.38,z-.64,.84,.42,.44,cols.seat,{sh:true,r:.95,tex:['fabric',2,2]}); // オットマン
-        B(x,1.02,z-.84,.80,.50,.04,0x12171f,{r:.4});                      // モニタ枠
-        plate(x,1.02,z-.815,.74,.44,IFE);                                 // 大型モニタ
-        B(x,.62,z-.84,.74,.22,.05,0x9aa0a8,{m:.5,r:.4});                   // 収納の扉
-        B(x-sd*.48,.78,z-.5,.14,.22,.70,cols.bin,{r:.6});                 // サイドテーブル
-        B(x-sd*.48,.90,z-.5,.16,.03,.68,0x8e959e,{m:.5,r:.3});});}         // 天板
-  }else{
-    for(let i=-1;i<6;i++){const z=-i*2.5;
-      [[-2.42,1],[-0.82,-1],[0.82,1],[2.42,-1]].forEach(p=>{
-        const x=p[0],sd=p[1];
-        B(x,.16,z,1.14,.32,2.34,cols.bin,{sh:true,rec:true,r:.55});       // 台座
-        B(x,.86,z+1.20,1.14,1.52,.14,cols.bin,{sh:true,rec:true,r:.55});  // 後壁
-        B(x+sd*.57,.80,z+.2,.11,1.38,1.90,cols.bin,{rec:true,r:.6,tex:['wood',1,3]});// 個室の壁
-        B(x-sd*.57,.62,z+.7,.11,1.02,.90,cols.bin,{rec:true,r:.6,tex:['wood',1,2]}); // ドア側の壁
-        B(x,.52,z-.30,.96,.20,1.60,cols.seat,{sh:true,r:.9,tex:['fabric',3,5]});  // 座面
-        B(x,1.02,z+.72,.96,.96,.20,cols.seat,{sh:true,r:.9,tex:['fabric',3,3]});  // 背もたれ
-        B(x,1.56,z+.66,.78,.30,.22,cols.head,{sh:true,r:.85,tex:['fabric',2,1]});
-        B(x,.36,z-1.00,.92,.46,.44,0xd8c49a,{sh:true,r:.8,tex:['fabric',2,2]});   // オットマン
-        B(x,1.16,z-1.19,.92,.58,.04,0x12171f,{r:.4});                     // モニタ枠
-        plate(x,1.16,z-1.165,.84,.50,IFE);                                // 大型モニタ
-        B(x,.66,z-1.19,.86,.26,.05,0xb49a74,{r:.5,tex:['wood',2,1]});      // モニタ下の棚
-        B(x-sd*.46,.80,z-.7,.28,.10,.62,0xc8a877,{r:.45,tex:['wood',2,2]});       // サイドテーブル
-        B(x+sd*.52,1.18,z+.5,.03,.34,.52,0xe8dcc4,{r:.5});});}                    // 読書灯まわり
-    lamp(-1.6,2.34,-1,0xffc98a,12,6); lamp(1.6,2.34,-1,0xffc98a,12,6);
-    lamp(-1.6,2.34,-6,0xffc98a,12,6); lamp(1.6,2.34,-6,0xffc98a,12,6);}
-  /* 乗務員と乗客 */
-  if(skk!=='ground'){
-    const ca=ppl(0,-3.2,0x8e2b3e,Math.PI,true);
-    tick(t=>{ca.position.z=-3.2+Math.sin(t*.22)*2.6;});
-    if(E){ppl(X.C!==undefined?-1.39:0,-1.64,0x4a5a6e,Math.PI);}
-  }
-  const dark=sk.hi<.55, lv=F?.46:(Jb?.72:1);   // 個室はランプが壁に近いので弱める
-  lamp(0,2.3,-1.0,0xbfd8ff,(dark?44:40)*lv,13);
-  lamp(0,2.3,-5.0,0xbfd8ff,(dark?38:34)*lv,13);
-  lamp(0,2.3,-9.5,0xbfd8ff,(dark?32:30)*lv,13);
-  if(dark){lamp(0,2.3,-14,0xbfd8ff,24*lv,12); lamp(0,1.9,2.2,0xa8c4ee,20*lv,8);}
-  /* 読書灯 */
-  const rl=[];
-  for(let i=0;i<(E?8:4);i++){const z=-i*(E?2.5:5);
-    rl.push([-1.9,2.42,z,.1,.04,.1]); rl.push([1.9,2.42,z,.1,.04,.1]);}
-  INST('sph',0xffe0a8,{e:2.4},rl);
-  /* カメラ：選んだ座席の位置に座る（地上では通路から客室を見渡す） */
-  if(skk==='ground'){
-    const z0=F?5.0:(Jb?4.2:3.4);
-    setCam(0,1.55,z0,0,-.04,62); camFn=(t,b)=>{b.z=z0-Math.sin(t*.12)*1.1;};
-  }else{
-    const cx=X[col]!==undefined?X[col]:(X.K||2.1);
-    if(E){
-      const yaw=cx<-0.9?-0.26:(cx>0.9?0.26:0.05);
-      setCam(cx,1.48,0.12,yaw,-0.06,62);
-    }else{
-      /* 自分の個室に座った視点。正面に大型モニタ、窓側に少し顔を向ける。 */
-      const win=Math.abs(cx)>2;
-      const yaw=win?(cx>0?-0.13:0.13):(cx>0?-0.07:0.07);
-      setCam(cx,F?1.40:1.36,F?0.40:0.30,yaw,-0.07,64);
-      camFn=(t,b)=>{b.yaw=yaw+Math.sin(t*.07)*0.05;};
+  ground:{sky:0x3f6898,sc:0xffeccf},dusk:{sky:0xc8743a,sc:0xffb066},
+  night:{sky:0x05080f,sc:0x6f86b8},star:{sky:0x050812,sc:0x7f93c8},
+  predawn:{sky:0x1d2e52,sc:0x9fb0e0},dawn:{sky:0xdd8347,sc:0xffb270},day:{sky:0x5e9ad8,sc:0xffffff}
+};
+/* 視線と雲層の交点を空間ノイズに投影。翼は機体固定、雲と地上だけが後方に流れる。 */
+const airNoise=(()=>{
+  const bytes=new Uint8Array(256*256);
+  let seed=1629;
+  for(let i=0;i<bytes.length;i++){seed=(Math.imul(1664525,seed)+1013904223)>>>0; bytes[i]=seed>>>24;}
+  const tex=new THREE.DataTexture(bytes,256,256,THREE.RedFormat);
+  tex.wrapS=tex.wrapT=THREE.RepeatWrapping;
+  tex.minFilter=THREE.LinearMipMapLinearFilter; tex.magFilter=THREE.LinearFilter;
+  tex.generateMipmaps=true; tex.needsUpdate=true;return tex;
+})();
+function outside(sky){
+  const weather={
+    ground:[0x101936,0x596281,0xf9b485,0x28374a,.035],
+    day:[0x12468d,0x8dcdfc,0xfffaf2,0x7994b7,.35],
+    dawn:[0x1c3864,0xff9875,0xffe6ae,0x736c91,.085],
+    dusk:[0x232552,0xff7446,0xffbc75,0x4d405f,.043],
+    predawn:[0x070e36,0xf29583,0xffbeb1,0x352a59,-.015],
+    night:[0x030818,0x455789,0x8297bb,0x141d3e,.19],
+    star:[0x020419,0x555686,0x909ac8,0x101632,.22]
+  };
+  const [top,horizon,light,shade,sunY]=weather[sky],night=['star','night','predawn','ground'].includes(sky);
+  const M=new THREE.ShaderMaterial({
+    uniforms:{field:{value:airNoise},time:{value:0},skyTop:{value:new THREE.Color(top)},
+      haze:{value:new THREE.Color(horizon)},mist:{value:new THREE.Color(light)},low:{value:new THREE.Color(shade)},
+      dark:{value:night?1:0},sunY:{value:sunY}},
+    side:THREE.BackSide,depthWrite:false,
+    vertexShader:`varying vec3 v;
+      void main(){v=position; gl_Position=projectionMatrix*vec4(mat3(viewMatrix)*position,1.);gl_Position.z=gl_Position.w;}`,
+    fragmentShader:`uniform sampler2D field;
+      uniform vec3 skyTop,haze,mist,low;
+      uniform float time,dark,sunY;
+      varying vec3 v;
+      float n(vec2 p){return texture2D(field,p/256.).r;}
+      float noise(vec2 p){
+        vec2 f=fract(p);return n(floor(p)+.5+f*f*(3.-2.*f));
+      }
+      float fbm(vec2 p){
+        float sum=0.,a=.54;
+        for(int i=0;i<6;i++){
+          sum+=a*noise(p);p=mat2(1.8,1.1,-1.1,1.8)*p+vec2(12.85,39.);a*=.48;
+        }
+        return sum;
+      }
+      void main(){
+        vec3 d=normalize(v);
+        vec3 sun=normalize(vec3(.99,sunY,-.21));
+        float h=d.y+.024;
+        float sunD=length(d-sun);
+        float glow=exp(-sunD*3.5);
+        vec3 sky=mix(skyTop,haze,exp(-max(0.,h)*5.2));
+        sky+=mist*glow*(1.35-dark);
+        if(h>0.){
+          vec2 p=d.xz/(h+.035);
+          float streak=fbm(p*vec2(2.,8.)+time*.01);
+          sky=mix(sky,mist,smoothstep(.52,.77,streak)*.32);
+          float stars=n(floor(p*60.)+.5);
+          sky+=dark*step(.995,stars)*smoothstep(.11,.28,h)*(1.-smoothstep(.04,.22,length(fract(p*60.)-.5)));
+          sky+=mist*(3.*exp(-19.*sunD)+9.*(1.-smoothstep(.016,.018,sunD)));
+        }else{
+          vec2 p=4.5*d.xz/(.028-h);p.y-=time*.35;
+          float bank=fbm(p*.28)+.25*fbm(p*1.6);
+          float f=fbm(p+bank*3.);
+          float relief=clamp(.67+3.8*(f-fbm(p+bank*3.+vec2(.16,-.03))),0.,1.);
+          float top=smoothstep(.32,.77,bank+.24*(f-.5));
+          vec3 deck=mix(low,mist,(.13+.87*relief)*top*(1.-dark*.48));
+          deck+=mist*glow*top*top;
+          sky=mix(haze,deck,1.-exp(7.*h));
+        }
+        gl_FragColor=vec4(sky,1.);
+        #include <tonemapping_fragment>
+        #include <colorspace_fragment>
+      }`
+  });
+  tmpMats.push(M);
+  const dome=new THREE.Mesh(GEO.sph,M);dome.renderOrder=-5;dome.frustumCulled=false;root.add(dome);
+  tick(t=>M.uniforms.time.value=t);
+  if(sky==='ground'){
+    FL(0,-4.8,0,430,430,0x3b434e,{tex:['asphalt',55,55]});
+    for(const s of [-1,1]){
+      B(s*85,0,0,14,12,140,0x364457,{tex:['panel',22,3]});
+      for(let i=-12;i<=12;i++){
+        B(s*77.98,2,6*i,.06,2,5,i%5===0?0x354262:0xffdb93,{e:i%5===0?.1:1.4});
+        SP(s*32,-4.6,4*i,.11,0x65a6ff,{e:3.4});
+      }
+      B(s*14,-4.77,0,.17,.03,120,0xf2bb4f);
     }
-  }};
+  }
+  // 主翼の断面を翼端へ絞り、スラット、スポイラー、後縁フラップを塗り分ける。
+  const skin=screenM(paint(1536,768,(g,W,H)=>{
+    const grad=g.createLinearGradient(0,0,0,H);
+    ['#596677','#d7dfeb','#adbacc','#e4e8ec','#8894a2'].forEach((c,i)=>grad.addColorStop(i/4,c));
+    g.fillStyle=grad;g.fillRect(0,0,W,H);
+    g.strokeStyle='#536471';g.lineWidth=2;
+    for(const y of [92,137,516,602,725]){g.beginPath();g.moveTo(0,y);g.lineTo(W,y);g.stroke();}
+    for(let x=0;x<W;x+=125){g.strokeRect(x,137,125,379);g.strokeRect(x,602,125,123);}
+    g.strokeStyle='#394553';g.lineWidth=6;g.strokeRect(-8,164,867,320);
+    g.font='bold 32px Arial';g.fillStyle='#364353';g.fillText('NO STEP',214,564);
+  }),{e:night?.04:.1,m:.24,r:.34,side:2});
+  for(const s of [-1,1]){
+    const p=[],idx=[],uv=[];
+    const span=[[2.98,-.68,-3,5.8],[9,-.24,-.38,5.83],[19,.22,4,7],[27,1.58,7.9,9.22],[28,1.91,8.44,9.45]];
+    for(let i=0;i<span.length;i++)for(let j=0;j<=10;j++){
+      const [x,y,front,back]=span[i],v=j/10;
+      p.push(x*s,y+.033*(back-front)*Math.sin(v*Math.PI),front+(back-front)*v);uv.push(x/28,1-v);
+      const k=i*11+j;if(i&&j)idx.push(k-12,k-11,k,k-12,k,k-1);
+    }
+    const geo=new THREE.BufferGeometry();
+    geo.setAttribute('position',new THREE.Float32BufferAttribute(p,3));
+    geo.setAttribute('uv',new THREE.Float32BufferAttribute(uv,2));geo.setIndex(idx);geo.computeVertexNormals();
+    tmpGeos.push(geo);root.add(new THREE.Mesh(geo,skin));
+    const tip=new THREE.Shape();
+    tip.moveTo(8.36,1.9);tip.lineTo(10.56,4.2);tip.lineTo(11.16,4.2);tip.lineTo(9.45,1.9);tip.closePath();
+    const fin=new THREE.ShapeGeometry(tip);tmpGeos.push(fin);
+    const end=new THREE.Mesh(fin,mat(0x115069,{side:2,r:.28,e:.18}));end.rotation.y=-Math.PI/2;end.position.x=28*s;root.add(end);
+    for(let i=0;i<2;i++)B(27.995*s,3.2+i*.29,9.99+i*.23,.044,.121,1.36,0xf9c879,{rx:-.37,e:.55});
+    const blink=SP(s*28,1.92,8.46,.082,s>0?0x45ffb2:0xff3131,{e:5});
+    tick(t=>blink.scale.setScalar(t%2<.1?.32:.15));
+    mk('sph',s*8.6,-1.43,-1.19,2.25,2.34,4.48,0x426581,{r:.3,m:.52});
+  }
+}
+function cabinShell(cols,pitch,night){
+  const len=22.4,mid=-3.2;
+  const {wall,bin,light}=cols;
+  FL(0,0,mid,6.4,len,cols.floor,{r:.98,tex:['carpet',8,25]});
+  const panel=new THREE.Shape();
+  panel.moveTo(-.402,-.42);panel.lineTo(.402,-.42);panel.lineTo(.402,.46);panel.lineTo(-.402,.46);panel.closePath();
+  const hole=new THREE.Path();hole.absellipse(0,0,.218,.291,0,Math.PI*2,true);panel.holes.push(hole);
+  const sidePanel=new THREE.ShapeGeometry(panel,22);tmpGeos.push(sidePanel);
+  const ring=new THREE.RingGeometry(.897,1,48),cove=new THREE.CylinderGeometry(.5,.583,1,48,1,true);
+  tmpGeos.push(ring,cove);
+  // 沈み込んだ二重の窓枠
+  const detail=(geo,x,y,z,sx,sy,sz,ry,c)=>{
+    const m=new THREE.Mesh(geo,mat(c,{side:2,r:.51}));
+    m.position.set(x,y,z); m.rotation.y=ry;m.scale.set(sx,sy,sz);root.add(m);return m;
+  };
+  B(0,2.64,mid,3.24,.11,len,wall,{r:.58});
+  for(const s of [-1,1]){
+    const a=-s*Math.PI/2,x=s*3;
+    B(x,.416,mid,.12,.836,len,wall);
+    B(x,1.92,mid,.12,.47,len,wall);
+    B(s*2.91,.148,mid,.04,.29,len,cols.floor);
+    for(let i=-9;i<19;i++){
+      const z=.8*i*-1;
+      detail(sidePanel,s*2.94,1.25,z,1,1,1,a,wall);
+      detail(ring,s*2.934,1.25,z,.239,.319,1,a,bin);
+      const m=detail(cove,s*2.995,1.25,z,.502,.121,.374,0,wall);m.rotation.z=a;
+      detail(ring,s*3.048,1.25,z,.192,.255,1,a,0x455768);
+      if(Math.abs(i)>1&&(i+22+s)%(night?3:9)===0)
+        detail(GEO.pl,s*3.067,1.25,z,.406,.552,1,a,bin);
+    }
+    // 天井をなだらかな曲線で側壁につなぐ
+    const pts=[[.81,2.57],[1.06,2.54],[1.63,2.53],[1.96,2.47],[2.42,2.34],[2.72,2.15],[2.97,1.67]];
+    for(let i=1;i<pts.length;i++){
+      const [x0,y0]=pts[i-1],[x1,y1]=pts[i];
+      B(s*(x0+x1)/2,(y0+y1)/2,mid,Math.hypot(x1-x0,y1-y0)+.01,.047,len,i===1?light:wall,
+        {rz:s*Math.atan2(y1-y0,x1-x0),e:i===1?1.8:0});
+    }
+    const aisle=pitch<1?1.128:1.59;
+    FL(s*aisle,.002,mid,pitch<1?.34:.485,len,cols.runner,{tex:['carpet',1,24]});
+    for(const dx of [-1,1])FL(s*aisle+dx*(pitch<1?.146:.21),.005,mid,.013,len,light,{e:.39});
+    B(s*2.8,1.855,mid,.24,.04,len,light,{e:1.62});
+    B(s*1.77,2.423,mid,.096,.05,len,light,{e:2});
+    for(let i=-4;i<10;i++){
+      const z=-1.6*i;
+      roundBox(s*2.337,2.117,z,.987,.425,1.59,.12,bin,{rz:-s*.245,r:.48});
+      roundBox(s*2.216,1.935,z-.04,.32,.048,1.52,.02,wall,{rz:-s*.245});
+      roundBox(s*1.867,2.14,z,.031,.055,.267,.014,0x6a737d,{rz:-s*.245,m:.45});
+      B(s*1.85,2.145,z,.012,.019,.196,0xc0c6cb,{m:.4});
+      roundBox(s*.416,2.438,z,.827,.278,1.59,.094,bin,{r:.55});
+      for(const dz of [-.32,-.19,.19,.32])CY(s*2.239,1.909,z+dz,.043,.008,Math.abs(dz)>.2?0x525866:0xffe9c1,{e:1.36});
+    }
+  }
+  for(const z of [7.94,-14.34]){
+    B(0,1.32,z,6.08,2.64,.12,wall);
+    for(const s of [-1,1]){
+      const x=s*(pitch<1?1.13:1.59);
+      for(let i=0;i<21;i++)CY(x-.45+i*.045,1.07,z-Math.sign(z)*.127,.039,2.14,i%2?0x30425d:0x465671);
+      screen(x,2.25,z-Math.sign(z)*.075,.38,.12,signTex('EXIT',{fg:'#ffffff',bg:'#991b27'}),{ry:z>0?Math.PI:0,e:1.8});
+    }
+    screen(0,1.69,z-Math.sign(z)*.082,1.08,.196,signTex('SKYORIENT',{bg:'#0b273d',fg:'#ffe0ac',fs:69,w:800,h:144}),{ry:z>0?Math.PI:0,e:.63});
+  }
+}
+function cabinSeat(x,z,w,cols,pitch,sd){
+  const E=pitch<1,F=pitch>2,trim=F?0xcea768:0x8fa8b5;
+  const fabric={tex:['fabric',2,2],r:.92,bs:.009},veil={tex:['wood',2,3],r:.36};
+  const seat=cols.seat,back=z+(E?.203:F?.758:.54);
+  const seatWidth=E?w-.032:w-.24;
+  const bodyX=E?x:x-sd*.069;
+  const rb=roundBox;
+  rb(bodyX,.456,back-(E?.243:.41),seatWidth,.167,E?.488:.83,.063,seat,fabric);
+  rb(bodyX,.185,back-.22,seatWidth*.82,.377,.38,.048,0x18222d,{r:.6});
+  rb(bodyX,.9,back,seatWidth,.928,E?.127:.164,.061,seat,{...fabric,rx:.099});
+  const pillow=E?.359:seatWidth*.7;
+  rb(bodyX,1.265,back-.042,pillow,.281,.145,.067,cols.head,fabric);
+  rb(bodyX,1.366,back-.035,pillow*.8,.109,.157,.045,F?0xffe3b9:0xe1e5e3,{...fabric,rx:.07});
+  for(const side of [-1,1]){
+    rb(bodyX+side*(pillow/2-.016),1.254,back-.077,.081,.255,.177,.04,cols.head,{...fabric,ry:-side*.31});
+    rb(bodyX+side*(seatWidth*.432),.884,back-.07,E?.059:.104,.615,.146,.028,seat,{...fabric,rx:.099});
+    rb(bodyX+side*(seatWidth*.496),.637,back-(E?.251:.37),E?.053:.098,.08,E?.474:.679,.022,cols.head,{r:.47});
+  }
+  if(E){
+    rb(x,.865,back+.085,.397,.737,.05,.022,cols.bin,{rx:.092});
+    rb(x,.784,back+.121,.377,.231,.04,.019,0xa5afbb,{r:.45});
+    rb(x,.79,back+.144,.352,.201,.012,.005,0xc8cbd1);
+    rb(x,.873,back+.157,.039,.053,.017,.006,0x636b70,{m:.5});
+    B(x,.615,back+.126,.206,.116,.011,0xd7ab5f);
+    rb(x,.536,back+.148,.362,.131,.023,.011,seat,fabric);
+  }else{
+    const wood=F?0x784a2f:0x394e60,top=F?1.53:1.35;
+    const shellZ=z+pitch*.49;
+    rb(x,top/2,shellZ,1.211,top,.115,.055,cols.bin,{r:.51});
+    rb(x,top-.031,shellZ,1.169,.025,.12,.011,trim,{m:.52});
+    const length=F?1.38:1.09, divider=F?1.37:1.19;
+    rb(x+sd*.553,divider/2,shellZ-length/2,.107,divider,length,.05,F?wood:cols.bin,F?veil:{r:.38});
+    rb(x+sd*.553,divider-.025,shellZ-length/2,.115,.014,length-.043,.006,trim,{m:.48});
+    rb(x-sd*.56,.48,z+.58,.103,.96,F?1.13:.725,.049,cols.bin);
+    rb(x+sd*.411,.34,z-.166,.327,.674,1.021,.069,wood,veil);
+    rb(x+sd*.411,.694,z-.166,.332,.066,1.045,.029,F?0xbb8961:0x848d96,F?veil:{r:.35});
+    rb(x+sd*.411,.733,z-.127,.14,.016,.236,.007,0x1c2737);
+    for(let i=-1;i<=1;i++)CY(x+sd*.411,.743,z-.114+i*.047,.013,.005,0x8ce2f6,{e:1.46});
+    const front=z-pitch*.51;
+    rb(x,.944,front+.068,1.091,F?1.163:.854,.082,.039,wood,veil);
+    rb(x,.628,front+.124,.936,.081,.202,.038,wood,veil);
+    rb(x,.348,front+.234,.792,.4,.328,.052,seat,fabric);
+    rb(x,.392,back-.45,.391,.414,.49,.096,seat,fabric);
+    rb(bodyX,.787,back-.213,.465,.338,.146,.07,F?0xf2cf9f:0x678998,{...fabric,rx:.3,rz:.08});
+    const lx=x+sd*.439,lz=z-.512;
+    CY(lx,.872,lz,.016,.308,trim,{m:.71});
+    CY(lx,.741,lz,.087,.025,trim,{m:.6});
+    if(F){
+      CY(lx,1.067,lz,.114,.243,0xffdda3,{e:1.22,r:.69});
+      for(const y of [.947,1.186])CY(lx,y,lz,.116,.014,trim,{m:.5});
+    }else{
+      CY(lx,1.028,lz,.05,.118,0xb4bec5,{rx:.96,m:.63});
+      CY(lx,.993,lz+.049,.044,.012,0xffe1b1,{rx:.96,e:1.9});
+    }
+  }
+  const wy=E?1.107:F?1.139:1.058;
+  const wz=E?back+.148:z-pitch*.51+.15;
+  const ww=E?.328:F?.899:.749;
+  rb(x,wy,wz,ww+.047,ww*.5625+.046,.03,.014,0x080f19,{r:.25,m:.4});
+  plate(x,wy,wz+.016,ww,ww*.5625,flightScreen);
+  CY(x+ww*.416,wy-ww*.281-.012,wz+.016,.004,.002,0x81fff3,{e:1.4,rx:Math.PI/2});
+}
+let flightScreen=null,cabinMode='aisle',pickView=null;
+SCN.cabin=([cls,col,sky])=>{
+  const E=cls==='economy',F=cls==='first',night=['star','night','predawn'].includes(sky);
+  const pitch=E?.82:F?2.5:1.9;
+  const cols={wall:F?0xe4d5bd:0xe5e9ec,bin:F?0xd7c5a9:0xd8dde4,light:F?0xffdda2:night?0x839dfa:0xc2e5ff,
+    seat:E?0x386c89:F?0x946446:0x23667a,head:E?0x20415c:F?0x62432e:0x204058,
+    floor:F?0x59483d:0x273244,runner:F?0x766452:0x3b4c61};
+  const amber=['dawn','dusk'].includes(sky),sk=SKYSET[sky];
+  env({bg:sk.sky,fog:false,hs:night?0x91a4f3:0xfffaff,hg:night?0x544e72:0xada3a2,
+    hi:night?1.1:1.35,sc:sk.sc,si:night?.15:amber?1.12:.88,sp:[23,11,-3],ex:1.04,
+    ei:night?.31:.48,shadow:false,bloom:.19,bth:.9});
+  outside(sky);
+  flightScreen=screenM(ifeCanvas(),{e:night?.75:1,r:.39});
+  const start=root.children.length;
+  cabinShell(cols,pitch,night);
+  const X=COLX[cls];
+  for(let i=-Math.floor(7/pitch);i<=Math.floor(12.8/pitch);i++){
+    const z=-i*pitch;
+    for(const x of Object.values(X)){
+      const sd=Math.sign(x)*(Math.abs(x)>1?-1:1);
+      cabinSeat(x,z,E?.48:1.09,cols,pitch,sd);
+    }
+  }
+  batchParts(root.children.slice(start));
+  const side=X[col]<0?-1:1;
+  for(const z of [-9,-3,2,6])lamp(0,2.05,z,F?0xffce8c:night?0x7389f8:0xe9f6ff,night?1.8:3,6);
+  if(amber||F)lamp(2.695,1.54,-.51,0xffbd72,F?.46:.27,2.1);
+
+  pickView=mode=>{
+    cabinMode=mode;camFn=null;
+    const x=X[col]??X.K;
+    if(mode==='wing'){
+      setCam(side*2.938,1.27,0,-side*(Math.PI/2+.108),-.099,55);
+    }else if(mode==='seat'){
+      setCam(x,1.23,E?.044:F?.418:.239,Math.abs(x)>2?-side*.092:0,E?-.221:-.134,66);
+    }else{
+      setCam(side*(E?1.126:1.59),E?1.64:F?1.835:1.72,E?-4.34:F?-4.92:-4.06,Math.PI+side*(F?.238:.105),F?-.244:-.167,66);
+    }
+    document.querySelectorAll('#views button').forEach(b=>b.setAttribute('aria-pressed',b.dataset.mode===mode));
+  };
+  for(const [mode,label] of [['aisle','通路'],['seat','座席'],['wing','窓の外']]){
+    const b=document.createElement('button');b.dataset.mode=mode;b.textContent=label;
+    b.onclick=()=>pickView(mode);document.getElementById('views').appendChild(b);
+  }
+  pickView(cabinMode);
+};
 
 /* ---------- 9. ドバイ乗継コンコース ---------- */
 SCN.transit=()=>{
@@ -3045,7 +3901,7 @@ SCN.transit=()=>{
   B(11.3,1.42,-6,.16,.1,26,0x39424f,{m:.5,r:.4}); B(14.7,1.42,-6,.16,.1,26,0x39424f,{m:.5,r:.4});
   const cc=[0x8c3f4a,0x2f5f8a,0x3f6d52,0x6b4a7a,0x8a7340,0xcfcfcf];
   for(let i=0;i<10;i++) ppl(-9+i*2.2,-4-((i*3)%16),cc[i%6],Math.PI*(i%2));
-  for(let i=0;i<3;i++){const g=ppl(13,4-i*7,cc[i%6],Math.PI);
+  for(let i=0;i<3;i++){const g=ppl(13,4-i*7,cc[i%6],Math.PI);g.userData.moving=true;
     tick(t=>{g.position.z=((4-i*7-t*1.6)%26+26)%26-14;});}
   suitcase(-3,0,-2,0x2f5f8a,.3); suitcase(5,0,-7,0x7a3a3a,-.2);
   cart(-17,2,.6); bin(-19,0); bin(19,0);
@@ -3358,17 +4214,32 @@ SCN.hotel=()=>{
   camFn=(t,b)=>{b.yaw=0.17+Math.sin(t*.05)*0.09;};};
 
 /* ============================================================ 切替API */
+let screenTurn='';
+function syncScreen(){
+  if(!flightScreen)return;
+  const key=S.cabin?S.cabin.code+'-'+S.cabin.turn:'preview';
+  if(screenTurn===key)return;
+  screenTurn=key;
+  flightScreen.map.image=ifeCanvas();flightScreen.map.needsUpdate=true;
+}
 function set(id){
-  if(id===curKey)return; curKey=id;
-  const a=String(id).split('|'), f=SCN[a[0]]||SCN.title;
-  clearScene(); f(a.slice(1));
-  const vl=document.getElementById('vload'); if(vl)vl.style.display='none';}
-window.V={ok:true,set,
-  label(t){const e=document.getElementById('vlabel');if(e)e.textContent=t||'';},
-  _scene:SC3,_cam:camera,_fly(x,y,z,yw,pt){base.x=x;base.y=y;base.z=z;base.yaw=yw||0;base.pitch=pt||0;camFn=null;}};
-set((window.S&&S.view)||'title');
-/* 3Dの準備が整う前に描かれていたカードを描き直す（絵文字アート→スリムバー化） */
-if(window.scene&&window.S&&S.lastScene) window.scene(S.lastScene);
+  if(id===curKey){syncScreen();return;}
+  const a=String(id).split('|'),building=a[0]==='cabin';
+  if(!curKey.startsWith('cabin|'))cabinMode='aisle';
+  if(building&&S.cabin&&(!curKey.startsWith('cabin|')||curKey.endsWith('|ground')))cabinMode='seat';
+  curKey=id;lastTouch=0;
+  host.classList.toggle('cabin',building);
+  clearScene();(SCN[a[0]]||SCN.title)(a.slice(1));
+  screenTurn=S.cabin?S.cabin.code+'-'+S.cabin.turn:'preview';
+  batchParts(passengers.filter(g=>!g.userData.moving));passengers=[];
+  resizeView();
+  document.getElementById('vload').style.display='none';
+  host.classList.add('ready');
+}
+window.V={ok:true,set};
+set(S.view||'title');
+requestAnimationFrame(loop);
+offerTour();
 }
 </script>
 
