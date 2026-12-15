@@ -9,7 +9,9 @@ AIモデル: Claude Opus 5 (Claude Code)
   機内でのいろいろな活動とか、工夫して面白くしてほしい
   （追加）各場面を3Dで体験できるビジュアルなゲームにしたい。
   （追加）外部ライブラリを使っても、HTMLだけで動いて、GitHub Pagesで動くならいい
+  （追加）ラウンジや飛行機の中での行動もアニメーションするともっと良い
 AIのアプローチ:
+  - 行動ごとに再生位置から手元や道具の姿勢を計算する。見学、シーク、再生は旅程の状態から独立させた。
   - 旅程を 13 のフェーズに分解したフェーズ駆動エンジン（go(name) で遷移、タイムラインで進捗可視化）。
   - 総予算 50 万円から運賃を引く設計にして「ファースト＝快適だが現地で使える金が消える」という
     トレードオフを成立させ、3クラスの差を特典・待ち時間・座席・睡眠品質・優先搭乗・ラウンジ・
@@ -302,6 +304,9 @@ body:has(#view.large){overflow:hidden}
 #journal{box-shadow:none;background:none}
 footer{color:#93a8ba}
 body.home #view:not(.large){position:relative;height:61svh;min-height:310px;max-height:900px}
+@media(min-width:761px){
+  body.home.tour #view:not(.large){height:clamp(300px,calc(100svh - 292px),61svh)}
+}
 body.home #vgrad{background:linear-gradient(#020d2070,transparent 23%,transparent 72%,#081622b0 94%,#081622)}
 body.home #app{max-width:1240px;padding:0 5% 24px}
 body.home :is(#hud,#tl,#journal,footer),body.booking :is(#hud,#tl,#journal){display:none}
@@ -4494,6 +4499,7 @@ function playFilm(kind,label,manual=false,button=null){
   stopFilm(true);
   if(!kind||!['lounge','cabin','transit'].includes(curKey.split('|')[0]))return;
   previousShot=[kind,label,true,button];
+  filmUI.again.textContent=!manual&&still.matches?'▷ 行動を見る':'↻ もう一度見る';
   if(!manual&&still.matches){host.classList.add('replay');return;}
   const [room,cls,col]=curKey.split('|');
   const cabin=room==='cabin',eco=cls==='economy',first=cls==='first';
@@ -5018,10 +5024,30 @@ function recline(a){
     }
   }
   const cover=chat||spa?null:quilt(base,back,leg,blanket);
-  const massager=spa?grip(back):null;
+  // 両手を肩の曲面に沿わせる。左右を交互に押し、受け手の首も少し傾ける。
+  const hands=[];
+  if(spa)for(const side of [-1,1]){
+    const hand=mount(back);
+    hand.scale.x=side;
+    const tone=0xd49c7c;
+    oval(hand,0,.022,0,.098,.056,.115,tone);
+    for(let j=0;j<4;j++){
+      const x=(j-1.5)*.021;
+      oval(hand,x,.005,.055,.022,.025,.071,tone,{rx:.54});
+      oval(hand,x,-.029,.087,.021,.067,.022,tone,{rx:-.28});
+    }
+    oval(hand,-.046,.006,.019,.027,.068,.029,tone,{rz:-.55});
+    const sleeve=mount(hand,.014,.033,-.029);
+    sleeve.rotation.set(-.27,0,-.46);
+    disc(sleeve,0,.067,0,.036,.158,tone);
+    disc(sleeve,0,.428,0,.058,.694,0x183d46,fabric);
+    disc(sleeve,0,.096,0,.06,.035,linen);
+    disc(sleeve,0,.126,0,.06,.006,brass,polish);
+    hands.push({hand,side});
+  }
   const light=filmLight(g,.55,1.77,.34,0xffdeb0,3.3,3.12);
   filmLight(g,-.387,1.19,-.211,0x76b7ff,.65,2.44);
-  const flat=a.eco?.34:spa?.53:chat?.08:a.cabin?1.47:1.18;
+  const flat=a.eco?.34:spa?.16:chat?.08:a.cabin?1.47:1.18;
   return p=>{
     const rest=ease(p,.067,.531),breath=Math.sin(14*p)*.009;
     back.rotation.x=-.091-flat*rest;
@@ -5031,7 +5057,17 @@ function recline(a){
     head.rotation.y=chat?.74+.166*Math.sin(p*16):-.039+.13*rest;
     head.rotation.x=chat?.091*Math.sin(p*29):.118+rest*.075;
     arm.rotation.x=chat?-.98*Math.abs(Math.sin(p*11)):.75+.24*rest;
-    if(massager)massager.position.set(.178,.514+.021*Math.sin(p*61),.141);
+    if(spa){
+      const reach=pulse(p,0,.204,.861,1),wave=Math.sin(p*Math.PI*10);
+      for(const {hand,side} of hands){
+        const press=side*wave;
+        hand.position.set(side*(.179+.017*press),.506+.012*press+.368*(1-reach),.13+.014*Math.cos(p*Math.PI*10));
+        hand.rotation.z=side*(-.12+.1*press);
+      }
+      head.rotation.z=.078*wave*reach;head.rotation.x=.138+.13*reach;
+      frame(a,[.698-.26*p,1.275,1.08],[0,1.041,-.144],.775,.97);
+      return;
+    }
     const dim=(spa||chat)?0:ease(p,.518,.946);
     light.intensity=3.3-2.9*dim;renderer.toneMappingExposure=a.exposure*(1-.36*dim);
     frame(a,[2.26,1.37+rest*.426,1.21-.49*rest],[0,.793-.186*rest,.013-.162*rest],1.66,2.34);
@@ -5052,7 +5088,7 @@ function stroll(a){
       frame(a,[x+.029*wave,1.702+bob,z],[x-.15*a.side,1.422,z+1.68],2.12,2.47);
     }else if(a.room==='transit'){
       const z=5-13*walk;
-      frame(a,[0,1.65+bob,z],[a.kind==='shop'?3.5:1.6*wave,1.66,z-5],6.24,7.6);
+      frame(a,[0,1.65+bob,z],[a.kind==='shop'?3.5:1.6*Math.sin(walk*5),1.66,z-5],6.24,7.6);
     }else{
       const z=-8-14.18*walk;
       frame(a,[1+.062*wave,1.59+bob,z],[-1,1.66,-38],(z+38)*(.922-.642*walk),14);
