@@ -395,16 +395,19 @@ Animation Redesign (2026-12-15):
 
     <h3>入院から退院まで通して体験するモード</h3>
     <p>症例を選ぶときに「入院から退院まで通して体験」を選ぶと、装置の操作だけでなく
-    入院・術前評価・前処置・入室・破砕・回復室・病棟観察・退院の7段階を順に進みます。</p>
+    来院（入院）・術前評価・前処置・入室・破砕・回復室・術後観察・退院の7段階を順に進みます。
+    現代の標準である<b>日帰り入院（朝来院〜夕方帰宅）</b>と、<b>1泊2日入院（翌日午前退院）</b>を切り替えられます。</p>
     <ul>
       <li><b>□ は必須、○ は任意</b>の項目です。任意を飛ばすと、その結果が後の経過に現れます。</li>
       <li>内服薬を確認すると、抗凝固薬を内服している症例ではその場で休薬を選べます。
       休薬せずに破砕すると腎被膜下血腫のリスクが跳ね上がります。</li>
       <li>検尿で尿路感染が見つかった症例を治療せずに破砕すると、術後に発熱し、
       放置すると敗血症に進みます。38℃を超えたら抗菌薬の項目が出ます。</li>
+      <li>日帰り入院中に発熱（38℃以上）・腎被膜下血腫・高度な血尿などの合併症が生じた場合は、
+      安全のため<b>自動的に1泊入院へ延長</b>されます。</li>
       <li>病棟では「時間を進める」で経過を観察します。破片が尿管を下降すると疝痛発作が起こります。
       尿をストレーナーで濾しておくと結石を回収でき、成分分析ができます。</li>
-      <li>退院時に、破砕の成績と入院中の経過をあわせた総括が出ます。</li>
+      <li>退院時に、破砕の成績と経過をあわせた総括が出ます。</li>
     </ul>
 
     <h3>操作</h3>
@@ -1353,7 +1356,8 @@ addEventListener("keyup",e=>{
 addEventListener("blur",()=>{ keyRepeat.f=keyRepeat.h=keyRepeat.sp=0; if(S){setFluoro(false); setHold(false);} });
 
 /* ---------- 症例選択 ---------- */
-let JMODE=true;   // true: 入院〜退院を通して体験 / false: 破砕装置のみ
+let JMODE=true;        // true: 入院〜退院を通して体験 / false: 破砕装置のみ
+let STAY_MODE="day";   // "day": 日帰り入院（標準） / "overnight": 1泊2日入院
 function pickCase(c){
   const real = c.comp ? JSON.parse(JSON.stringify(c)) : randomCase();
   if(JMODE){ startJourneyWith(real); }
@@ -1363,13 +1367,27 @@ function buildCaseList(){
   const el=$("caseList"); el.innerHTML="";
 
   const mt=document.createElement("div");
-  mt.className="row"; mt.style.cssText="margin:2px 0 10px;gap:6px";
+  mt.className="row"; mt.style.cssText="margin:2px 0 6px;gap:6px";
   const b1=document.createElement("button"), b2=document.createElement("button");
   b1.className="sm"; b1.style.flex="1"; b1.textContent="入院から退院まで通して体験";
   b2.className="sm"; b2.style.flex="1"; b2.textContent="破砕装置だけを操作";
-  const sync=()=>{ b1.classList.toggle("on",JMODE); b2.classList.toggle("on",!JMODE); };
+
+  const stRow=document.createElement("div");
+  stRow.className="row"; stRow.style.cssText="margin:0 0 10px;gap:6px";
+  const s1=document.createElement("button"), s2=document.createElement("button");
+  s1.className="sm"; s1.style.flex="1"; s1.textContent="日帰り入院（標準・当日夕方帰宅）";
+  s2.className="sm"; s2.style.flex="1"; s2.textContent="1泊2日入院（翌日午前退院）";
+
+  const sync=()=>{
+    b1.classList.toggle("on",JMODE); b2.classList.toggle("on",!JMODE);
+    stRow.style.display=JMODE?"flex":"none";
+    s1.classList.toggle("on",STAY_MODE==="day"); s2.classList.toggle("on",STAY_MODE==="overnight");
+  };
   b1.onclick=()=>{ JMODE=true; sync(); }; b2.onclick=()=>{ JMODE=false; sync(); };
-  sync(); mt.appendChild(b1); mt.appendChild(b2); el.appendChild(mt);
+  s1.onclick=()=>{ STAY_MODE="day"; sync(); }; s2.onclick=()=>{ STAY_MODE="overnight"; sync(); };
+  mt.appendChild(b1); mt.appendChild(b2); el.appendChild(mt);
+  stRow.appendChild(s1); stRow.appendChild(s2); el.appendChild(stRow);
+  sync();
 
   CASES.forEach(c=>{
     const d=document.createElement("div"); d.className="case";
@@ -1516,9 +1534,10 @@ function newPatient(cs){
   const pr=profFor(cs);
   return {
     cs, pr, nm:pr.nm, age:pr.age, sex:pr.sex,
+    stayPlan:STAY_MODE, extendedStay:false,
     anticoag:pr.anticoag, anticoagStopped:false,
     uti:pr.uti, utiTreated:false,
-    day:1, clock:13*60,
+    day:1, clock:8*60+30,
     done:{}, know:{},
     position:null, premed:false, coupled:false,
     hr:76, sbp:134, dbp:82, spo2:98, temp:36.5, pain:0,
@@ -1527,6 +1546,13 @@ function newPatient(cs){
     feverNoted:false, sepsis:false, analgesic:false, hematoma:false,
     outcome:null, miss:[], good:[],
   };
+}
+function isDayStay(){ return !!(P && P.stayPlan==="day" && !P.extendedStay); }
+function stepText(v){ return typeof v==="function" ? v() : v; }
+function checkExtendStay(reason){
+  if(!P || P.stayPlan!=="day" || P.extendedStay) return;
+  P.extendedStay=true;
+  jlog(`【入院延長】${reason}のため、日帰り予定から1泊入院へ切り替えました`,"b");
 }
 function addClock(m){ P.clock+=m; while(P.clock>=1440){ P.clock-=1440; P.day++; } }
 function fmtClock(){ const h=(P.clock/60)|0, m=P.clock%60;
@@ -1542,8 +1568,12 @@ function jlog(msg,cls){
    フローの定義
    ============================================================ */
 const STEPS=[
-{ id:"admit", name:"入院・術前評価", scene:"ward", clock:[1,13*60], mins:50,
-  cap:"病室。ESWL前日の入院。問診と検査で、破砕を安全に行えるかを確認する。",
+{ id:"admit",
+  name:()=>(P && P.stayPlan==="day")?"来院・術前評価":"入院・術前評価",
+  scene:"ward", clock:[1,8*60+30], mins:30,
+  cap:()=>(P && P.stayPlan==="day")
+    ?"日帰り病室。朝8時半に来院し、外来評価の確認と当日の最終チェックを行う。"
+    :"病室。当日朝に入院（1泊2日）。問診と検査で、破砕を安全に行えるかを確認する。",
   brief:"見落とすと術後に響く項目がある。必須（□）はすべて行い、任意（○）は判断して選ぶ。",
   tasks:[
   {id:"hx", l:"問診・既往歴の聴取", n:"心疾患・高血圧・出血傾向・過去の結石歴",
@@ -1577,16 +1607,16 @@ const STEPS=[
      if(COMP[c.comp].radiolucent) jlog("X線陰性結石。透視では描出されず、超音波で照準する","w"); }},
   {id:"consent", l:"説明と同意書への署名", n:"血尿・疝痛・残石・血腫・石柱などの説明",
    act(){ P.know.consent=1; jlog("合併症を説明し、同意書に署名を得た"); }},
-  {id:"npo", l:"絶食・絶飲の指示", n:"鎮静を行うため前夜から絶食",
-   act(){ jlog("21時以降は絶食、当日朝から絶飲の指示"); }},
+  {id:"npo", l:"当日の絶食・絶飲を確認", n:"鎮静・処置に備え朝食を控えているか確認",
+   act(){ jlog("朝食抜き・直前2時間絶飲が守られていることを確認"); }},
 ]},
 
-{ id:"prep", name:"術前処置", scene:"prep", clock:[2,8*60], mins:45,
+{ id:"prep", name:"術前処置", scene:"prep", clock:[1,9*60+15], mins:35,
   cap:"処置室。術衣に着替え、静脈路を確保して前投薬を行う。",
   brief:"破砕の痛みは前投薬の有無で大きく変わる。",
   tasks:[
-  {id:"npoChk", l:"絶食・絶飲の確認", n:"前夜からの絶食が守られているか",
-   act(){ jlog("絶食・絶飲が守られていることを確認"); }},
+  {id:"npoChk", l:"術前最終チェック（絶食・金属類）", n:"絶食とアクセサリー・金属類の取り外しを確認",
+   act(){ jlog("絶食および金属類を外していることを最終確認"); }},
   {id:"gown", l:"術衣に着替える", n:"金属のない衣服に",
    act(){ P.gown=true; jlog("術衣に更衣"); }},
   {id:"void", l:"排尿を済ませる", n:"処置中の尿意を避ける",
@@ -1602,7 +1632,7 @@ const STEPS=[
      jlog(`BT ${P.temp.toFixed(1)}℃ / BP ${Math.round(P.sbp)}-${Math.round(P.dbp)} / HR ${Math.round(P.hr)} / SpO₂ ${Math.round(P.spo2)}%`); }},
 ]},
 
-{ id:"intake", name:"入室・体位・カップリング", scene:"or", clock:[2,9*60+30], mins:20,
+{ id:"intake", name:"入室・体位・カップリング", scene:"or", clock:[1,10*60], mins:15,
   cap:"ESWL室。装置のテーブルに移り、衝撃波源を体に密着させる。",
   brief:"ここまでの準備が破砕の効率と安全性を決める。",
   tasks:[
@@ -1622,10 +1652,10 @@ const STEPS=[
    act(){ P.coupled=true; jlog("カップリングジェルを塗布し、気泡を排除して密着","g"); }},
 ]},
 
-{ id:"litho", name:"衝撃波破砕", scene:"or", clock:[2,9*60+50], device:true,
+{ id:"litho", name:"衝撃波破砕", scene:"or", clock:[1,10*60+15], device:true,
   cap:"", brief:"", tasks:[] },
 
-{ id:"recovery", name:"回復室", scene:"recovery", clock:null, mins:60,
+{ id:"recovery", name:"回復室", scene:"recovery", clock:null, mins:45,
   cap:"回復室。破砕直後の観察。血尿はほぼ必発で、通常は数日で消える。",
   brief:"バイタル・疼痛・初回排尿を確認する。",
   tasks:[
@@ -1633,7 +1663,8 @@ const STEPS=[
    act(){ const o=P.outcome;
      jlog(`BP ${Math.round(P.sbp)}-${Math.round(P.dbp)} / HR ${Math.round(P.hr)} / SpO₂ ${Math.round(P.spo2)}% / BT ${P.temp.toFixed(1)}℃`);
      if(o && o.hema>0.55){ P.hematoma=true;
-       jlog("血圧やや低下、側腹部の鈍痛が強い。腎被膜下血腫が疑われる","b"); } }},
+       jlog("血圧やや低下、側腹部の鈍痛が強い。腎被膜下血腫が疑われる","b");
+       checkExtendStay("腎被膜下血腫の疑い"); } }},
   {id:"rpain", l:"疼痛を評価する", n:"NRSで聴取",
    act(){ jlog(`疼痛 NRS ${P.pain.toFixed(0)}/10（破砕中の最大 ${(P.outcome?P.outcome.painPeak:0).toFixed(1)}）`); }},
   {id:"ranalg", l:"鎮痛薬を追加投与", n:"NSAIDまたはアセトアミノフェン", opt:true,
@@ -1644,7 +1675,8 @@ const STEPS=[
      jlog(h>0.7?"濃い赤色の肉眼的血尿。凝血塊もみられる":h>0.35?"肉眼的血尿あり（淡赤色）":"淡い血尿のみ",
        h>0.7?"w":"");
      if(h>0.7&&P.anticoag&&!P.anticoagStopped){
-       jlog("抗凝固薬が効いたまま破砕したため出血が遷延している","b"); } }},
+       jlog("抗凝固薬が効いたまま破砕したため出血が遷延している","b");
+       checkExtendStay("高度な血尿の遷延"); } }},
   {id:"rdrink", l:"飲水を開始し水分摂取を促す", n:"尿量を増やして破片の排出を助ける",
    act(){ P.hydrating=true; P.hydration=Math.min(1,P.hydration+0.25);
      jlog("飲水開始。1日2L以上を目標に指導","g"); P.good.push("十分な飲水を促した"); }},
@@ -1657,9 +1689,17 @@ const STEPS=[
      P.good.push("発熱に抗菌薬で対応した"); }},
 ]},
 
-{ id:"ward2", name:"病棟観察・排石", scene:"ward", clock:null,
-  cap:"病室に帰室。砕けた破片が尿とともに出てくるのを待つ。",
-  brief:"「時間を進める」で経過を観察する。疝痛や発熱が起きたら対応する。",
+{ id:"ward2",
+  name:()=>isDayStay()?"日帰り観察・排石":"病棟観察・排石",
+  scene:"ward", clock:null,
+  cap:()=>isDayStay()
+    ?"日帰り病室。夕方まで安静にして血尿・疼痛・排石を確認し、問題なければ当日帰宅する。"
+    :(P && P.extendedStay)
+      ?"病室（入院延長）。合併症のため1泊経過観察に切り替え、翌朝まで状態を確認する。"
+      :"病室（1泊2日）。砕けた破片が尿とともに出てくるのを一晩かけて観察する。",
+  brief:()=>isDayStay()
+    ?"「時間を進める」で午後〜夕方の経過を観察する。発熱や強い痛みが出たら対応し、問題なければ退院前確認へ進む。"
+    :"「時間を進める」で夜間〜翌朝の経過を観察する。疝痛や発熱が起きたら対応する。",
   tasks:[
   {id:"wstrain", l:"尿をストレーナーで濾す", n:"排出された結石を回収して成分分析へ",
    act(){ P.strainer=true; jlog("採尿時にストレーナーを使用するよう指導","g");
@@ -1676,8 +1716,10 @@ const STEPS=[
    when(){ return P.temp>=38.0 && !P.utiTreated; },
    act(){ P.utiTreated=true; P.temp=37.8;
      jlog("血液培養を採取し抗菌薬を開始","g"); P.good.push("発熱に抗菌薬で対応した"); }},
-  {id:"wimg", l:"翌日のKUB・エコーで残石を確認", n:"石柱（ステインシュトラーセ）の有無も見る",
-   when(){ return P.day>=3 || P.clock>=20*60; },
+  {id:"wimg",
+   l:()=>isDayStay()?"退院前のKUB・エコーで残石を確認":"翌朝のKUB・エコーで残石を確認",
+   n:"石柱（ステインシュトラーセ）の有無も見る",
+   when(){ return isDayStay() ? (P.day>=2 || P.clock>=14*60+30) : (P.day>=2 || P.clock>=20*60); },
    act(){ P.know.followup=1; const o=P.outcome;
      jlog(`KUB/エコー: 最大残石 ${o?o.maxDia.toFixed(1):0} mm、破片 ${o?o.frags:0} 個`);
      if(o&&o.maxDia>4) jlog("4mmを超える残石があり、追加セッションを検討","w");
@@ -1685,8 +1727,12 @@ const STEPS=[
      else jlog("明らかな残石を認めない","g"); }},
 ]},
 
-{ id:"discharge", name:"退院", scene:"discharge", clock:null, mins:30,
-  cap:"退院。再発予防とフォローアップの説明を受けて帰宅する。",
+{ id:"discharge",
+  name:()=>isDayStay()?"日帰り退院":"退院",
+  scene:"discharge", clock:null, mins:30,
+  cap:()=>isDayStay()
+    ?"夕方の日帰り退院。再発予防と緊急受診の目安の説明を受けて帰宅する（鎮静使用時は当日の運転不可）。"
+    :"退院。再発予防とフォローアップの説明を受けて帰宅する。",
   brief:"尿路結石は5年で約半数が再発する。退院時の指導が次を決める。",
   tasks:[
   {id:"dexam", l:"退院時診察", n:"発熱・疼痛・血尿の程度を確認",
@@ -1694,7 +1740,7 @@ const STEPS=[
   {id:"danal", l:"結石成分分析の結果を説明", n:"成分で再発予防の内容が変わる",
    act(){ P.know.analysis=1;
      if(P.stoneCollected) jlog(`回収した結石の成分は ${COMP[P.cs.comp].name} だった`,"g");
-     else jlog("結石を回収できなかったため成分分析ができなかった","w"); }},
+     else jlog(isDayStay()?"自宅でもストレーナーで排石を回収し、次回外来へ持参するよう説明":"結石を回収できなかったため成分分析ができなかった",isDayStay()?"":"w"); }},
   {id:"dedu", l:"再発予防の指導", n:"水分・食事・成分別の対策",
    act(){ P.know.edu=1; const c=P.cs.comp;
      jlog("1日2L以上の水分摂取を指導");
@@ -1704,7 +1750,8 @@ const STEPS=[
   {id:"dfu", l:"フォローアップを予約", n:"2〜4週後に画像で排石を確認",
    act(){ P.know.fu=1; jlog("2週間後に外来予約。KUBとエコーで残石を確認する"); }},
   {id:"drx", l:"内服薬を処方", n:"鎮痛薬と、必要なら排石促進薬",
-   act(){ jlog("頓用の鎮痛薬を処方。疼痛増悪・38℃以上の発熱・尿が出ない場合は受診するよう指導"); }},
+   act(){ jlog("頓用の鎮痛薬を処方。疼痛増悪・38℃以上の発熱・尿が出ない場合は受診するよう指導");
+     if(isDayStay() && P.outcome && P.outcome.mida>0) jlog("鎮静薬を使用したため、本日は自動車の運転を控えるよう説明","w"); }},
 ]},
 ];
 
@@ -1737,11 +1784,11 @@ function doTask(t){
 }
 function renderStep(){
   const st=STEPS[JI];
-  $("stepName").textContent=st.name;
-  $("stepBrief").textContent=st.brief;
+  $("stepName").textContent=stepText(st.name);
+  $("stepBrief").textContent=stepText(st.brief);
   $("sceneTitle").firstChild.nodeValue=sceneTitleOf(st.scene)+" ";
   $("clockTag").textContent=fmtClock();
-  $("sceneCap").textContent=st.cap;
+  $("sceneCap").textContent=stepText(st.cap);
 
   const box=$("tasks"); box.innerHTML="";
   for(const t of visibleTasks()){
@@ -1749,41 +1796,61 @@ function renderStep(){
     const done=!!P.done[t.id];
     d.className="task"+(done?" done":"")+((t.opt||t.group)?" opt":"")+(t.urgent&&!done?" urgent":"");
     d.innerHTML=`<div class="bx">${done?"✓":""}</div><div class="tx">
-      <div class="tl2">${t.l}${t.urgent&&!done?'<span class="badge">対応が必要</span>':""}</div>
-      <div class="nt">${t.n}</div></div>`;
+      <div class="tl2">${stepText(t.l)}${t.urgent&&!done?'<span class="badge">対応が必要</span>':""}</div>
+      <div class="nt">${stepText(t.n)}</div></div>`;
     if(!done) d.onclick=()=>doTask(t);
     box.appendChild(d);
   }
 
   if(st.id==="ward2"){
+    const dayMode=isDayStay();
+    const row=document.createElement("div");
+    row.className="row"; row.style.cssText="margin-top:6px;gap:6px";
     const b=document.createElement("button");
-    b.className="sm"; b.style.marginTop="6px"; b.textContent="時間を進める（2時間）";
-    b.onclick=()=>{ wardTick(120); renderStep(); };
-    box.appendChild(b);
+    b.className="sm"; b.style.flex="1";
+    b.textContent=dayMode?"時間を進める（1時間）":"時間を進める（2時間）";
+    b.onclick=()=>{ wardTick(dayMode?60:120); renderStep(); };
+    row.appendChild(b);
+    if(!dayMode && P.day===1 && P.clock>=18*60){
+      const bNight=document.createElement("button");
+      bNight.className="sm"; bNight.style.flex="1";
+      bNight.textContent="一晩休んで翌朝へ";
+      bNight.onclick=()=>{
+        const toMorning=((24*60-P.clock)+8*60+30);
+        wardTick(toMorning,true);
+        renderStep();
+      };
+      row.appendChild(bNight);
+    }
+    box.appendChild(row);
   }
 
   const ok=stepComplete();
   $("btnNext").disabled=!ok;
-  $("btnNext").textContent = JI>=STEPS.length-1 ? "退院して総括を見る" : "次へ：" + STEPS[JI+1].name;
-  $("nextHint").textContent = ok?"":"□ の項目をすべて済ませてください";
+  $("btnNext").textContent = JI>=STEPS.length-1 ? "退院して総括を見る" : "次へ：" + stepText(STEPS[JI+1].name);
+  $("nextHint").textContent = ok?"":(st.id==="ward2" && !P.know.followup)
+    ?(isDayStay()?"「時間を進める」で退院前KUB・エコーの確認へ進んでください":"「時間を進める」で翌朝の確認へ進んでください")
+    :"□ の項目をすべて済ませてください";
   renderChart(); renderTimeline();
 }
 function sceneTitleOf(s){
-  return {ward:"病室",prep:"処置室",or:"ESWL室",recovery:"回復室",discharge:"退院"}[s]||"";
+  return {ward:isDayStay()?"日帰り病室":"病室",prep:"処置室",or:"ESWL室",recovery:"回復室",discharge:isDayStay()?"日帰り退院":"退院"}[s]||"";
 }
 function renderTimeline(){
   const el=$("timeline"); el.innerHTML="";
   STEPS.forEach((s,i)=>{
     const d=document.createElement("div");
     d.className="tl"+(i<JI?" done":"")+(i===JI?" cur":"");
-    d.innerHTML=`<b>${i+1}. ${s.name}</b><span class="c">${i<JI?"完了":i===JI?"進行中":"―"}</span>`;
+    d.innerHTML=`<b>${i+1}. ${stepText(s.name)}</b><span class="c">${i<JI?"完了":i===JI?"進行中":"―"}</span>`;
     el.appendChild(d);
   });
 }
 function renderChart(){
   const c=P.cs, k=P.know, u=v=>`<span class="unk">${v}</span>`;
+  const stayLabel=P.stayPlan==="day"?(P.extendedStay?"日帰り → 入院延長":"日帰り入院"):"1泊2日入院";
   const rows=[
     ["氏名", `${P.nm}（${P.age}歳 ${P.sex==="M"?"男性":"女性"}）`],
+    ["入院形態", stayLabel],
     ["職業", P.pr.job],
     ["既往歴", k.hx?P.pr.hx:u("未聴取")],
     ["内服", k.meds?(P.anticoag?(P.anticoagStopped?"DOAC（休薬済）":"DOAC（内服中）"):"なし"):u("未確認")],
@@ -1809,7 +1876,7 @@ function enterStep(){
   sceneT=0;
   if(st.device){ enterLitho(); return; }
   MODE="journey"; showMode();
-  jlog(`― ${st.name} ―`);
+  jlog(`― ${stepText(st.name)} ―`);
   if(st.id==="recovery") afterLitho();
   renderStep();
 }
@@ -1865,7 +1932,7 @@ function afterLitho(){
 }
 
 /* ---------- 病棟での経過 ---------- */
-function wardTick(mins){
+function wardTick(mins,stopOnUrgent){
   for(let k=0;k<mins;k+=10){
     addClock(10);
     const heal=(P.anticoag&&!P.anticoagStopped)?0.006:0.014;
@@ -1885,9 +1952,11 @@ function wardTick(mins){
     else P.temp=P.temp>36.8?Math.max(36.8,P.temp-0.03):36.8;
 
     if(P.temp>=38.0 && !P.feverNoted){ P.feverNoted=true;
-      jlog("38.0℃の発熱。破砕後の尿路感染を疑う状況","b"); }
+      jlog("38.0℃の発熱。破砕後の尿路感染を疑う状況","b");
+      checkExtendStay("38.0℃以上の発熱（尿路感染疑い）"); }
     if(P.temp>=39.4 && !P.sepsis){ P.sepsis=true;
       jlog("39.4℃の高熱と血圧低下。敗血症に進行した。緊急対応が必要","b");
+      checkExtendStay("敗血症の疑い");
       P.miss.push("尿路感染を残したまま破砕し、敗血症に至った"); }
 
     P.colic=Math.max(0,P.colic-(P.analgesic?0.10:0.025));
@@ -1895,6 +1964,10 @@ function wardTick(mins){
     P.hr=lerp(P.hr,74+P.pain*3.4+(P.temp-36.8)*9,0.08);
     P.sbp=lerp(P.sbp,130+P.pain*3-(P.sepsis?26:0),0.08);
     P.analgesic=false;
+    if(stopOnUrgent && (P.colic>0.4 || (P.temp>=38.0 && !P.utiTreated))){
+      jlog("夜間・経過中に症状が出現したため確認が必要です","w");
+      break;
+    }
   }
   if(P.passRemain===0 && P.outcome && P.outcome.frags>0 && !P._passDone){
     P._passDone=true; jlog("自然排石が一段落した","g");
@@ -1915,9 +1988,11 @@ function finalReport(){
   else { grade="D"; gcol="var(--bad)"; head="破砕不十分"; }
 
   const course=[];
-  course.push(`入院から退院まで ${P.day}日間（${fmtClock()}退院）`);
+  if(isDayStay()) course.push(`日帰り入院（当日 ${fmtClock()} 退院）`);
+  else if(P.stayPlan==="day" && P.extendedStay) course.push(`<b style="color:var(--warn)">日帰り予定から入院延長</b>（${P.day}日間・${fmtClock()} 退院）`);
+  else course.push(`1泊2日入院（${P.day}日間・${fmtClock()} 退院）`);
   course.push(`破砕: 衝撃波 ${o.shocks.toLocaleString()} 発 / ${o.minutes} 分 / 焦点内命中率 ${(o.hit*100).toFixed(0)}%`);
-  course.push(`残石: 最大 ${d.toFixed(1)} mm、破片 ${o.frags} 個 / 入院中に ${P.passed} 個が自然排出`);
+  course.push(`残石: 最大 ${d.toFixed(1)} mm、破片 ${o.frags} 個 / 滞在中に ${P.passed} 個が自然排出`);
   course.push(`透視被曝 ${Math.round(o.dap)} mGy·cm²（透視 ${o.fluoroTime.toFixed(0)} 秒）`);
   if(P.hematoma) course.push(`<b style="color:var(--bad)">腎被膜下血腫</b>（推定リスク ${(o.hema*100).toFixed(0)}%）`);
   if(P.feverNoted) course.push(P.sepsis?`<b style="color:var(--bad)">発熱から敗血症へ進行</b>`:`破砕後に発熱したが抗菌薬で対応した`);
@@ -1927,9 +2002,11 @@ function finalReport(){
   else if(P.passRemain>0)
     course.push(`まだ ${P.passRemain} 個の破片が残っており、退院後に排石される見込み`);
   if(P.stoneCollected) course.push(`結石を回収し、成分は ${COMP[P.cs.comp].name} と判明`);
-  else course.push("結石を回収できず、成分分析ができなかった");
+  else course.push(isDayStay()?"自宅採尿で結石片を回収し、次回外来へ持参予定":"結石を回収できず、成分分析ができなかった");
 
   const miss=P.miss.slice(), good=P.good.slice();
+  if(isDayStay() && !P.sepsis && !P.hematoma) good.push("合併症なく予定通り日帰り退院できた");
+  if(P.extendedStay) miss.push("合併症の経過観察のため、日帰り予定から入院延長となった");
   if(P.anticoag && !P.anticoagStopped) miss.push("抗凝固薬を内服したまま破砕した");
   if(P.uti && !P.utiTreated) miss.push("活動性の尿路感染を治療せずに破砕した");
   if(!P.premed) miss.push("前投薬を行わず、破砕中の疼痛が大きかった");
@@ -4076,7 +4153,7 @@ function startJourneyWith(cs){
   $("jlog").innerHTML=""; $("log").innerHTML="";
   $("ovSetup").style.display="none"; $("ovResult").style.display="none";
   $("caseLabel").textContent=`${P.nm}（${P.age}歳${P.sex==="M"?"男性":"女性"}）｜ ${cs.site} ${cs.dia}mm`;
-  jlog(`${P.nm} さんが ESWL 目的で入院しました`,"g");
+  jlog(P.stayPlan==="day"?`${P.nm} さんが日帰りESWLのため来院しました`:`${P.nm} さんが1泊2日ESWL目的で入院しました`,"g");
   enterStep();
 }
 $("btnEnd").onclick=()=>{ if(INJ) endLitho(); else result(); };
