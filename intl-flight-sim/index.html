@@ -613,11 +613,12 @@ function showTour(cls,sky){
   }
   for(const k of ['economy','business','first'])option('nav',CLASSES[k].name,cls===k,()=>showTour(k,sky));
   option('nav','← タイトルへ',null,()=>{document.body.classList.remove('tour'); pTitle();}).classList.add('leave');
-  for(const [k,label] of Object.entries({ground:'駐機中',dusk:'夕暮れ',star:'星空',dawn:'夜明け',day:'昼'})){
+  for(const [k,label] of Object.entries({ground:'駐機中',dusk:'夕暮れ',star:'星空',aurora:'オーロラ',dawn:'夜明け',day:'昼'})){
     option('.time',label,sky===k,()=>showTour(cls,k));
   }
   $('p',el).textContent=CLASSES[cls].seat+'　·　'+yen(CLASSES[cls].fare);
   V.set('cabin|'+cls+'|K|'+sky);
+  if(sky==='aurora')V.focus('wing');
 }
 
 /* ============================================================ 2. クラス選択 */
@@ -774,7 +775,7 @@ function pSeat(){
       map.cols.forEach((grp,gi)=>{
         grp.forEach(c=>{
           const id=r+c, tk=taken[id], sel=seatPick===id;
-          h+=`<button class="${map.cell}${tk?' taken':''}${sel?' sel':''}" data-id="${id}" ${tk?'disabled':''}>${c}</button>`;
+          h+=`<button class="${map.cell}${tk?' taken':''}${sel?' sel':''}" data-id="${id}" aria-label="座席 ${id}" aria-pressed="${sel}" ${tk?'disabled':''}>${c}</button>`;
         });
         if(gi<map.cols.length-1) h+='<span class="aisle"></span>';
       });
@@ -798,7 +799,11 @@ function pSeat(){
           go:()=>{ const free=Object.keys(taken).filter(i=>!taken[i]); confirmSeat(rnd(free),taken,true); }}
       ]});
     document.querySelectorAll('.seat:not(.taken)').forEach(b=>{
-      b.onclick=()=>{ seatPick=b.dataset.id; render(); };
+      b.onclick=()=>{
+        seatPick=b.dataset.id;
+        render();
+        window.V?.focus('seat',seatPick.slice(-1));
+      };
     });
   };
   render();
@@ -810,7 +815,7 @@ function autoSeat(){
 }
 function confirmSeat(id,taken,auto){
   const k=S.cls, row=parseInt(id), col=id.slice(-1);
-  S.seat={id,row,col}; S.seatMods=seatTraits(k,row,col);
+  S.seat={id,row,col}; S.seatMods=seatTraits(k,row,col); S.view=cabinKey();
   /* 隣席の状況 */
   const neighborFree = k==='economy' ? (row>=47?chance(.35):chance(.12)) : chance(.3);
   S.flags.neighborFree=neighborFree;
@@ -825,6 +830,7 @@ function confirmSeat(id,taken,auto){
       <div class="kv"><span>搭乗開始</span><b>${hm(BOARD1)}</b></div>
       <div class="kv"><span>搭乗締切</span><b>${hm(CLOSE1)}</b></div>`,
     label:'保安検査場へ向かう',go:pSecLane});
+  window.V?.focus('seat',col);
 }
 
 /* ============================================================ 7. 保安検査 */
@@ -1302,7 +1308,7 @@ function cabinActs(){
       }});
   });
   /* 映画・音楽・読書 */
-  A.push({icon:'🎬',n:'映画を観る',turns:1,meta:'1ターン',hint:`機内エンタメは${S.cls==='economy'?'座席背面の10インチ':'大型モニタとノイズキャンセリングヘッドホン'}。`,
+  A.push({icon:'🎬',n:'映画を観る',camera:'seat',turns:1,meta:'1ターン',hint:`機内エンタメは${S.cls==='economy'?'座席背面の10インチ':'大型モニタとノイズキャンセリングヘッドホン'}。`,
     go:()=>{ const m=rnd(MOVIES.filter(x=>!S.moviesSeen.includes(x))||MOVIES)||rnd(MOVIES);
       S.moviesSeen.push(m); S.cabin.movies++;
       if(S.cabin.movies===3) award('機内映画3本','1フライトで映画を3本観た');
@@ -1312,7 +1318,7 @@ function cabinActs(){
   A.push({icon:'📖',n:'本を読む',turns:1,meta:'1ターン',hint:'読書灯をつける。周りは暗い。',
     go:()=>`読書灯の下で文字を追う。${usable('guide')?'ガイドブックの地図を頭に入れた。到着後に効くはずだ。':'機内誌の路線図を眺めているうちに、知らない都市の名前を10個覚えた。'}${fx({mood:+5,exp: usable('guide')?2:1})}`});
   /* 体を動かす */
-  A.push({icon:'🚶',n:'立ってストレッチ・通路を歩く',turns:1,meta:'1ターン',
+  A.push({icon:'🚶',n:'立ってストレッチ・通路を歩く',camera:'aisle',turns:1,meta:'1ターン',
     lock: belt?'ベルトサイン点灯中は席を離れられない':null,
     hint:'ふくらはぎを伸ばし、ギャレーの近くまで歩く。長距離便でいちばん軽視される重要行動。',
     go:()=>{ S.cabin.stretch++; return `通路を2往復し、ギャレーの横で肩を回した。血が巡る感じがする。${fx({stam:+9,mood:+3})}`;}});
@@ -1330,13 +1336,13 @@ function cabinActs(){
     go:()=>{ S.cabin.hyd=clamp(S.cabin.hyd+28); if(usable('water')) useUp('water');
       return `水を500ml飲んだ。喉の張りつきが取れた。${fx({stam:+4})}`;}});
   /* 窓 */
-  A.push({icon:'🪟',n:'窓の外を見る',turns:1,meta:'1ターン',
+  A.push({icon:'🪟',n:'窓の外を見る',camera:['A','K'].includes(S.seat.col)?'wing':'seat',turns:1,meta:'1ターン',
     hint: (S.seat.col==='A'||S.seat.col==='K')?'窓は自分のものだ。':'窓側の人の肩越しに覗くことになる。',
     go:()=>{ const win=(S.seat.col==='A'||S.seat.col==='K');
       const r=S.cabin.route[Math.min(S.cabin.turn,S.cabin.route.length-1)];
       if(!win) return `隣の窓のシェードが下りていて、ほとんど何も見えなかった。${fx({mood:-1})}`;
       let bonus='';
-      if(chance(.3)){ bonus='<br><b>オーロラだ。</b>緑のカーテンが地平線の上で揺れている。10分間、瞬きを忘れた。';
+      if(chance(.3)){ S.cabin.auroraTurn=S.cabin.turn+1; bonus='<br><b>オーロラだ。</b>緑のカーテンが地平線の上で揺れている。10分間、瞬きを忘れた。';
         award('オーロラを見た','機内からオーロラを目撃した'); return bonus+fx({mood:+14,exp:3}); }
       return `${r.d}${bonus}${fx({mood:+6,exp:1})}`;}});
   /* クラス別 */
@@ -1440,13 +1446,14 @@ function cabinTurn(){
 }
 function doAct(a){
   const C=S.cabin;
-  if(a.go==='MEAL') return mealScene();
+  if(a.go==='MEAL'){window.V?.focus('seat');return mealScene();}
   if(a.go==='SHOP') return cabinShop();
   const t=a.turns||1;
   const txt=a.go();
   C.feed=[`<div class="flash good"><b>${a.icon} ${a.n}</b><br>${txt}</div>`];
   logit(a.n);
   advanceTurns(t);
+  if(a.camera)window.V?.focus(a.camera);
 }
 function advanceTurns(t){
   const C=S.cabin;
@@ -2086,6 +2093,7 @@ function cabinKey(){
     const SKY2=['dawn','day','day','day','day','day','day'];
     sky=S.cabin.leg===1?SKY1[Math.min(S.cabin.turn,11)]:SKY2[Math.min(S.cabin.turn,6)];
   }
+  if(S.cabin&&S.cabin.auroraTurn===S.cabin.turn)sky='aurora';
   return 'cabin|'+c+'|'+col+'|'+sky;
 }
 
@@ -2438,7 +2446,9 @@ function softShadow(x,y,z,w,d,opacity,into=root){
   return plate(x,y,z,w,d,shades.get(opacity),{rx:-Math.PI/2,into});
 }
 /* 固定部品をまとめ、座席数や人の数に比例して描画呼び出しが増えるのを防ぐ。 */
-function batchParts(objects){
+function batchParts(objects,parent=root){
+  parent.updateWorldMatrix(true,false);
+  const inverse=parent.matrixWorld.clone().invert();
   const groups=new Map();
   for(const obj of objects)obj.traverse(m=>{
     if(!m.isMesh||m.isInstancedMesh||m.material.transparent)return;
@@ -2450,8 +2460,8 @@ function batchParts(objects){
     if(list.length<2)continue;
     const m=list[0],batch=new THREE.InstancedMesh(m.geometry,m.material,list.length);
     batch.castShadow=m.castShadow; batch.receiveShadow=m.receiveShadow;
-    list.forEach((part,i)=>{part.updateWorldMatrix(true,false);batch.setMatrixAt(i,part.matrixWorld);part.removeFromParent();});
-    root.add(batch);
+    list.forEach((part,i)=>{part.updateWorldMatrix(true,false);batch.setMatrixAt(i,part.matrixWorld.clone().premultiply(inverse));part.removeFromParent();});
+    parent.add(batch);
   }
 }
 /* 重心、腕の曲げ方、手荷物を変えた旅客。ローカルの +Z が正面。 */
@@ -2937,10 +2947,14 @@ window.addEventListener('keydown',e=>{
   if(e.key==='Home')center();
 });
 const t0=performance.now();
+let lastFrame=-Infinity;
 function loop(now){
   if(host.classList.contains('off'))return;
   requestAnimationFrame(loop);
   if(document.hidden||!curKey||host.getBoundingClientRect().bottom<1)return;
+  // 視点を動かしていないときは描画頻度を抑える。
+  if(now-lastTouch>750&&now-lastFrame<31&&cv.clientWidth===frameW&&cv.clientHeight===frameH)return;
+  lastFrame=now;
   if(cv.clientWidth!==frameW||cv.clientHeight!==frameH)resizeView();
   const t=still.matches?0:(now-t0)/1000;
   for(const f of ticks)f(t);
@@ -3612,7 +3626,7 @@ const airNoise=(()=>{
   tex.minFilter=THREE.LinearMipMapLinearFilter; tex.magFilter=THREE.LinearFilter;
   tex.generateMipmaps=true; tex.needsUpdate=true;return tex;
 })();
-function outside(sky){
+function outside(sky,aurora){
   const weather={
     ground:[0x101936,0x596281,0xf9b485,0x28374a,.035],
     day:[0x12468d,0x8dcdfc,0xfffaf2,0x7994b7,.35],
@@ -3626,13 +3640,13 @@ function outside(sky){
   const M=new THREE.ShaderMaterial({
     uniforms:{field:{value:airNoise},time:{value:0},skyTop:{value:new THREE.Color(top)},
       haze:{value:new THREE.Color(horizon)},mist:{value:new THREE.Color(light)},low:{value:new THREE.Color(shade)},
-      dark:{value:night?1:0},sunY:{value:sunY}},
+      dark:{value:night?1:0},sunY:{value:sunY},aurora:{value:aurora?1:0}},
     side:THREE.BackSide,depthWrite:false,
     vertexShader:`varying vec3 v;
       void main(){v=position; gl_Position=projectionMatrix*vec4(mat3(viewMatrix)*position,1.);gl_Position.z=gl_Position.w;}`,
     fragmentShader:`uniform sampler2D field;
       uniform vec3 skyTop,haze,mist,low;
-      uniform float time,dark,sunY;
+      uniform float time,dark,sunY,aurora;
       varying vec3 v;
       float n(vec2 p){return texture2D(field,p/256.).r;}
       float noise(vec2 p){
@@ -3659,7 +3673,23 @@ function outside(sky){
           sky=mix(sky,mist,smoothstep(.52,.77,streak)*.32);
           float stars=n(floor(p*60.)+.5);
           sky+=dark*step(.995,stars)*smoothstep(.11,.28,h)*(1.-smoothstep(.04,.22,length(fract(p*60.)-.5)));
-          sky+=mist*(3.*exp(-19.*sunD)+9.*(1.-smoothstep(.016,.018,sunD)));
+          sky+=mist*(1.-aurora)*(3.*exp(-19.*sunD)+9.*(1.-smoothstep(.016,.018,sunD)));
+          if(aurora>.5){
+            // 揺れる発光帯を視線に沿って重ねる。下縁は緑、上端は青紫。
+            float a=atan(d.z,abs(d.x))+.14*h;
+            float t=time*.13;
+            sky*=.5;
+            for(int i=0;i<3;i++){
+              float layer=float(i);
+              float u=a+layer*.41+.035*sin(t+layer);
+              float wave=.115+.034*layer+.047*sin(5.1*u+t)+.018*sin(13.*u-t*.83);
+              float above=h-wave;
+              float ray=.36+.48*noise(vec2(u*129.,t))+.18*noise(vec2(u*411.,t*.9));
+              float intensity=ray*smoothstep(-.025,.025,above)*exp(-max(above,0.)*10.);
+              vec3 color=mix(vec3(.028,.76,.38),vec3(.23,.17,.83),smoothstep(.012,.198,above));
+              sky+=color*intensity*(.48+.52*sin(6.7*u+layer+t)*sin(6.7*u+layer+t));
+            }
+          }
         }else{
           vec2 p=4.5*d.xz/(.028-h);p.y-=time*.35;
           float bank=fbm(p*.28)+.25*fbm(p*1.6);
@@ -3848,6 +3878,8 @@ function cabinSeat(x,z,w,cols,pitch,sd){
 }
 let flightScreen=null,cabinMode='aisle',pickView=null;
 SCN.cabin=([cls,col,sky])=>{
+  const aurora=sky==='aurora';
+  if(aurora)sky='star';
   const E=cls==='economy',F=cls==='first',night=['star','night','predawn'].includes(sky);
   const pitch=E?.82:F?2.5:1.9;
   const cols={wall:F?0xe4d5bd:0xe5e9ec,bin:F?0xd7c5a9:0xd8dde4,light:F?0xffdda2:night?0x839dfa:0xc2e5ff,
@@ -3857,7 +3889,7 @@ SCN.cabin=([cls,col,sky])=>{
   env({bg:sk.sky,fog:false,hs:night?0x91a4f3:0xfffaff,hg:night?0x544e72:0xada3a2,
     hi:night?1.1:1.35,sc:sk.sc,si:night?.15:amber?1.12:.88,sp:[23,11,-3],ex:1.04,
     ei:night?.31:.48,shadow:false,bloom:.19,bth:.9});
-  outside(sky);
+  outside(sky,aurora);
   flightScreen=screenM(ifeCanvas(),{e:night?.75:1,r:.39});
   const start=root.children.length;
   cabinShell(cols,pitch,night);
@@ -3870,15 +3902,16 @@ SCN.cabin=([cls,col,sky])=>{
     }
   }
   batchParts(root.children.slice(start));
-  const side=X[col]<0?-1:1;
+  let selected=col;
   for(const z of [-9,-3,2,6])lamp(0,2.05,z,F?0xffce8c:night?0x7389f8:0xe9f6ff,night?1.8:3,6);
   if(amber||F)lamp(2.695,1.54,-.51,0xffbd72,F?.46:.27,2.1);
 
-  pickView=mode=>{
+  pickView=(mode,column)=>{
+    if(column&&X[column]!==undefined)selected=column;
     cabinMode=mode;camFn=null;
-    const x=X[col]??X.K;
+    const x=X[selected]??X.K,side=x<0?-1:1;
     if(mode==='wing'){
-      setCam(side*2.938,1.27,0,-side*(Math.PI/2+.108),-.099,55);
+      setCam(side*2.938,1.27,0,-side*(Math.PI/2+.108),aurora?.077:-.085,55);
     }else if(mode==='seat'){
       setCam(x,1.23,E?.044:F?.418:.239,Math.abs(x)>2?-side*.092:0,E?-.221:-.134,66);
     }else{
@@ -4157,6 +4190,7 @@ function boulevard(){
     const palm=roadsidePalm(s*10.7,-1.17,z-7,.9+.1*(i%3));block.add(palm);
     softShadow(s*12.1,-1.111,z-7,18,7,.46,block);
   }
+  batchParts([...block.children],block);
   // 18 m ごとにひと区画。模様と植栽の周期が揃う地点で折り返す。
   const repeat=108;
   tick(t=>{block.position.z=(t*15)%repeat;});
@@ -4255,7 +4289,7 @@ SCN.ride=()=>{
   roundBox(0,-.454,-1.26,3,.508,.654,.129,0x1a2431,{r:.81,tex:['fabric',11,2]});
   roundBox(0,-.204,-1.299,1.764,.063,.441,.022,0x27303b);
   roundBox(-.556,-.135,-1.239,.35,.183,.136,.036,0x081323);
-  screen(-.556,-.13,-1.169,.298,.137,signTex('TAXI   39,70 €',{w:472,h:176,fs:62,bg:'#1e1814',fg:'#ffb25c'}),{e:.72});
+  screen(-.556,-.13,-1.169,.298,.137,signTex('BARCELONA',{w:472,h:176,fs:62,bg:'#1e1814',fg:'#ffb25c'}),{e:.72});
   B(0,1.132,-1.58,3.62,.513,.53,0x252931);
   for(const s of [-1,1])B(s*1.525,.294,-1.38,.112,1.42,.26,0x222831,{rz:s*.319});
   roundBox(-.372,.791,-1.44,.499,.152,.073,.031,0x16191d);
@@ -4266,6 +4300,7 @@ SCN.ride=()=>{
   boulevard();
   const cars=[streetCar(-5.01,-1.1,-9,0xa63c38),streetCar(.244,-1.1,-17,0,true,Math.PI),
     streetCar(3.88,-1.1,-26,0x5874a5,false,Math.PI),streetCar(.256,-1.1,-56,0xdcd5c7,false,Math.PI)];
+  for(const g of cars)batchParts([...g.children],g);
   tick(t=>{
     cars[0].position.z=(t*29)%117-110;
     cars[1].position.z=-16.8-2*Math.sin(t*.32);
@@ -4283,6 +4318,19 @@ SCN.hotel=()=>{
   room(12,16,3.3,0x6f6152,0x6f6050,0x4a4038,{r:.95,m:.02},true,'carpet');
   /* 奥壁に窓の開口をつくる */
   const WZ=-7.9;
+  const localTime=((S.clock+AP.BCN.off)%1440+1440)%1440;
+  const day=localTime>420&&localTime<1120;
+  if(day){
+    SC3.background.set(0x9dc8eb);SC3.fog.color.set(0xc2d9ed);
+    // 遠景の建物や屋根は客室より一段下。
+    for(let i=0;i<9;i++){
+      const x=(i-4)*3.15,z=-12-(i%3)*1.12,h=1+Math.sin(i*3.44)*.83;
+      B(x,h-2.5,z,3.17,5,2.8,0xdab28a,{e:.32});
+      B(x,h,z,3.33,.15,2.93,0x9f5948,{e:.27});
+      for(const dx of [-1,0,1])B(x+dx,h-.68,z+1.42,.48,.72,.04,0x345064);
+    }
+    lamp(.62,2.51,-7.15,0xb4dcff,28,9);
+  }
   B(-4.75,1.65,WZ,2.5,3.3,.34,0x6f6050,{rec:true,tex:['panel',2,2]});
   B( 4.75,1.65,WZ,2.5,3.3,.34,0x6f6050,{rec:true,tex:['panel',2,2]});
   B(0,.26,WZ,7.0,.52,.34,0x6f6050,{rec:true,tex:['panel',3,1]});
@@ -4301,11 +4349,11 @@ SCN.hotel=()=>{
   FL(0,-6,-40,300,300,0x101520,{r:1});
   const bl=[],wins=[];
   for(let i=0;i<30;i++){
-    const x=(Math.random()-.5)*90, z=-14-Math.random()*78, h=6+Math.random()*22;
+    const x=(Math.random()-.5)*90, z=-24-Math.random()*78, h=day?4+Math.random()*4:6+Math.random()*22;
     bl.push([x,h/2-6,z,5+Math.random()*5,h,5+Math.random()*5]);
     for(let k=0;k<7;k++) if(Math.random()>.35)
       wins.push([x+(Math.random()-.5)*4,(h/2-6)+(Math.random()-.5)*h*.8,z+3.2,.7,.5,.2]);}
-  INST('box',0x2a3446,{},bl); INST('box',0xffd79a,{e:2.4},wins);
+  INST('box',day?0xb3987c:0x2a3446,{},bl); if(!day)INST('box',0xffd79a,{e:2.4},wins);
   /* ベッドとランプ */
   B(-2.9,.26,-4.4,3.1,.52,4.6,0x4a3f32,{sh:true,rec:true,r:.6,tex:['wood',3,4]});
   softShadow(-2.9,.01,-4.4,6.4,7.1,.86);
@@ -4329,10 +4377,10 @@ SCN.hotel=()=>{
   CY(4.3,.98,-5.9,.16,.42,0xffe6bc,{e:1.8});
   lamp(4.3,1.2,-5.9,0xffd6a0,16,6);
   lamp(0,3.0,-3.0,0xffe8c8,26,12);
-  lamp(0,2.4,-8.4,0x9fc0f0,18,10);
+  if(!day)lamp(0,2.4,-8.4,0x9fc0f0,18,10);
   /* スーツケースと荷物台 */
   B(1.5,.26,-2.4,1.1,.5,.7,0x4a3f32,{sh:true,r:.6,tex:['wood',2,1]});
-  suitcase(1.5,.5,-2.4,0x2f5f8a,.25);
+  if(!S.flags.bagLost)suitcase(1.5,.5,-2.4,0x2f5f8a,.25);
   plant(5.0,-3.0,.9);
   for(const side of [-1,1])for(let i=0;i<14;i++)
     CY(side*(2.38+i*.112),1.62,WZ+.498,.081,2.77,0xc1ad91,{tex:['fabric',1,6]});
@@ -4353,7 +4401,7 @@ function set(id){
   const a=String(id).split('|'),building=a[0]==='cabin';
   if(!curKey.startsWith('cabin|'))cabinMode='aisle';
   if(building&&S.cabin&&(!curKey.startsWith('cabin|')||curKey.endsWith('|ground')))cabinMode='seat';
-  curKey=id;lastTouch=0;
+  curKey=id;lastTouch=0;lastFrame=-Infinity;
   host.classList.toggle('cabin',building);
   clearScene();(SCN[a[0]]||SCN.title)(a.slice(1));
   screenTurn=S.cabin?S.cabin.code+'-'+S.cabin.turn:'preview';
@@ -4362,7 +4410,7 @@ function set(id){
   document.getElementById('vload').style.display='none';
   host.classList.add('ready');
 }
-window.V={ok:true,set};
+window.V={ok:true,set,focus(mode,column){pickView?.(mode,column);}};
 set(S.view||'title');
 requestAnimationFrame(loop);
 offerTour();
