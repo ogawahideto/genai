@@ -838,7 +838,7 @@ function update(dt,visualDt=dt){
     if(S.fluoroTime>180 && !S._fx3){ S._fx3=true; log("透視時間 3 分を超過 — 被曝低減を","w"); }
   }
   // 早送り中も波紋とフラッシュは画面上の実時間で減衰させる。
-  S.flash=Math.max(0,S.flash-visualDt*7);
+  S.flash=Math.min(1,Math.max(0,S.flash-visualDt*7));
   for(const w of S.waves) w.t+=visualDt;
   S.waves=S.waves.filter(w=>w.t<.45);
   // --- 血腫リスク ---
@@ -1479,7 +1479,9 @@ function updateDOM(){
 /* ---------- メインループ ---------- */
 let prevT=performance.now();
 function loop(now){
-  const dt=Math.min(0.05,(now-prevT)/1000); prevT=now;
+  // prevT を performance.now() で更新した直後は、次フレームの now（フレーム開始時刻）が
+  // prevT より過去になることがある。dt が負だと時間が巻き戻り、演出値が発散する。
+  const dt=Math.max(0,Math.min(0.05,(now-prevT)/1000)); prevT=now;
   if(MODE==="journey" && P) drawScene(dt);
   if(MODE==="device" && S && S.phase==="run"){
     advanceDevice(dt);
