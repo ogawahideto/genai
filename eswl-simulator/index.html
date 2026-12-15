@@ -19,13 +19,13 @@ Implementation Intent:
   臨床上の要点ごと体感できる教育用シミュレータ。医療行為の代替ではない。
 Animation Redesign (2026-12-15):
   AI Model: Gemini (Antigravity)
-  Approach: 入院〜退院モードの人物・背景・アニメーションを根本から再設計。
-    真の3/4立体ボディ（左右の肩・股関節の奥行き分離とAライン衣装シルエット）、4.5頭身の均整プロポーション、
-    2ボーン解析IKによる自然な腕・脚制御と接地歩容、ノイズを排したクリーンで愛らしい絵本イラスト調フェイス、
-    枕に優しく傾いて休む専用仰臥位モデルをゼロから構築。
-    昼夜の温かな病院インテリア（オフスクリーンキャッシュ）と、カーテン着替え・点滴確保・血圧測定・
-    CTタブレット説明・飲水・病棟歩行・ジェル塗布＆水クッション密着・冷却シート発熱ケア・
-    退院お薬袋手渡し＆自動ドア退出などタスク連動の具体的アクションを純粋な Canvas 2D で実装。
+  Approach: 入院〜退院モードの人物・背景・アニメーションを根本から再設計し、シネマティック2D表現へ進化。
+    真の3/4立体ボディ（4.5頭身・男女＆年代別の顔/髪/衣装描き分け）・2ボーン解析IK・接地歩容・
+    視線追従（lookAt）・連続まばたき・2次バネ物理による髪/リボン/聴診器/バッグの二次揺れ・
+    商業アニメ調の立体陰影＆衣服ドレープ＆陽だまりリムライトを純粋な Canvas 2D で実装。
+    処置の重要カットに自動フォーカスするシネマカメラ（バネ減衰ズーム＆パン＋微振動）、
+    多段連続芝居（4段階点滴確保・カーテン着替え・傾くコップ飲水・ジェル滴落下＆水クッション密着・
+    発熱蒸気ケア・退院手渡し＆自動ドア退出）、窓の光柱とダストモート・マイクロVFXを搭載。
 -->
 <style>
   :root{
@@ -2107,13 +2107,15 @@ const RIG=(()=>{
     return 0;
   }
 
-  /* ---------- 状態管理（タスク検知・移動・補間・背景キャッシュ） ---------- */
+  /* ---------- 状態管理（タスク検知・カメラ・バネ物理・VFX・移動・補間・背景キャッシュ） ---------- */
   const ST={
     lastP:null, lastStep:-1, lastScene:null,
     sceneFade:0, sceneLocalT:0, respPhase:0,
     prevDone:{}, prevPassed:0, action:null,
-    gownCurtain:0, coupledAnim:0,
-    actors:{}, movers:{}, bgCache:{},
+    gownCurtain:0, gownCurtainV:0, coupledAnim:0,
+    actors:{}, movers:{}, springs:{}, bgCache:{},
+    cam:{x:SW*0.5,y:SH*0.5,z:1,vx:0,vy:0,vz:0,tx:SW*0.5,ty:SH*0.5,tz:1,shake:0},
+    fx:[], fxFired:{},
   };
 
   const ACTION_META={
@@ -2123,29 +2125,29 @@ const RIG=(()=>{
     urine:   {dur:4.0, label:"検尿・体温チェック"},
     abx:     {dur:4.0, label:"抗菌薬で事前治療"},
     preg:    {dur:3.5, label:"問診確認"},
-    img:     {dur:4.6, label:"CT・画像で結石を説明"},
+    img:     {dur:4.8, label:"CT・画像で結石を説明"},
     consent: {dur:4.2, label:"説明・同意書に署名"},
-    npo:     {dur:3.6, label:"絶食・絶飲のご案内"},
-    npoChk:  {dur:3.4, label:"絶食・絶飲を確認"},
-    gown:    {dur:4.4, label:"術衣へお着替え中…"},
+    npo:     {dur:3.6, label:"当日の絶食・絶飲を確認"},
+    npoChk:  {dur:3.4, label:"術前最終チェック"},
+    gown:    {dur:4.8, label:"術衣へお着替え中…"},
     void:    {dur:3.4, label:"排尿確認"},
-    iv:      {dur:4.8, label:"点滴ルートを確保中"},
+    iv:      {dur:5.2, label:"点滴ルートを確保中"},
     premed:  {dur:4.2, label:"前投薬（鎮痛坐薬）処置"},
-    vitals:  {dur:4.4, label:"血圧・体温・SpO₂測定"},
-    timeout: {dur:3.8, label:"本人確認・タイムアウト"},
+    vitals:  {dur:4.6, label:"血圧・体温・SpO₂測定"},
+    timeout: {dur:4.0, label:"本人確認・タイムアウト"},
     monitor: {dur:4.2, label:"生体モニタ装着"},
     posSup:  {dur:3.8, label:"仰臥位へ体位調整"},
     posPro:  {dur:3.8, label:"体位調整"},
-    couple:  {dur:4.6, label:"ジェル塗布・水クッション密着"},
+    couple:  {dur:5.0, label:"ジェル塗布・水クッション密着"},
     rvital:  {dur:4.2, label:"術後バイタル確認"},
     rpain:   {dur:3.8, label:"痛みの確認（NRS）"},
     ranalg:  {dur:4.4, label:"点滴から鎮痛薬を投与"},
     rvoid:   {dur:4.4, label:"初回排尿・血尿を確認"},
-    rdrink:  {dur:4.4, label:"水分摂取を開始"},
+    rdrink:  {dur:4.6, label:"水分摂取を開始"},
     rwalk:   {dur:5.4, label:"付き添いで歩行練習"},
     rabx:    {dur:4.4, label:"発熱へ抗菌薬を開始"},
     wstrain: {dur:4.0, label:"ストレーナーをセット"},
-    whydr:   {dur:4.4, label:"しっかり水分補給中"},
+    whydr:   {dur:4.6, label:"しっかり水分補給中"},
     wwalk:   {dur:5.8, label:"排石のため病棟内を歩行"},
     wcolic:  {dur:4.4, label:"疝痛へ鎮痛薬を投与"},
     wabx:    {dur:4.4, label:"発熱へ抗菌薬を投与"},
@@ -2154,15 +2156,161 @@ const RIG=(()=>{
     danal:   {dur:4.0, label:"結石成分分析をご説明"},
     dedu:    {dur:4.0, label:"再発予防のご案内"},
     dfu:     {dur:4.0, label:"外来フォロー予約"},
-    drx:     {dur:4.2, label:"お薬・退院書類をお渡し"},
+    drx:     {dur:4.4, label:"お薬・退院書類をお渡し"},
   };
 
+  function resetCam(){
+    ST.cam={x:SW*0.5,y:SH*0.5,z:1,vx:0,vy:0,vz:0,tx:SW*0.5,ty:SH*0.5,tz:1,shake:0};
+  }
+  function setCamTarget(x,y,z){
+    ST.cam.tx=x; ST.cam.ty=y; ST.cam.tz=clamp(z||1,1,1.48);
+  }
+  function pulseCamShake(amp){ ST.cam.shake=Math.max(ST.cam.shake,amp||0.5); }
+  function stepCam(dt){
+    const c=ST.cam, w=4.8, d=2*0.92*w;
+    const ax=(c.tx-c.x)*w*w - c.vx*d; c.vx+=ax*dt; c.x+=c.vx*dt;
+    const ay=(c.ty-c.y)*w*w - c.vy*d; c.vy+=ay*dt; c.y+=c.vy*dt;
+    const az=(c.tz-c.z)*w*w - c.vz*d; c.vz+=az*dt; c.z=clamp(c.z+c.vz*dt,1,1.52);
+    c.shake*=Math.exp(-10*dt);
+  }
+  function applyCam(g){
+    const c=ST.cam, z=c.z;
+    const hw=SW/(2*z), hh=SH/(2*z);
+    const cx=clamp(c.x,hw,SW-hw), cy=clamp(c.y,hh,SH-hh);
+    const sx=c.shake>0.01?Math.sin(sceneT*78)*c.shake*3.0:0;
+    const sy=c.shake>0.01?Math.cos(sceneT*65)*c.shake*2.2:0;
+    g.translate(SW*0.5+sx, SH*0.5+sy);
+    g.scale(z,z);
+    g.translate(-cx,-cy);
+  }
+
+  /* ---------- 2次バネ物理（髪・リボン・聴診器・バッグの二次揺れ） ---------- */
+  function stepSpring(s,target,omega,zeta,dt){
+    const a=(target-s.x)*omega*omega - 2*zeta*omega*s.v;
+    s.v+=a*dt; s.x+=s.v*dt;
+    return s.x;
+  }
+  function actorSpring(id,velX,lean,bob,dt){
+    let s=ST.springs[id];
+    if(!s){
+      s={hair:{x:0,v:0}, acc:{x:0,v:0}, bag:{x:0,v:0}, prevVel:velX||0};
+      ST.springs[id]=s;
+    }
+    const accel=clamp(((velX||0)-s.prevVel)/Math.max(dt,0.008), -260, 260);
+    s.prevVel=velX||0;
+    stepSpring(s.hair, clamp(-(velX||0)*0.08 - accel*0.018 - (lean||0)*12, -12, 12), 11, 0.42, dt);
+    stepSpring(s.acc,  clamp(-(velX||0)*0.05 - accel*0.014 + (lean||0)*10, -9, 9), 13, 0.38, dt);
+    stepSpring(s.bag,  clamp(-(velX||0)*0.11 - accel*0.024 + (bob||0)*0.8, -14, 14), 8.5, 0.34, dt);
+    return s;
+  }
+
+  /* ---------- マイクロVFXパーティクル（ジェル滴・チクッ・安堵息・波紋・蒸気・キラッ） ---------- */
+  function fxSpawn(p){
+    if(ST.fx.length>=56) ST.fx.shift();
+    ST.fx.push(Object.assign({t:0,dur:0.9,vx:0,vy:0,g:0,r:4,col:"#ffffff"},p));
+  }
+  function fxOnce(key,fn){
+    if(ST.fxFired[key]) return;
+    ST.fxFired[key]=true;
+    fn();
+  }
+  function stepFx(dt){
+    for(let i=ST.fx.length-1;i>=0;i--){
+      const p=ST.fx[i];
+      p.t+=dt;
+      if(p.t>=p.dur){ ST.fx.splice(i,1); continue; }
+      p.vy+=(p.g||0)*dt;
+      p.x+=(p.vx||0)*dt;
+      p.y+=(p.vy||0)*dt;
+      if(p.floorY && p.y>=p.floorY){
+        p.y=p.floorY; p.t=p.dur;
+        fxSpawn({type:"ripple",x:p.x,y:p.floorY,dur:0.55,r:18,col:p.col});
+      }
+    }
+  }
+  function drawFx(g){
+    if(!ST.fx.length) return;
+    g.save();
+    for(const p of ST.fx){
+      const u=p.t/p.dur, a=1-smoothstep(0.55,1,u);
+      if(p.type==="drop"){
+        g.fillStyle=p.col; g.globalAlpha=0.88*a;
+        g.beginPath(); g.ellipse(p.x,p.y,p.r*0.75,p.r*1.15,0,0,TAU); g.fill();
+        g.fillStyle="#ffffff"; g.globalAlpha=0.7*a;
+        g.beginPath(); g.arc(p.x-p.r*0.25,p.y-p.r*0.3,p.r*0.28,0,TAU); g.fill();
+      }else if(p.type==="ripple"){
+        g.strokeStyle=p.col; g.lineWidth=2.0*(1-u); g.globalAlpha=0.82*(1-u);
+        g.beginPath(); g.ellipse(p.x,p.y,4+p.r*u,2+p.r*0.42*u,0,0,TAU); g.stroke();
+      }else if(p.type==="prick"){
+        const sc=smoothstep(0,0.22,u)*(1-smoothstep(0.55,1,u));
+        g.strokeStyle=p.col||"#ff7c6e"; g.lineWidth=2.1; g.lineCap="round"; g.globalAlpha=sc;
+        for(let i=0;i<7;i++){
+          const ang=(i/7)*TAU+0.25;
+          const r0=6+u*4, r1=14+u*10;
+          g.beginPath(); g.moveTo(p.x+Math.cos(ang)*r0,p.y+Math.sin(ang)*r0);
+          g.lineTo(p.x+Math.cos(ang)*r1,p.y+Math.sin(ang)*r1); g.stroke();
+        }
+      }else if(p.type==="puff"){
+        g.fillStyle=p.col||"#ffffff"; g.globalAlpha=0.72*smoothstep(0,0.2,u)*(1-smoothstep(0.45,1,u));
+        const r=p.r*(0.7+u*0.65);
+        g.beginPath(); g.arc(p.x,p.y,r,0,TAU); g.arc(p.x+r*0.7,p.y-r*0.2,r*0.72,0,TAU); g.fill();
+      }else if(p.type==="steam"){
+        g.strokeStyle=p.col||"rgba(255,175,165,.78)"; g.lineWidth=1.8; g.lineCap="round";
+        g.globalAlpha=0.75*smoothstep(0,0.2,u)*(1-smoothstep(0.5,1,u));
+        const wx=Math.sin(u*8+p.x)*3.5;
+        g.beginPath(); g.moveTo(p.x,p.y+8); g.quadraticCurveTo(p.x+wx,p.y, p.x-wx*0.7,p.y-8); g.stroke();
+      }else if(p.type==="sparkle"){
+        const sz=p.r*Math.sin(u*PI);
+        g.fillStyle=p.col||"#ffe474"; g.globalAlpha=0.95*a;
+        g.beginPath();
+        g.moveTo(p.x,p.y-sz); g.lineTo(p.x+sz*0.32,p.y-sz*0.32); g.lineTo(p.x+sz,p.y);
+        g.lineTo(p.x+sz*0.32,p.y+sz*0.32); g.lineTo(p.x,p.y+sz); g.lineTo(p.x-sz*0.32,p.y+sz*0.32);
+        g.lineTo(p.x-sz,p.y); g.lineTo(p.x-sz*0.32,p.y-sz*0.32); g.closePath(); g.fill();
+      }
+    }
+    g.restore();
+  }
+
+  function drawAtmosphere(g,hour,t,winX,winY,winW,winH){
+    const tb=timeBucket(hour);
+    g.save();
+    if(winX!==undefined && tb!=="night"){
+      const isSun=tb==="sunset";
+      const beamG=g.createLinearGradient(winX+winW*0.6,winY,winX-90,FLOOR+50);
+      beamG.addColorStop(0,isSun?"rgba(255,204,132,.26)":"rgba(255,252,235,.20)");
+      beamG.addColorStop(0.55,isSun?"rgba(255,196,120,.10)":"rgba(255,250,232,.07)");
+      beamG.addColorStop(1,"rgba(255,255,255,0)");
+      g.fillStyle=beamG;
+      g.beginPath();
+      g.moveTo(winX+8,winY+winH*0.2); g.lineTo(winX+winW,winY+winH*0.4);
+      g.lineTo(winX+winW-40,FLOOR+36); g.lineTo(winX-135,FLOOR+36); g.closePath(); g.fill();
+
+      // 窓辺の光柱に漂う繊細な光の粒（ダストモート）
+      g.fillStyle=isSun?"rgba(255,232,184,.58)":"rgba(255,255,244,.52)";
+      for(let i=0;i<11;i++){
+        const ph=((t*0.09+i*0.37)%1);
+        const mx=lerp(winX+winW*0.85, winX-85, ph)+Math.sin(t*1.1+i*2.1)*10;
+        const my=lerp(winY+winH*0.35, FLOOR-12, ph)+Math.cos(t*0.9+i*1.7)*6;
+        const ma=Math.sin(ph*PI)*0.8;
+        g.globalAlpha=ma;
+        g.beginPath(); g.arc(mx,my,1.1+(i%3)*0.45,0,TAU); g.fill();
+      }
+      g.globalAlpha=1;
+    }else if(tb==="night"){
+      // 夜間は穏やかなブルーナイトトーン＋微かな月光の粒
+      g.fillStyle="rgba(22,36,68,.08)"; g.fillRect(0,0,SW,SH);
+    }
+    g.restore();
+  }
+
   function resetState(){
-    ST.actors={}; ST.movers={};
+    ST.actors={}; ST.movers={}; ST.springs={};
     ST.lastStep=-1; ST.lastScene=null;
     ST.sceneFade=0; ST.sceneLocalT=0; ST.respPhase=0;
     ST.prevDone={}; ST.prevPassed=0; ST.action=null;
-    ST.gownCurtain=0; ST.coupledAnim=0;
+    ST.gownCurtain=0; ST.gownCurtainV=0; ST.coupledAnim=0;
+    ST.fx=[]; ST.fxFired={};
+    resetCam();
   }
 
   function detectTaskEvents(dt){
@@ -2171,13 +2319,14 @@ const RIG=(()=>{
         if(P.done[k] && !ST.prevDone[k]){
           ST.prevDone[k]=true;
           const m=ACTION_META[k]||{dur:3.6,label:""};
-          ST.action={id:k, t:0, dur:m.dur, label:m.label};
+          ST.action={id:k, t:0, dur:m.dur, label:m.label, uid:Math.random().toString(36).slice(2,7)};
+          ST.fxFired={};
         }
       }
     }
     if(P && (P.passed||0)>ST.prevPassed){
       ST.prevPassed=P.passed;
-      if(!ST.action) ST.action={id:"stonePass", t:0, dur:4.2, label:"破片がストレーナーへ排出！"};
+      if(!ST.action){ ST.action={id:"stonePass", t:0, dur:4.2, label:"破片がストレーナーへ排出！", uid:"sp"+P.passed}; ST.fxFired={}; }
     }
     if(ST.action){
       ST.action.t+=dt;
@@ -2397,9 +2546,10 @@ const RIG=(()=>{
     };
   }
 
-  /* ---------- 小道具描画 ---------- */
-  function drawProp(g,mode,ang){
+  /* ---------- 小道具描画（傾く飲水コップ・光るCTタブレット・動く注射器） ---------- */
+  function drawProp(g,mode,ang,opt){
     if(!mode || mode==="none") return;
+    opt=opt||{};
     g.save();
     if(mode==="clipboard"){
       g.rotate(-0.25);
@@ -2411,27 +2561,32 @@ const RIG=(()=>{
       g.fillStyle="#e2b45a"; rrect(g,2,-17.5,6,3,1); g.fill();
     }else if(mode==="tablet"){
       g.rotate(-0.25);
-      g.fillStyle="#45586e"; rrect(g,-4,-18,20,23,3); g.fill();
+      g.fillStyle="#45586e"; rrect(g,-4,-18,22,25,3.2); g.fill();
       g.strokeStyle=LINE; g.lineWidth=1.1; g.stroke();
-      g.fillStyle="#142b3c"; rrect(g,-2,-16,16,19,2); g.fill();
+      g.fillStyle="#112636"; rrect(g,-2,-16,18,21,2); g.fill();
+      const pulse=0.72+0.28*Math.sin(sceneT*5.2);
       g.strokeStyle="#7be8dc"; g.lineWidth=1.3;
-      g.beginPath(); g.ellipse(6,-6.5,4.2,5.8,0.15,0,TAU); g.stroke();
-      g.fillStyle="#ffe478"; g.beginPath(); g.arc(6.6,-5.2,1.6,0,TAU); g.fill();
+      g.beginPath(); g.ellipse(7,-5.5,4.6,6.4,0.15,0,TAU); g.stroke();
+      g.fillStyle=`rgba(255,228,120,${0.32*pulse})`; g.beginPath(); g.arc(7.6,-4.2,3.4,0,TAU); g.fill();
+      g.fillStyle="#ffe478"; g.beginPath(); g.arc(7.6,-4.2,1.7,0,TAU); g.fill();
     }else if(mode==="pen"){
       g.strokeStyle="#2d4c73"; g.lineWidth=2.0; g.lineCap="round";
       g.beginPath(); g.moveTo(0,0); g.lineTo(13,-7); g.stroke();
     }else if(mode==="swab"){
-      g.fillStyle="#ffffff"; g.beginPath(); g.ellipse(6,-1,4.2,3.0,0.2,0,TAU); g.fill();
+      g.fillStyle="#ffffff"; g.beginPath(); g.ellipse(6,-1,4.4,3.1,0.2,0,TAU); g.fill();
       g.strokeStyle="#7bc8e6"; g.lineWidth=1.1; g.stroke();
+      g.fillStyle="rgba(165,235,255,.55)"; g.beginPath(); g.arc(5,-2,1.6,0,TAU); g.fill();
     }else if(mode==="syringe"){
       g.rotate(-0.12);
+      const push=clamp(opt.push||0,0,1);
       g.fillStyle="#eaf8ff"; rrect(g,1,-3,15,6,1.5); g.fill();
-      g.fillStyle="#78e2d2"; g.fillRect(4,-2.2,8,4.4);
+      g.fillStyle="#78e2d2"; g.fillRect(4+push*5,-2.2,Math.max(1.5,8-push*5),4.4);
       g.strokeStyle=LINE; g.lineWidth=1.0; rrect(g,1,-3,15,6,1.5); g.stroke();
       g.strokeStyle="#6a8498"; g.lineWidth=1.3;
-      g.beginPath(); g.moveTo(-3,0); g.lineTo(1,0); g.moveTo(16,0); g.lineTo(22,0); g.stroke();
+      g.beginPath(); g.moveTo(-4+push*5,0); g.lineTo(2+push*4,0); g.moveTo(16,0); g.lineTo(23,0); g.stroke();
+      g.beginPath(); g.moveTo(-4+push*5,-2.5); g.lineTo(-4+push*5,2.5); g.stroke();
     }else if(mode==="gel"){
-      g.rotate(0.45);
+      g.rotate(0.45+(opt.squeeze||0)*0.18);
       g.fillStyle="#6ecbf0"; rrect(g,0,-8,12,16,3.5); g.fill();
       g.strokeStyle=LINE; g.lineWidth=1.1; g.stroke();
       g.fillStyle="#ffffff"; g.fillRect(2.5,-4,7,6.5);
@@ -2442,13 +2597,20 @@ const RIG=(()=>{
       g.strokeStyle=LINE; g.lineWidth=0.9; g.stroke();
       g.fillStyle="#52c4b8"; g.beginPath(); g.arc(15,-4,2.0,0,TAU); g.fill();
     }else if(mode==="cup"){
-      g.rotate(-(ang||0));
-      g.fillStyle="#dff4ff";
-      g.beginPath(); g.moveTo(-6,-7); g.lineTo(6,-7); g.lineTo(4.6,7); g.lineTo(-4.6,7); g.closePath(); g.fill();
-      g.fillStyle="#7ecdf8";
-      g.beginPath(); g.moveTo(-5.2,-1.5); g.lineTo(5.2,-1.5); g.lineTo(4.4,6.2); g.lineTo(-4.4,6.2); g.closePath(); g.fill();
-      g.strokeStyle=LINE; g.lineWidth=1.1;
-      g.beginPath(); g.moveTo(-6,-7); g.lineTo(6,-7); g.lineTo(4.6,7); g.lineTo(-4.6,7); g.closePath(); g.stroke();
+      const tilt=opt.cupTilt||0;
+      const fill=opt.cupFill!==undefined?opt.cupFill:0.65;
+      g.rotate(-(ang||0)+tilt);
+      const cupPath=new Path2D();
+      cupPath.moveTo(-6,-7); cupPath.lineTo(6,-7); cupPath.lineTo(4.6,7); cupPath.lineTo(-4.6,7); cupPath.closePath();
+      g.fillStyle="#e4f6ff"; g.fill(cupPath);
+      g.save(); g.clip(cupPath);
+      // 傾けても水面が水平を保ち、飲むにつれ水位が下がる！
+      g.rotate(-tilt);
+      const wy=lerp(6.5,-4.8,clamp(fill,0.1,1));
+      g.fillStyle="#78cbf8"; g.fillRect(-12,wy,24,18);
+      g.fillStyle="rgba(255,255,255,.45)"; g.fillRect(-12,wy,24,1.6);
+      g.restore();
+      g.strokeStyle=LINE; g.lineWidth=1.1; g.stroke(cupPath);
     }else if(mode==="medbag"){
       g.rotate(-0.12);
       g.fillStyle="#fffdf7"; rrect(g,0,-9,19,15,2.5); g.fill();
@@ -2460,7 +2622,7 @@ const RIG=(()=>{
     g.restore();
   }
 
-  /* ---------- クリーンで愛らしい頭部＆髪（男女・年齢を明確に描き分け） ---------- */
+  /* ---------- クリーンで愛らしい頭部＆髪（視線追従・連続まばたき・バネ揺れ・立体陰影） ---------- */
   function drawCleanHead(g,cx,cy,tilt,o){
     const isMale=(o.sex==="M");
     const rx=isMale?C.HEAD_RX*0.97:C.HEAD_RX, ry=isMale?C.HEAD_RY*1.03:C.HEAD_RY;
@@ -2470,24 +2632,28 @@ const RIG=(()=>{
     const pain=o.pain||0, asleep=!!o.asleep, fever=o.fever||0, age=o.age||30;
     const mood=o.mood||"smile";
     const blink=asleep?1:calcBlink(o.t||0,o.seed||0);
-    const sway=Math.sin((o.t||0)*2.2+(o.seed||0))*1.2;
+    const sway=Math.sin((o.t||0)*2.2+(o.seed||0))*1.0 + (o.hairSway||0);
+    // 視線追従オフセット（ローカル座標の lookAtLocal から自然な瞳の向きを算出）
+    const lk=o.lookAtLocal;
+    const gx=lk?clamp(lk[0]/110,-1,1)*1.35:0;
+    const gy=lk?clamp(lk[1]/110,-1,1)*1.10:0;
 
     g.save();
     g.translate(cx,cy);
     g.rotate(tilt);
 
-    // 1) 後髪シルエット（女性：お団子 or ロング／男性：すっきり短髪襟足）
+    // 1) 後髪シルエット（バネ物理で歩行・お辞儀に遅れて自然に揺れる！）
     g.fillStyle=shadeHex(hair,-0.08);
     g.strokeStyle=LINE; g.lineWidth=1.4;
     if(!isMale && o.bun){
-      g.beginPath(); g.arc(-rx*0.92,-ry*0.05,8.8,0,TAU); g.fill(); g.stroke();
+      g.beginPath(); g.arc(-rx*0.92+sway*0.18,-ry*0.05+Math.abs(sway)*0.08,8.8,0,TAU); g.fill(); g.stroke();
       g.fillStyle=o.ribbon||"#ff9eae";
-      g.beginPath(); g.ellipse(-rx*0.68,-ry*0.32,4.4,2.8,0.5,0,TAU); g.fill(); g.stroke();
+      g.beginPath(); g.ellipse(-rx*0.68+sway*0.20,-ry*0.32,4.6,2.9,0.5+sway*0.04,0,TAU); g.fill(); g.stroke();
     }else if(!isMale && o.longHair){
       g.beginPath();
       g.moveTo(-rx*0.55,-ry*0.75);
-      g.bezierCurveTo(-rx*1.18,-ry*0.20, -rx*1.16,ry*0.75, -rx*0.76+sway,ry*1.22);
-      g.quadraticCurveTo(-rx*0.18,ry*1.36, rx*0.18,ry*0.92);
+      g.bezierCurveTo(-rx*1.18+sway*0.25,-ry*0.20, -rx*1.16+sway*0.65,ry*0.75, -rx*0.76+sway,ry*1.24);
+      g.quadraticCurveTo(-rx*0.18+sway*0.6,ry*1.38, rx*0.18+sway*0.2,ry*0.92);
       g.lineTo(-rx*0.10,-ry*0.10);
       g.closePath(); g.fill(); g.stroke();
     }
@@ -2496,7 +2662,7 @@ const RIG=(()=>{
     g.fillStyle=sk;
     g.beginPath(); g.ellipse(-rx*0.92,ry*0.12,isMale?4.5:4.2,isMale?5.8:5.4,-0.08,0,TAU); g.fill(); g.stroke();
 
-    // 3) 顔の輪郭（男性はやや引き締まった顎ライン、女性は柔らかい丸顔：Path2Dで輪郭崩れ防止）
+    // 3) 顔の輪郭（商業アニメ調の柔らか肌グラデーション＋1段セル影＋前面リムライト）
     const facePath=new Path2D();
     if(isMale){
       facePath.moveTo(0,-ry);
@@ -2512,11 +2678,16 @@ const RIG=(()=>{
       facePath.bezierCurveTo(-rx*0.98,-ry*0.56, -rx*0.62,-ry, 0,-ry);
     }
     facePath.closePath();
-    g.fillStyle=sk;
+    const skGrad=g.createLinearGradient(rx,-ry*0.6,-rx*0.8,ry);
+    skGrad.addColorStop(0,shadeHex(sk,0.06)); skGrad.addColorStop(0.58,sk); skGrad.addColorStop(1,shadeHex(sk,-0.04));
+    g.fillStyle=skGrad;
     g.fill(facePath);
     g.save(); g.clip(facePath);
     g.fillStyle=skSh;
     g.beginPath(); g.ellipse(-rx*0.68,ry*0.24,rx*0.52,ry*0.96,0.12,0,TAU); g.fill();
+    // 柔らかな陽だまりリムハイライト（前面頬エッジ）
+    g.strokeStyle="rgba(255,253,245,.52)"; g.lineWidth=2.0; g.lineCap="round";
+    g.beginPath(); g.arc(0,0,rx*0.90,-0.45,0.68); g.stroke();
     g.restore();
     g.strokeStyle=LINE; g.lineWidth=1.4; g.stroke(facePath);
 
@@ -2526,7 +2697,7 @@ const RIG=(()=>{
       g.strokeStyle="#ffffff"; g.lineWidth=0.9; g.stroke();
     }
 
-    // 4) チーク（女性は常時ほんのりピンク、男性は平熱時なし・発熱時のみ赤み）
+    // 4) チーク（女性は柔らかな血色グラデーション、男性は平熱時なし・発熱時のみ赤み）
     const blushA=isMale ? (fever>0.28?fever*0.42:0) : (0.34+fever*0.32);
     if(blushA>0.02){
       g.fillStyle=`rgba(255,142,148,${blushA})`;
@@ -2534,33 +2705,46 @@ const RIG=(()=>{
       g.beginPath(); g.ellipse( 15.2,8.0,4.2,2.6,0,0,TAU); g.fill();
     }
 
-    // 5) 両目（男性：すっきり引き締まった親しみやすい瞳／女性：大きめ縦長うるうる瞳）
+    // 5) 両目（視線追従＋滑らかな連続まばたき＋男女描き分け）
     const drawEye=(ex,ey,scaleX,isNear)=>{
       if(mood==="wince" || pain>6.5){
         g.strokeStyle=LINE; g.lineWidth=2.0; g.lineCap="round"; g.lineJoin="round";
         const d=isNear?1:-1;
         g.beginPath(); g.moveTo(ex-3.2*d,ey-2.5); g.lineTo(ex+2.2*d,ey); g.lineTo(ex-3.2*d,ey+2.5); g.stroke();
         if(isNear){ g.fillStyle="#9be0ff"; g.beginPath(); g.arc(ex-4.2,ey+3.6,1.6,0,TAU); g.fill(); }
-      }else if(asleep || blink>0.72){
+      }else if(asleep || blink>0.78){
         g.strokeStyle=LINE; g.lineWidth=1.9; g.lineCap="round";
-        g.beginPath(); g.moveTo(ex-3.6*scaleX,ey); g.quadraticCurveTo(ex,ey+(asleep?3.0:1.8),ex+3.6*scaleX,ey); g.stroke();
+        g.beginPath(); g.moveTo(ex-3.6*scaleX,ey+0.6); g.quadraticCurveTo(ex,ey+(asleep?3.2:2.0),ex+3.6*scaleX,ey+0.6); g.stroke();
       }else if(mood==="happy"){
         g.strokeStyle=LINE; g.lineWidth=2.0; g.lineCap="round";
         g.beginPath(); g.moveTo(ex-3.6*scaleX,ey+1.3); g.quadraticCurveTo(ex,ey-3.0,ex+3.6*scaleX,ey+1.3); g.stroke();
-      }else if(isMale){
-        const ew=2.7*scaleX, eh=3.1;
-        g.fillStyle="#2a2424";
-        g.beginPath(); g.ellipse(ex,ey,ew,eh,0,0,TAU); g.fill();
-        g.fillStyle="#ffffff";
-        g.beginPath(); g.arc(ex-ew*0.26,ey-eh*0.30,1.1,0,TAU); g.fill();
       }else{
-        const ew=3.4*scaleX, eh=4.5;
-        g.fillStyle="#3a2824";
-        g.beginPath(); g.ellipse(ex,ey,ew,eh,0,0,TAU); g.fill();
-        g.fillStyle="#8a5a44";
-        g.beginPath(); g.ellipse(ex,ey+eh*0.36,ew*0.64,eh*0.38,0,0,TAU); g.fill();
-        g.fillStyle="#ffffff";
-        g.beginPath(); g.arc(ex-ew*0.30,ey-eh*0.32,1.45,0,TAU); g.fill();
+        const open=1-blink*0.82;
+        const px=ex+gx*scaleX, py=ey+gy;
+        if(isMale){
+          const ew=2.7*scaleX, eh=3.1*open;
+          g.fillStyle="#2a2424";
+          g.beginPath(); g.ellipse(px,py+blink*0.9,ew,eh,0,0,TAU); g.fill();
+          if(open>0.45){
+            g.fillStyle="#ffffff";
+            g.beginPath(); g.arc(px-ew*0.26,py-eh*0.28+blink*0.6,1.1,0,TAU); g.fill();
+          }
+        }else{
+          const ew=3.4*scaleX, eh=4.5*open;
+          g.fillStyle="#3a2824";
+          g.beginPath(); g.ellipse(px,py+blink*1.1,ew,eh,0,0,TAU); g.fill();
+          if(open>0.4){
+            g.fillStyle="#8a5a44";
+            g.beginPath(); g.ellipse(px,py+eh*0.34+blink*0.9,ew*0.64,eh*0.36,0,0,TAU); g.fill();
+            g.fillStyle="#ffffff";
+            g.beginPath(); g.arc(px-ew*0.28,py-eh*0.30+blink*0.7,1.45,0,TAU); g.fill();
+          }
+        }
+        // 半目時の上まぶたカーブ
+        if(blink>0.12){
+          g.strokeStyle=LINE; g.lineWidth=1.5; g.lineCap="round";
+          g.beginPath(); g.moveTo(ex-3.5*scaleX,ey-1.6+blink*2.6); g.quadraticCurveTo(ex,ey-2.8+blink*3.8,ex+3.5*scaleX,ey-1.6+blink*2.6); g.stroke();
+        }
       }
     };
     drawEye(-4.8, isMale?2.2:2.8, 1.0, true);
@@ -2572,19 +2756,20 @@ const RIG=(()=>{
       g.beginPath(); g.moveTo(6.4,4.2); g.lineTo(7.4,6.8); g.stroke();
     }
 
-    // 6) 眉（男性はしっかりめの直線眉、女性は優しい細アーチ眉）
+    // 6) 眉（男性はしっかりめの直線眉、女性は優しい細アーチ眉＋視線連動微動）
     g.strokeStyle=isMale?shadeHex(hair,-0.05):shadeHex(hair,0.08);
     g.lineWidth=isMale?2.25:1.35; g.lineCap="round";
     const sad=(mood==="wince"||mood==="pain"||pain>4.0)?2.2:0;
+    const browY=gy*0.45;
     if(isMale){
-      g.beginPath(); g.moveTo(-8.8,-3.8+sad*0.6); g.lineTo(-1.2,-4.4-sad*0.5); g.stroke();
-      g.beginPath(); g.moveTo( 8.2,-4.4-sad*0.5); g.lineTo(14.8,-3.8+sad*0.6); g.stroke();
+      g.beginPath(); g.moveTo(-8.8,-3.8+sad*0.6+browY); g.lineTo(-1.2,-4.4-sad*0.5+browY); g.stroke();
+      g.beginPath(); g.moveTo( 8.2,-4.4-sad*0.5+browY); g.lineTo(14.8,-3.8+sad*0.6+browY); g.stroke();
     }else{
-      g.beginPath(); g.moveTo(-8.4,-4.2+sad*0.6); g.quadraticCurveTo(-4.8,-6.0, -1.6,-4.4-sad*0.5); g.stroke();
-      g.beginPath(); g.moveTo( 8.4,-4.4-sad*0.5); g.quadraticCurveTo(11.4,-5.8, 14.4,-4.2+sad*0.6); g.stroke();
+      g.beginPath(); g.moveTo(-8.4,-4.2+sad*0.6+browY); g.quadraticCurveTo(-4.8,-6.0+browY, -1.6,-4.4-sad*0.5+browY); g.stroke();
+      g.beginPath(); g.moveTo( 8.4,-4.4-sad*0.5+browY); g.quadraticCurveTo(11.4,-5.8+browY, 14.4,-4.2+sad*0.6+browY); g.stroke();
     }
 
-    // 7) 口（男性は落ち着いた自然色、女性は柔らかなピンク系）
+    // 7) 口（自然なリップシンク波形）
     const mx=3.8, my=isMale?12.0:11.4;
     const lipLine=isMale?"#6e4c44":"#9a5250";
     const lipFill=isMale?"#cc847b":"#f29692";
@@ -2593,8 +2778,9 @@ const RIG=(()=>{
     }else if(mood==="wince" || mood==="pain" || pain>4.8){
       g.strokeStyle=lipLine; g.lineWidth=1.65; g.lineCap="round";
       g.beginPath(); g.moveTo(mx-3.8,my+1.6); g.quadraticCurveTo(mx,my-2.0, mx+3.8,my+1.6); g.stroke();
-    }else if((o.talk||0)>0.18){
-      g.fillStyle=lipFill; g.beginPath(); g.ellipse(mx,my,2.8,2.5*(o.talk||0.5),0,0,TAU); g.fill();
+    }else if((o.talk||0)>0.16){
+      const tw=2.3+Math.sin((o.t||0)*9)*0.6;
+      g.fillStyle=lipFill; g.beginPath(); g.ellipse(mx,my,tw,2.7*(o.talk||0.5),0,0,TAU); g.fill();
       g.strokeStyle=LINE; g.lineWidth=1.0; g.stroke();
     }else if(mood==="happy"){
       g.fillStyle=lipFill;
@@ -2612,19 +2798,18 @@ const RIG=(()=>{
       g.beginPath(); g.ellipse(-13.5,-2+sw*5,1.8,2.8,0,0,TAU); g.fill();
     }
 
-    // 8) 髪型（男性：もみあげ＆短髪七三／ショートカット、女性：滑らか2曲線前髪＋サイドヘア）
-    g.fillStyle=hair;
+    // 8) 髪型（立体グラデーション＋男女描き分け＋頭頂リムライト）
+    const hGrad=g.createLinearGradient(rx*0.4,-ry*1.2,-rx*0.6,ry*0.4);
+    hGrad.addColorStop(0,shadeHex(hair,0.12)); hGrad.addColorStop(0.5,hair); hGrad.addColorStop(1,shadeHex(hair,-0.10));
+    g.fillStyle=hGrad;
     g.beginPath();
     if(isMale){
-      // すっきり男性ショート（耳を完全に露出させ、短いもみあげ＋額の見える短め前髪）
       g.moveTo(-rx*0.92,-ry*0.02);
       g.bezierCurveTo(-rx*1.08,-ry*0.64, -rx*0.66,-ry*1.20, rx*0.06,-ry*1.16);
       g.bezierCurveTo(rx*0.76,-ry*1.14, rx*1.06,-ry*0.64, rx*0.94,-ry*0.24);
-      // 短く流した前髪（眉上すっきり）
       g.quadraticCurveTo(rx*0.62,-ry*0.50, rx*0.28,-ry*0.28);
       g.quadraticCurveTo(rx*0.10,-ry*0.58, -rx*0.16,-ry*0.32);
       g.quadraticCurveTo(-rx*0.52,-ry*0.42, -rx*0.66,-ry*0.12);
-      // 短いもみあげ（耳のすぐ前で止まる）
       g.lineTo(-rx*0.74,ry*0.16);
       g.lineTo(-rx*0.86,ry*0.10);
       g.closePath();
@@ -2634,8 +2819,8 @@ const RIG=(()=>{
       g.bezierCurveTo(rx*0.78,-ry*1.18, rx*1.10,-ry*0.58, rx*0.98,-ry*0.05);
       g.quadraticCurveTo(rx*0.66,-ry*0.44, rx*0.30,-ry*0.18);
       g.quadraticCurveTo(rx*0.16,-ry*0.46, -rx*0.08,-ry*0.22);
-      g.quadraticCurveTo(-rx*0.44,-ry*0.30, -rx*0.62,ry*0.44);
-      g.quadraticCurveTo(-rx*0.80,ry*0.52, -rx*0.92,ry*0.18);
+      g.quadraticCurveTo(-rx*0.44,-ry*0.30, -rx*0.62+sway*0.14,ry*0.44);
+      g.quadraticCurveTo(-rx*0.80+sway*0.12,ry*0.52, -rx*0.92,ry*0.18);
       g.closePath();
     }
     g.fill();
@@ -2651,10 +2836,14 @@ const RIG=(()=>{
       }
     }
 
-    // 髪ツヤハイライト（男性は控えめに）
-    g.strokeStyle=isMale?"rgba(255,255,255,.18)":"rgba(255,255,255,.32)";
-    g.lineWidth=isMale?1.8:2.4; g.lineCap="round";
-    g.beginPath(); g.arc(0,-ry*0.36,rx*0.62,PI*1.22,PI*1.72); g.stroke();
+    // 髪ツヤハイライト（2段の柔らかな天使の輪）
+    g.strokeStyle=isMale?"rgba(255,255,255,.20)":"rgba(255,255,255,.36)";
+    g.lineWidth=isMale?1.8:2.5; g.lineCap="round";
+    g.beginPath(); g.arc(0,-ry*0.36,rx*0.64,PI*1.22,PI*1.68); g.stroke();
+    if(!isMale){
+      g.strokeStyle="rgba(255,255,255,.22)"; g.lineWidth=1.6;
+      g.beginPath(); g.arc(2,-ry*0.36,rx*0.64,PI*1.74,PI*1.86); g.stroke();
+    }
 
     // ナースキャップ／手術キャップ
     if(o.cap){
@@ -2726,7 +2915,8 @@ const RIG=(()=>{
     return ik;
   }
 
-  function drawCharArm(g,shPt,handTarget,clothCol,skinCol,sleeve,prop,isFar,gloved,bpCuff,tourniquet,isMale){
+  function drawCharArm(g,shPt,handTarget,clothCol,skinCol,sleeve,prop,isFar,gloved,bpCuff,tourniquet,isMale,extra){
+    extra=extra||{};
     const ik=solveIK(shPt,handTarget,C.UPPER_ARM,C.LOWER_ARM,+1);
     const sCol=isFar?shadeHex(skinCol,-0.08):skinCol;
     const cCol=isFar?shadeHex(clothCol,-0.09):clothCol;
@@ -2745,20 +2935,34 @@ const RIG=(()=>{
     }
     if(bpCuff && !isFar){
       const a=vlerp(shPt,ik.J,0.40), b=vlerp(shPt,ik.J,0.88);
-      const p=1+Math.sin(bpCuff*6)*0.07;
+      const p=1+Math.sin(bpCuff*6)*0.08;
       drawLimbTube(g,a,b,6.2*p,5.8*p,"#435e86",true);
     }
     if(tourniquet && !isFar){
       drawLimbTube(g,vlerp(shPt,ik.J,0.72),vlerp(shPt,ik.J,0.88),5.0,4.8,"#f2a452",true);
     }
-    // 丸くて可愛い手＋小道具
+    if(extra.ivTape && !isFar){
+      const tp=vlerp(ik.J,ik.E,0.55);
+      g.save(); g.translate(tp[0],tp[1]); g.rotate(ik.a2);
+      g.fillStyle="rgba(255,255,255,.94)"; rrect(g,-5,-3.6,10,7.2,1.5); g.fill();
+      g.strokeStyle="#8ab4d0"; g.lineWidth=0.9; g.stroke();
+      g.fillStyle="#5eb9e8"; g.fillRect(-2,-1.4,4,2.8);
+      g.restore();
+    }
+    // 丸くて可愛い手＋SpO₂クリップ＋小道具
     g.save();
     g.translate(ik.E[0],ik.E[1]);
     g.rotate(ik.a2);
     const hc=gloved?"#d8f1ff":sCol;
     g.fillStyle=hc; g.strokeStyle=LINE; g.lineWidth=1.25;
     g.beginPath(); g.ellipse(3.2,0,5.2,4.4,0,0,TAU); g.fill(); g.stroke();
-    drawProp(g,prop,ik.a2);
+    if(extra.spo2Clip && !isFar){
+      g.fillStyle="#ffffff"; rrect(g,4.5,-2.8,6.5,5.6,1.8); g.fill();
+      g.strokeStyle="#7690a8"; g.lineWidth=0.9; g.stroke();
+      const led=0.45+0.55*Math.sin(sceneT*7);
+      g.fillStyle=`rgba(255,70,70,${led})`; g.beginPath(); g.arc(8.2,0,1.6,0,TAU); g.fill();
+    }
+    drawProp(g,prop,ik.a2,extra.propOpt);
     g.restore();
     return ik;
   }
@@ -2801,11 +3005,11 @@ const RIG=(()=>{
     const neckBase=bodyPt(1,-51), headCenter=bodyPt(2,-74);
 
     // 1) 奥腕・奥脚・手前脚
-    const armF=drawCharArm(g,shF,r.handF,cl,sk,o.sleeve,r.propF,true,o.gloved,0,false,isMale);
+    const armF=drawCharArm(g,shF,r.handF,cl,sk,o.sleeve,r.propF,true,o.gloved,0,false,isMale,{propOpt:o.propOpt});
     const legF=drawCharLeg(g,hpF,r.footF,r.footAngF,pantsCol,o.shoe,sk,true);
     const legN=drawCharLeg(g,hpN,r.footN,r.footAngN,pantsCol,o.shoe,sk,false);
 
-    // 2) 真の3/4立体胴体（男性は直線シルエット、女性はふんわりAライン）
+    // 2) 真の3/4立体胴体（グラデーション＋セル影＋ドレープ皺＋陽だまりリムライト）
     const br=r.breathC*1.8;
     const flare=isMale ? 0 : ((o.style==="scrub"||o.style==="gown"||o.style==="reception")?4:1);
     const topW=isMale?16:14;
@@ -2821,16 +3025,27 @@ const RIG=(()=>{
     torsoPath.quadraticCurveTo(pHemM[0],pHemM[1], pHemL[0],pHemL[1]);
     torsoPath.bezierCurveTo(pWaiL[0],pWaiL[1], bodyPt(-18,-42)[0],bodyPt(-18,-42)[1], pTopL[0],pTopL[1]);
     torsoPath.closePath();
-    g.fillStyle=cl;
+    const clGrad=g.createLinearGradient(16,-50,-16,14);
+    clGrad.addColorStop(0,shadeHex(cl,0.06)); clGrad.addColorStop(0.55,cl); clGrad.addColorStop(1,shadeHex(cl,-0.07));
+    g.fillStyle=clGrad;
     g.fill(torsoPath);
 
-    // 衣服の1段セル影（後ろ側：Path2Dでクリップ後の輪郭崩れを完全防止）
+    // 衣服の1段セル影＋自然なドレープ皺＋前面リムライト
     g.save(); g.clip(torsoPath);
-    g.fillStyle=shadeHex(cl,-0.12);
+    g.fillStyle=shadeHex(cl,-0.13);
     g.beginPath();
     g.moveTo(pTopL[0]-4,pTopL[1]-4); g.lineTo(bodyPt(-4,-50)[0],bodyPt(-4,-50)[1]);
     g.quadraticCurveTo(bodyPt(-7,-20)[0],bodyPt(-7,-20)[1], bodyPt(-8,16)[0],bodyPt(-8,16)[1]);
     g.lineTo(pHemL[0]-6,pHemL[1]+4); g.closePath(); g.fill();
+    // 柔らかな衣服ドレープ（腰〜裾の自然な陰影）
+    g.strokeStyle=shadeHex(cl,-0.20); g.lineWidth=1.1; g.lineCap="round";
+    const f1a=bodyPt(-3,-14), f1b=bodyPt(-6,7);
+    g.beginPath(); g.moveTo(f1a[0],f1a[1]); g.quadraticCurveTo(bodyPt(-6,-4)[0],bodyPt(-6,-4)[1],f1b[0],f1b[1]); g.stroke();
+    const f2a=bodyPt(10,-16), f2b=bodyPt(13,6);
+    g.beginPath(); g.moveTo(f2a[0],f2a[1]); g.quadraticCurveTo(bodyPt(12,-5)[0],bodyPt(12,-5)[1],f2b[0],f2b[1]); g.stroke();
+    // 前面リムハイライト
+    g.strokeStyle="rgba(255,253,245,.34)"; g.lineWidth=2.0;
+    g.beginPath(); g.moveTo(pTopR[0]-1,pTopR[1]+2); g.quadraticCurveTo(pWaiR[0]-1,pWaiR[1],pHemR[0]-2,pHemR[1]-2); g.stroke();
     g.restore();
     g.strokeStyle=LINE; g.lineWidth=1.4; g.stroke(torsoPath);
 
@@ -2847,10 +3062,11 @@ const RIG=(()=>{
       g.fillStyle=shadeHex(cl,-0.08); rrect(g,pk[0]-5,pk[1]-5,10,10,3); g.fill();
       g.strokeStyle=LINE; g.lineWidth=1.0; g.stroke();
       if(o.stethoscope){
-        const stL=bodyPt(frontX-8,-48), stR=bodyPt(frontX+8,-48), stM=bodyPt(frontX+2,-25);
+        const swAcc=(o.spring?o.spring.acc.x*0.55:0);
+        const stL=bodyPt(frontX-8,-48), stR=bodyPt(frontX+8,-48), stM=bodyPt(frontX+2+swAcc,-25);
         g.strokeStyle="#46596e"; g.lineWidth=2.0; g.lineCap="round";
-        g.beginPath(); g.moveTo(stL[0],stL[1]); g.quadraticCurveTo(bodyPt(frontX-6,-30)[0],bodyPt(frontX-6,-30)[1],stM[0],stM[1]);
-        g.quadraticCurveTo(bodyPt(frontX+9,-30)[0],bodyPt(frontX+9,-30)[1],stR[0],stR[1]); g.stroke();
+        g.beginPath(); g.moveTo(stL[0],stL[1]); g.quadraticCurveTo(bodyPt(frontX-6+swAcc*0.4,-30)[0],bodyPt(frontX-6+swAcc*0.4,-30)[1],stM[0],stM[1]);
+        g.quadraticCurveTo(bodyPt(frontX+9+swAcc*0.4,-30)[0],bodyPt(frontX+9+swAcc*0.4,-30)[1],stR[0],stR[1]); g.stroke();
         g.fillStyle="#eef6fc"; g.beginPath(); g.arc(stM[0],stM[1]+2,3.6,0,TAU); g.fill();
         g.strokeStyle=LINE; g.lineWidth=1.0; g.stroke();
       }
@@ -2924,17 +3140,22 @@ const RIG=(()=>{
       const bd=bodyPt(frontX+5,-32); g.fillStyle="#ffd266"; rrect(g,bd[0]-3,bd[1]-4,6,8,1.5); g.fill();
     }
 
-    // 3) 首＋クリーンな頭（男女明確描き分け）
+    // 3) 首＋クリーンな頭（視線追従・バネ揺れ付き）
+    const headWorld=[o.x+headCenter[0]*sx, o.y+r.bob*s+headCenter[1]*s];
+    const lookAtLocal=o.lookAt ? [(o.lookAt[0]-headWorld[0])*(sx>=0?1:-1), o.lookAt[1]-headWorld[1]] : null;
+    const hairSway=o.spring ? o.spring.hair.x*(sx>=0?1:-1) : 0;
     g.fillStyle=sk; g.strokeStyle=LINE; g.lineWidth=1.2;
     rrect(g,neckBase[0]-(isMale?5.2:4.5),neckBase[1]-7,isMale?10.4:9,10,3); g.fill(); g.stroke();
     drawCleanHead(g,headCenter[0],headCenter[1],r.lean*0.35+r.headTilt,{
       sex:o.sex, skin:sk, skinSh:o.skinSh, hair, pain:o.pain, asleep:o.asleep, fever:o.fever, age:o.age,
       longHair:o.longHair, bun:o.bun, ribbon:o.ribbon, cap:o.cap, capTrim:o.capTrim,
-      mood:r.mood, talk:r.talk, t:o.t, seed:o.seed,
+      mood:r.mood, talk:r.talk, t:o.t, seed:o.seed, lookAtLocal, hairSway,
     });
 
-    // 4) 手前腕（胴体の上を自然に動く！）
-    const armN=drawCharArm(g,shN,r.handN,cl,sk,o.sleeve,r.propN,false,o.gloved,o.bpCuff,o.tourniquet,isMale);
+    // 4) 手前腕（胴体の上を自然に動く！点滴固定テープ・SpO₂クリップ対応）
+    const armN=drawCharArm(g,shN,r.handN,cl,sk,o.sleeve,r.propN,false,o.gloved,o.bpCuff,o.tourniquet,isMale,{
+      ivTape:o.ivTape, spo2Clip:o.spo2Clip, propOpt:o.propOpt,
+    });
 
     g.restore();
 
@@ -3005,25 +3226,36 @@ const RIG=(()=>{
       g.beginPath(); g.arc(shX+16,shY-8,2.1,0,TAU); g.arc(shX+32,shY-9,2.1,0,TAU); g.fill();
     }
 
-    // 枕に優しく傾いて乗る頭部（-62°の自然な寝角度）
-    const headAng=lerp(-1.02, -0.34, lift) - ack*0.14 + Math.sin(o.t*1.6)*0.03*distress;
+    // 枕に優しく傾いて乗る頭部（-62°の自然な寝角度＋視線追従）
+    const headAng=lerp(-1.02, -0.34, lift) - ack*0.14 + Math.sin(o.t*1.6)*0.03*distress - (o.sipTilt||0)*0.12;
     const mood=distress>0.35?"wince":asleep?"sleep":(drink>0.2||ack>0.2)?"smile":"calm";
+    let lookAtLocal=null;
+    if(o.lookAt){
+      const ddx=o.lookAt[0]-headX, ddy=o.lookAt[1]-headY;
+      const ca=Math.cos(-headAng), sa=Math.sin(-headAng);
+      lookAtLocal=[ddx*ca-ddy*sa, ddx*sa+ddy*ca];
+    }
     drawCleanHead(g,headX,headY,headAng,{
       sex:o.sex, skin:sk, skinSh:o.skinSh, hair, pain, asleep, fever, age:o.age, longHair:o.longHair,
-      mood, talk:ack>0.4?Math.abs(Math.sin(o.t*4.5))*0.35:0, t:o.t, seed:1.3,
+      mood, talk:ack>0.4?Math.abs(Math.sin(o.t*4.5))*0.35:0, t:o.t, seed:1.3, lookAtLocal,
     });
 
-    // 手前腕（リラックス／疼痛で脇腹を押さえる／コップを口元へ運んで飲水！）
+    // 手前腕（リラックス／疼痛で脇腹を押さえる／コップを口元へ傾けて飲水！）
     let handTgt=[hipX-6, y-12];
     let prop="none";
+    const propOpt={};
     if(drink>0.05){
-      const sip=Math.sin(o.t*3.2)*2.5;
+      const sip=Math.sin(o.t*3.2)*2.2;
       handTgt=vlerp([waistX,waistY-6], [headX+25,headY+8+sip], drink);
       prop="cup";
+      propOpt.cupTilt=-(o.cupTilt||0);
+      propOpt.cupFill=o.cupFill!==undefined?o.cupFill:0.65;
     }else if(distress>0.25){
       handTgt=[waistX+4+Math.sin(o.t*2.4)*3, waistY-10];
     }
-    const arm=drawCharArm(g,[shX+6,shY+(drink>0.05?4:-2)],handTgt,cl,sk,true,prop,false,false,o.bpCuff,false,isMale);
+    const arm=drawCharArm(g,[shX+6,shY+(drink>0.05?4:-2)],handTgt,cl,sk,true,prop,false,false,o.bpCuff,false,isMale,{
+      ivTape:o.ivTape, propOpt,
+    });
 
     // 骨格座標を返す（掛け布団＆点滴チューブ接続用）
     return {
@@ -3367,43 +3599,79 @@ const RIG=(()=>{
     const act=ST.action, post=JI>=4;
     const pain=P.pain||0, colic=P.colic||0, urgentColic=colic>0.4;
     const isWardWalk=(act && act.id==="wwalk");
-    const isDrinking=(act && act.id==="whydr") || (!act && P.hydrating && !urgentColic && (ST.sceneLocalT%18)>12.0 && (ST.sceneLocalT%18)<15.2);
+    const isDrinkAct=(act && act.id==="whydr");
+    const isDrinking=isDrinkAct || (!act && P.hydrating && !urgentColic && (ST.sceneLocalT%18)>12.0 && (ST.sceneLocalT%18)<15.2);
     const isExplainCT=(act && (act.id==="img" || act.id==="wimg"));
     const isGiveMed=(act && (act.id==="wcolic" || act.id==="wabx" || act.id==="abx"));
     const isExplainDoc=(act && (act.id==="hx" || act.id==="meds" || act.id==="consent" || act.id==="npo" || act.id==="stopac"));
+    const isStonePass=(act && act.id==="stonePass");
     const asleep=pain<2.2 && post && !urgentColic && !isWardWalk && !isDrinking && !act;
+
+    // 飲水の3段階連続芝居（持ち上げ → コップを傾けてゴクン → 下ろしてホッ）
+    let drinkAmt=0, cupTilt=0, cupFill=0.72, sipTilt=0;
+    if(isDrinkAct){
+      const at=act.t;
+      if(at<0.9){ drinkAmt=smoothstep(0,0.9,at); }
+      else if(at<3.3){
+        drinkAmt=1;
+        const su=(at-0.9)/2.4;
+        cupTilt=Math.sin(su*PI)*0.48;
+        sipTilt=Math.sin(su*PI)*0.9;
+        cupFill=lerp(0.78,0.28,su);
+      }else{
+        drinkAmt=1-smoothstep(3.3,4.3,at);
+        cupFill=0.28;
+        fxOnce("wardDrinkPuff"+act.uid,()=>{ fxSpawn({type:"puff",x:316,y:FLOOR-126,vx:12,vy:-18,dur:1.1,r:4.2}); });
+      }
+    }else if(isDrinking){
+      drinkAmt=1; cupTilt=0.28+Math.sin(t*3)*0.12; cupFill=0.52; sipTilt=0.45;
+    }
 
     const ivOut=drawIVStand(g, isWardWalk ? 430+Math.sin(ST.sceneLocalT*1.1)*95 : 196, 94, t);
 
     const STAND_Y=FLOOR-C.HIP_TO_FLOOR;
     const pl=patientLook();
+    let patHeadPos=[282,FLOOR-94];
     if(isWardWalk){
       const walkU=act.t/act.dur;
       const px=lerp(560,680,Math.sin(walkU*PI));
       const pm=stepMover("wardPatWalk",560,px,walkU<0.5?1:-1,48,84,dt);
       const pw=makeWalkRig(pm.walkPhase,t,{strideScale:0.86, mood:"smile", handF:[24,-22]});
+      const pRig=blendRig("patient",pw,dt,10);
+      const pSp=actorSpring("wardPatWalk",pm.vel,pRig.lean,pRig.bob,dt);
       const ps=drawChar(g,{
         x:pm.x, y:FLOOR-C.HIP_TO_FLOOR*pl.scale, scale:pl.scale, faceScale:pm.faceScale, shadowY:FLOOR+2, floorReflect:true,
-        rig:blendRig("patient",pw,dt,10), sex:pl.sex, skin:pl.skin, skinSh:pl.skinSh, hair:pl.hair,
+        rig:pRig, spring:pSp, sex:pl.sex, skin:pl.skin, skinSh:pl.skinSh, hair:pl.hair,
         cloth:pl.gownCloth, pantsCol:pl.gownPants, style:"gown",
-        shoe:pl.gownShoe, age:pl.age, longHair:pl.longHair, t, seed:1.3,
+        shoe:pl.gownShoe, age:pl.age, longHair:pl.longHair, ivTape:true,
+        lookAt:[pm.x+pm.facing*120,FLOOR-140], t, seed:1.3,
       });
+      patHeadPos=ps.head;
       drawIVTube(g,ivOut,ps.wrF);
       drawBedRail(g,215,FLOOR-52,330);
     }else{
       const cyc=ST.sceneLocalT%16;
       const patientAck=(!asleep && !urgentColic && (isExplainCT||isExplainDoc||(!act && cyc>=3.4 && cyc<8.5)))?1:0;
+      const nurseLookX=(ST.movers.wardNurse?ST.movers.wardNurse.x:600);
       const sp=drawSupinePatient(g,{
         x:388, y:FLOOR-68, withBlanket:true,
         sex:pl.sex, skin:pl.skin, skinSh:pl.skinSh, hair:pl.hair, cloth:pl.gownCloth,
         pain, colic, asleep, fever:clamp(((P.temp||36.5)-37.4)/1.4,0,1),
-        ack:patientAck, propUp:(isExplainCT||isExplainDoc)?1:0, drink:isDrinking?1:0,
+        ack:patientAck, propUp:(isExplainCT||isExplainDoc)?1:0,
+        drink:drinkAmt, cupTilt, cupFill, sipTilt, ivTape:true,
+        lookAt:isDrinking?[318,FLOOR-108]:[nurseLookX-22,FLOOR-152],
         age:pl.age, longHair:pl.longHair, t,
       });
+      patHeadPos=sp.head;
       drawIVTube(g,ivOut,sp.ivPt);
       drawBlanket(g,sp,215,FLOOR-52,330,"#d7eef9","#9ec6dd");
       drawBedRail(g,215,FLOOR-52,330);
-      if(isGiveMed && act.t>1.4) drawSparkles(g,390,FLOOR-125,t,"#7ee8d6");
+      if(isGiveMed && act.t>2.2){
+        fxOnce("wardMedRelief"+act.uid,()=>{
+          fxSpawn({type:"puff",x:sp.head[0]+14,y:sp.head[1]-18,vx:10,vy:-18,dur:1.1,r:4.5});
+          for(let i=0;i<4;i++) fxSpawn({type:"sparkle",x:375+i*18,y:FLOOR-118-i*6,vy:-12,dur:1.0,r:6,col:"#7ee8d6"});
+        });
+      }
     }
 
     if(P.know && P.know.hematuria){
@@ -3420,9 +3688,14 @@ const RIG=(()=>{
       }
       g.fillStyle=isNight?"rgba(220,234,248,.90)":"#3d4b58"; g.font="bold 10px monospace";
       g.fillText(P.strainer?"採尿（ストレーナー）":"採尿",ux-16,FLOOR+15);
+      if(isStonePass){
+        fxOnce("stoneSp"+act.uid,()=>{
+          for(let i=0;i<5;i++) fxSpawn({type:"sparkle",x:ux+6+i*6,y:FLOOR-42-(i%2)*10,vy:-16,dur:1.2,r:6.5,col:"#ffe474"});
+        });
+      }
     }
 
-    // 看護師
+    // 看護師（バネ揺れ＆視線追従）
     const cyc=ST.sceneLocalT%16;
     let nGoalX=670, nFace=-1, nMode="idle";
     if(isWardWalk){ nGoalX=520; nFace=1; nMode="cheer"; }
@@ -3435,9 +3708,10 @@ const RIG=(()=>{
     else if(cyc<15.0){ nGoalX=672; nFace=1; nMode="walkOut"; }
     else{ nGoalX=672; nFace=-1; nMode="idle"; }
 
-    const nm=stepMover("wardNurse",670,nGoalX,nFace,50,84,dt);
+    const nm=stepMover("wardNurse",670,nGoalX,nFace,54,84,dt);
     const nWalk=makeWalkRig(nm.walkPhase,t,{strideScale:0.85, handF:[22,-18], propF:"clipboard"});
     let nSt={seed:2.1, handF:[22,-18], propF:"clipboard", handN:[-6,0], mood:"smile"};
+    let nPropOpt={};
     if(nMode==="talk"||nMode==="cheer"){
       nSt={seed:2.1, lean:0.08, headTilt:0.08+Math.sin(t*2.2)*0.04, talk:Math.abs(Math.sin(t*5.4))*0.55, mood:"happy",
         handF:[24,-20], propF:"clipboard", handN:[18,-14+Math.sin(t*2.5)*4]};
@@ -3445,6 +3719,8 @@ const RIG=(()=>{
       nSt={seed:2.1, lean:0.08, headTilt:0.06, talk:Math.abs(Math.sin(t*5.4))*0.5, mood:"smile",
         handF:[30,-24], propF:"tablet", handN:[16,-18+Math.sin(t*3)*3]};
     }else if(nMode==="giveMed"){
+      const push=act?smoothstep(1.2,2.6,act.t):0;
+      nPropOpt={push};
       nSt={seed:2.1, lean:0.16, headTilt:0.12, mood:"calm", handF:[20,-16], handN:[32,-16+Math.sin(t*4)*2], propN:"syringe"};
     }else if(nMode==="chart"){
       nSt={seed:2.1, lean:0.04, headTilt:0.16, mood:"calm", handF:[22,-20], propF:"clipboard", handN:[16+Math.sin(t*8)*2,-20], propN:"pen"};
@@ -3452,19 +3728,31 @@ const RIG=(()=>{
       nSt={seed:2.1, lean:0.18, headTilt:0.14, talk:Math.abs(Math.sin(t*4.4))*0.45, mood:"calm", handF:[28,-14], handN:[24,-12+Math.sin(t*2.4)*2]};
     }
     const nRig=blendRig("wardNurse",mixRig(makeStandRig(t,nSt),nWalk,nm.moving),dt,10);
+    const nSp=actorSpring("wardNurse",nm.vel,nRig.lean,nRig.bob,dt);
     drawChar(g,{
       x:nm.x, y:STAND_Y, scale:1.0, faceScale:nm.faceScale, shadowY:FLOOR+2, floorReflect:true,
-      rig:nRig, cloth:"#76cabf", pantsCol:"#f4f9f9", style:"scrub", stethoscope:true,
+      rig:nRig, spring:nSp, propOpt:nPropOpt,
+      lookAt:nMode==="chart"?[nm.x-22,FLOOR-112]:patHeadPos,
+      cloth:"#76cabf", pantsCol:"#f4f9f9", style:"scrub", stethoscope:true,
       shoe:"#ffffff", hair:"#543b34", longHair:true, bun:true, ribbon:"#ff9eae", cap:"#ffffff", capTrim:"#6cc4b8",
       t, seed:2.1,
     });
 
+    // シネマカメラ演出（重要処置・説明に滑らかズーム）
+    if(isExplainCT || isExplainDoc) setCamTarget(440,256,1.26);
+    else if(isDrinkAct) setCamTarget(336,258,1.36);
+    else if(isGiveMed || urgentColic) setCamTarget(438,260,1.28);
+    else if(isWardWalk) setCamTarget(clamp(patHeadPos[0],380,580),250,1.14);
+    else if(isStonePass) setCamTarget(560,296,1.30);
+    else setCamTarget(SW*0.5,SH*0.5,1.0);
+
+    drawAtmosphere(g,hour,t,592,64,174,132);
     if(urgentColic) drawAlertBadge(g,400,FLOOR-178,"疝痛発作",t);
     if(act && act.label){
       const a=smoothstep(0,0.25,act.t)*(1-smoothstep(act.dur-0.4,act.dur,act.t));
-      drawActionBubble(g,470,FLOOR-184,act.label,a);
+      drawActionBubble(g,450,FLOOR-184,act.label,a);
     }else if(isDrinking){
-      drawActionBubble(g,380,FLOOR-168,"水分補給中",0.9);
+      drawActionBubble(g,360,FLOOR-168,"水分補給中",0.9);
     }
   }
 
@@ -3520,15 +3808,29 @@ const RIG=(()=>{
     const isIVProc=(act && act.id==="iv");
     const isVitals=(act && act.id==="vitals");
 
+    // 4段階着替え芝居（カーテン閉鎖＆波打ち → シルエット着替え → 開放＆ズーム → お着替え完了！）
     let targetCurtain=0, showGown=!!P.gown, smoothSleeve=0;
     if(isChanging){
-      if(act.t<0.75) targetCurtain=smoothstep(0,0.75,act.t);
-      else if(act.t<3.1) targetCurtain=1;
-      else targetCurtain=1-smoothstep(3.1,3.9,act.t);
-      if(act.id==="gown" && act.t<1.9) showGown=false;
-      if(act.id==="gown" && act.t>=3.2) smoothSleeve=1;
+      if(act.t<0.85) targetCurtain=smoothstep(0,0.85,act.t);
+      else if(act.t<3.0) targetCurtain=1;
+      else targetCurtain=1-smoothstep(3.0,3.8,act.t);
+      if(act.id==="gown" && act.t<1.95) showGown=false;
+      if(act.id==="gown" && act.t>=3.5){
+        smoothSleeve=1;
+        fxOnce("gownDone"+act.uid,()=>{
+          fxSpawn({type:"puff",x:408,y:FLOOR-166,vx:10,vy:-16,dur:1.1,r:4.2});
+          for(let i=0;i<5;i++) fxSpawn({type:"sparkle",x:368+i*12,y:FLOOR-174+(i%2)*14,vy:-14,dur:1.1,r:6,col:"#ffe474"});
+        });
+      }
     }
-    ST.gownCurtain=lerp(ST.gownCurtain,targetCurtain,1-Math.exp(-12*dt));
+    // カーテン開閉にバネ揺れを付与
+    const curAcc=(targetCurtain-ST.gownCurtain)*72 - ST.gownCurtainV*12;
+    ST.gownCurtainV+=curAcc*dt;
+    ST.gownCurtain=clamp(ST.gownCurtain+ST.gownCurtainV*dt,0,1.04);
+
+    // 4段階点滴確保芝居（0-1.2s 駆血帯 → 1.2-2.2s アルコール綿消毒 → 2.2-3.5s 穿刺チクッ！ → 3.5-5.2s テープ固定＆安堵）
+    const ivBeat = isIVProc ? (act.t<1.2?"tourniquet":act.t<2.2?"swab":act.t<3.5?"puncture":"finish") : "none";
+    const vitBeat = isVitals ? (act.t<1.8?"bp":act.t<3.3?"thermo":"record") : "none";
 
     const STAND_Y=FLOOR-C.HIP_TO_FLOOR;
     const cyc=ST.sceneLocalT%15;
@@ -3541,66 +3843,103 @@ const RIG=(()=>{
     else if(cyc<11.8){ nGoalX=526; nMode="checkIV"; }
     else{ nGoalX=538; nMode="talk"; }
 
-    const nm=stepMover("prepNurse",534,nGoalX,-1,(isIVProc||isVitals)?82:52,84,dt);
+    const nm=stepMover("prepNurse",534,nGoalX,-1,(isIVProc||isVitals)?88:52,84,dt);
     const activeIV=(nMode==="ivProc" || nMode==="ivCare") && nm.moving<0.32;
     const activeVitals=(nMode==="vitals") && nm.moving<0.32;
     const talking=(nMode==="talk" && nm.moving<0.25);
 
     const pain=P.pain||0;
-    const wince=(isIVProc && act.t>1.8 && act.t<3.3);
+    const wince=(ivBeat==="puncture");
+    if(ivBeat==="puncture" && act.t>2.25){
+      fxOnce("ivPrick"+act.uid,()=>{
+        fxSpawn({type:"prick",x:422,y:FLOOR-96,dur:0.55,col:"#ff7c6e"});
+        pulseCamShake(0.45);
+      });
+    }
+    if(ivBeat==="finish" && act.t>3.65){
+      fxOnce("ivRelief"+act.uid,()=>{
+        fxSpawn({type:"puff",x:408,y:FLOOR-166,vx:12,vy:-18,dur:1.1,r:4.4});
+        fxSpawn({type:"sparkle",x:420,y:FLOOR-102,vy:-12,dur:0.9,r:5.5,col:"#7ee8d6"});
+      });
+    }
+
     const pRig=blendRig("patient",makeSitRig(t,{
       holdOut:(activeIV || activeVitals)?1:0,
       smoothSleeve,
       headTilt:(activeIV||activeVitals)?0.10:(talking?Math.sin(t*2.8)*0.05:0),
       talk:talking?Math.abs(Math.sin(t*4.8))*0.35:0,
-      mood:smoothSleeve>0.2?"happy":wince?"wince":"smile",
+      mood:smoothSleeve>0.2?"happy":wince?"wince":(ivBeat==="finish")?"happy":"smile",
     }),dt,poseSpeed);
+    const pSp=actorSpring("prepPat",0,pRig.lean,pRig.bob,dt);
 
     g.fillStyle="rgba(45,38,34,.12)"; g.beginPath(); g.ellipse(396,FLOOR-72,30,5,0,0,TAU); g.fill();
     const pPts=drawChar(g,{
       x:388, y:FLOOR-80, scale:pl.scale, facing:1, shadow:false,
-      rig:pRig, sex:pl.sex, skin:pl.skin, skinSh:pl.skinSh, hair:pl.hair,
+      rig:pRig, spring:pSp, sex:pl.sex, skin:pl.skin, skinSh:pl.skinSh, hair:pl.hair,
       cloth:showGown?pl.gownCloth:pl.casualCloth,
       pantsCol:showGown?pl.gownPants:pl.casualPants,
       style:showGown?"gown":"casual", sleeve:showGown?true:"long",
-      bpCuff:activeVitals?t:0, tourniquet:(isIVProc && act.t>0.6 && act.t<3.6),
+      bpCuff:(activeVitals && (!isVitals || vitBeat==="bp"))?t:0,
+      tourniquet:(isIVProc && act.t>0.35 && act.t<3.55),
+      ivTape:(P.iv && !isIVProc) || (ivBeat==="finish"),
+      spo2Clip:activeVitals,
+      lookAt:(activeIV)?[422,FLOOR-94]:[nm.x,FLOOR-156],
       pain, age:pl.age, longHair:pl.longHair, t, seed:1.3,
     });
-    if(P.iv || (isIVProc && act.t>2.6)){
+    if((P.iv && !isIVProc) || (isIVProc && act.t>3.1)){
       drawIVTube(g,ivOut,vlerp(pPts.elN,pPts.wrN,0.55));
     }
 
     if(ST.gownCurtain>0.02){
-      const cw=195*ST.gownCurtain, cx=300;
+      const cw=195*clamp(ST.gownCurtain,0,1), cx=300, rip=ST.gownCurtainV*8;
       g.fillStyle="#8fa5a0"; g.fillRect(296,42,204,5);
       const cg=g.createLinearGradient(cx,47,cx+cw,47);
       cg.addColorStop(0,"#bce0d6"); cg.addColorStop(0.5,"#d8f1ea"); cg.addColorStop(1,"#a8d0c5");
-      g.fillStyle=cg; rrect(g,cx,47,cw,FLOOR-56,4); g.fill();
+      g.fillStyle=cg;
+      g.beginPath(); g.moveTo(cx,47); g.lineTo(cx+cw,47);
+      g.quadraticCurveTo(cx+cw+rip,FLOOR*0.55, cx+cw+rip*1.3,FLOOR-9);
+      g.lineTo(cx,FLOOR-9); g.closePath(); g.fill();
       g.strokeStyle="rgba(74,59,60,.24)"; g.lineWidth=1.1; g.stroke();
       g.strokeStyle="rgba(85,126,116,.24)"; g.lineWidth=1.2;
-      for(let i=1;i<6;i++){ const px=cx+(cw*i)/6; g.beginPath(); g.moveTo(px,49); g.lineTo(px,FLOOR-11); g.stroke(); }
+      for(let i=1;i<6;i++){
+        const px=cx+(cw*i)/6;
+        g.beginPath(); g.moveTo(px,49); g.quadraticCurveTo(px+rip*(i/6),FLOOR*0.55,px+rip*(i/6)*1.2,FLOOR-11); g.stroke();
+      }
       if(ST.gownCurtain>0.85 && isChanging){
         const wiggle=Math.sin(t*7.5)*6;
+        const armsUp=act.id==="gown" && act.t>1.2 && act.t<2.4 ? Math.sin(((act.t-1.2)/1.2)*PI)*16 : 0;
         g.fillStyle="rgba(76,112,108,.18)";
         g.beginPath(); g.arc(392+wiggle*0.4,FLOOR-168,20,0,TAU); g.fill();
-        g.beginPath(); g.ellipse(392,FLOOR-122,24+Math.abs(wiggle)*0.7,30,0,0,TAU); g.fill();
+        g.beginPath(); g.ellipse(392,FLOOR-122-armsUp*0.3,24+Math.abs(wiggle)*0.7+armsUp*0.4,30,0,0,TAU); g.fill();
         drawSparkles(g,392,FLOOR-150,t,"#ffffff");
       }
     }
     if(smoothSleeve>0.2) drawSparkles(g,390,FLOOR-152,t,"#ffe474");
 
-    // 看護師（IKで患者の前腕・体温計へ正確に手を伸ばす！）
+    // 看護師（4段階点滴＆3段階バイタル連続芝居＋視線追従＋バネ揺れ）
     const nWalk=makeWalkRig(nm.walkPhase,t,{strideScale:0.82});
     let nSt={seed:3.4, handF:[18,-10], handN:[-6,0], mood:"smile"};
+    let nPropOpt={};
     if(activeIV){
-      const w=Math.sin(t*3.8)*3;
-      nSt={seed:3.4, lean:0.14, headTilt:0.14, mood:"calm",
-        handF:[38,-14+w], propF:(isIVProc && act.t>1.8)?"syringe":"swab",
-        handN:[32,-10-w*0.6]};
+      const w=Math.sin(t*4.5)*3.2;
+      if(ivBeat==="tourniquet"){
+        nSt={seed:3.4, lean:0.14, headTilt:0.14, mood:"calm", handF:[34,-18+w*0.5], handN:[32,-14-w*0.5]};
+      }else if(ivBeat==="swab"){
+        nSt={seed:3.4, lean:0.14, headTilt:0.14, mood:"calm", handF:[38+w*0.8,-14+Math.cos(t*9)*2.5], propF:"swab", handN:[32,-10]};
+      }else if(ivBeat==="puncture"){
+        nPropOpt={push:smoothstep(2.3,3.3,act.t)};
+        nSt={seed:3.4, lean:0.15, headTilt:0.15, mood:"calm", handF:[39,-14], propF:"syringe", handN:[32,-10]};
+      }else if(ivBeat==="finish"){
+        nSt={seed:3.4, lean:0.08, headTilt:0.06, mood:"happy", talk:0.35, handF:[28,-16], handN:[24,-12]};
+      }else{
+        nSt={seed:3.4, lean:0.14, headTilt:0.14, mood:"calm", handF:[38,-14+w], propF:"swab", handN:[32,-10-w*0.6]};
+      }
     }else if(activeVitals){
-      nSt={seed:3.4, lean:0.12, headTilt:0.12, mood:"smile",
-        handF:[22,-20], propF:"clipboard",
-        handN:[36,-18+Math.sin(t*3)*2], propN:"thermo"};
+      if(vitBeat==="record"){
+        nSt={seed:3.4, lean:0.06, headTilt:0.14, mood:"happy", handF:[22,-20], propF:"clipboard", handN:[16+Math.sin(t*8)*2,-20], propN:"pen"};
+      }else{
+        nSt={seed:3.4, lean:0.12, headTilt:0.12, mood:"smile", handF:[22,-20], propF:"clipboard", handN:[36,-18+Math.sin(t*3)*2], propN:"thermo"};
+      }
     }else if(nMode==="checkIV"){
       nSt={seed:3.4, headTilt:-0.14, mood:"calm", handF:[18,-14], handN:[24,-34+Math.sin(t*2.4)*2]};
     }else if(talking){
@@ -3610,17 +3949,36 @@ const RIG=(()=>{
       nSt={seed:3.4, mood:"smile", handF:[20,-18], propF:"clipboard", handN:[10,-8]};
     }
     const nRig=blendRig("prepNurse",mixRig(makeStandRig(t,nSt),nWalk,nm.moving),dt,10);
+    const nSp=actorSpring("prepNurse",nm.vel,nRig.lean,nRig.bob,dt);
     drawChar(g,{
       x:nm.x, y:STAND_Y, scale:1.0, faceScale:nm.faceScale, shadowY:FLOOR+2, floorReflect:true,
-      rig:nRig, cloth:"#76cabf", pantsCol:"#f4f9f9", style:"scrub", gloved:activeIV,
+      rig:nRig, spring:nSp, propOpt:nPropOpt,
+      lookAt:(activeIV)?[422,FLOOR-94]:(nMode==="checkIV")?[238,148]:pPts.head,
+      cloth:"#76cabf", pantsCol:"#f4f9f9", style:"scrub", gloved:activeIV,
       shoe:"#ffffff", hair:"#543b34", longHair:true, bun:true, ribbon:"#ff9eae", cap:"#ffffff", capTrim:"#6cc4b8",
       t, seed:3.4,
     });
 
+    // シネマカメラ演出（処置手元へ滑らかにクローズアップ！）
+    if(isIVProc) setCamTarget(430,254,1.42);
+    else if(isVitals) setCamTarget(432,250,1.34);
+    else if(isChanging && act.t>=3.2) setCamTarget(416,246,1.34);
+    else if(isChanging) setCamTarget(432,236,1.14);
+    else setCamTarget(SW*0.5,SH*0.5,1.0);
+
+    drawAtmosphere(g,hour,t,636,72,144,114);
     if(act && act.label){
       const a=smoothstep(0,0.22,act.t)*(1-smoothstep(act.dur-0.38,act.dur,act.t));
-      const lbl=(act.id==="gown" && act.t>=3.1)?"お着替え完了！":act.label;
-      drawActionBubble(g,445,FLOOR-206,lbl,a);
+      const lbl=(act.id==="gown" && act.t>=3.4)?"お着替え完了！"
+        :(ivBeat==="tourniquet")?"駆血帯を巻いています…"
+        :(ivBeat==="swab")?"アルコール綿で消毒中…"
+        :(ivBeat==="puncture")?"チクッとしますよ…"
+        :(ivBeat==="finish")?"点滴ルート固定完了！"
+        :(vitBeat==="bp")?"血圧・SpO₂を測定中…"
+        :(vitBeat==="thermo")?"体温を測定中…"
+        :(vitBeat==="record")?"バイタル記録 OK！"
+        :act.label;
+      drawActionBubble(g,440,FLOOR-206,lbl,a);
     }else if(activeVitals){
       drawActionBubble(g,445,FLOOR-204,`バイタル測定 ${P.temp.toFixed(1)}℃ / ${Math.round(P.sbp)}-${Math.round(P.dbp)}`,0.88);
     }
@@ -3708,9 +4066,27 @@ const RIG=(()=>{
     }
     const sm=stepMover("orStaff",130,sGoalX,sFace,isCoupling?180:64,84,dt);
     const sWalk=makeWalkRig(sm.walkPhase,t,{strideScale:0.84});
+    const coupBeat=isCoupling?(act.t<2.1?"gel":act.t<3.6?"seal":"ok"):"none";
     let sSt={seed:4.2, mood:"smile"};
+    let sPropOpt={};
     if(sMode==="applyGel" && sm.moving<0.2){
-      sSt={seed:4.2, lean:0.14, headTilt:0.14, mood:"calm", handF:[24,-22], handN:[34,-26+Math.sin(t*5)*3], propN:"gel"};
+      if(coupBeat==="gel"){
+        sPropOpt={squeeze:0.5+0.5*Math.sin(t*10)};
+        sSt={seed:4.2, lean:0.15, headTilt:0.16, mood:"calm", handF:[24,-22], handN:[34,-28+Math.sin(t*8)*2.5], propN:"gel"};
+        // ジェルボトルから青いジェル滴がポタッと落下！
+        const slot=Math.floor(act.t*3.2);
+        fxOnce("gelDrop"+act.uid+"_"+slot,()=>{
+          fxSpawn({type:"drop",x:428+(slot%2)*5-2,y:ty-34,vx:-4,vy:24,g:180,r:3.4,floorY:ty-16,col:"#70d2f8"});
+        });
+      }else if(coupBeat==="seal"){
+        sSt={seed:4.2, lean:0.12, headTilt:0.12, mood:"calm", handF:[24,-20], handN:[32,-18]};
+        fxOnce("gelSeal"+act.uid,()=>{
+          fxSpawn({type:"ripple",x:headX,y:ty-17,dur:0.8,r:38,col:"#9ef4ff"});
+          for(let i=0;i<4;i++) fxSpawn({type:"sparkle",x:headX-18+i*12,y:ty-28-(i%2)*8,vy:-12,dur:0.9,r:5.5,col:"#9ef4ff"});
+        });
+      }else{
+        sSt={seed:4.2, lean:0.04, headTilt:0.06, mood:"happy", handF:[20,-18], handN:[24,-26]};
+      }
     }else if(sMode==="attachMon" && sm.moving<0.2){
       sSt={seed:4.2, lean:0.12, headTilt:0.12, mood:"smile", handF:[28,-18], handN:[30,-20+Math.sin(t*4)*2]};
     }else if(sMode==="timeout" && sm.moving<0.2){
@@ -3721,9 +4097,12 @@ const RIG=(()=>{
       sSt={seed:4.2, mood:"smile", handF:[16,-10], handN:[12,-8]};
     }
     const sRig=blendRig("orStaff",mixRig(makeStandRig(t,sSt),sWalk,sm.moving),dt,10);
+    const sSp=actorSpring("orStaff",sm.vel,sRig.lean,sRig.bob,dt);
     drawChar(g,{
       x:sm.x, y:FLOOR-C.HIP_TO_FLOOR*1.02, scale:1.02, faceScale:sm.faceScale, shadowY:FLOOR+2, floorReflect:true,
-      rig:sRig, sex:"M", cloth:"#6aa8c2", pantsCol:"#4f788c", style:"leadApron", gloved:isCoupling||isAttachingMon,
+      rig:sRig, spring:sSp, propOpt:sPropOpt,
+      lookAt:isCoupling?[headX,ty-18]:sMode==="watchMonitor"?[710,FLOOR-170]:sMode==="console"?[70,FLOOR-142]:[292,ty-34],
+      sex:"M", cloth:"#6aa8c2", pantsCol:"#4f788c", style:"leadApron", gloved:isCoupling||isAttachingMon,
       shoe:"#ffffff", hair:"#343034", cap:"#8ccce0", capTrim:"#ffffff", t, seed:4.2,
     });
 
@@ -3754,11 +4133,12 @@ const RIG=(()=>{
       x:394, y:ty-10, withBlanket:false,
       sex:pl.sex, skin:pl.skin, skinSh:pl.skinSh, hair:pl.hair, cloth:pl.gownCloth,
       pain:P.pain||0, colic:0, asleep:(S && S.mida>0)||false, fever:0,
-      ack:isTimeout?1:0, age:pl.age, longHair:pl.longHair, t,
+      ack:isTimeout?1:0, ivTape:true,
+      lookAt:[sm.x,FLOOR-156], age:pl.age, longHair:pl.longHair, t,
     });
 
-    // 水クッション
-    const targetCoup=(P.coupled || (isCoupling && act.t>1.6))?1:0.35;
+    // 水クッション（ジェル塗布後にグッと上昇して密着＆波紋）
+    const targetCoup=(P.coupled || (isCoupling && act.t>2.1))?1:0.35;
     ST.coupledAnim=lerp(ST.coupledAnim,targetCoup,1-Math.exp(-5*dt));
     const cushY=lerp(ty-6, ty-17, ST.coupledAnim);
     const shim=Math.sin(t*2.8)*2.4;
@@ -3767,17 +4147,29 @@ const RIG=(()=>{
     g.fillStyle=cg; g.beginPath(); g.ellipse(headX,cushY,35,20,0,0,TAU); g.fill();
     g.strokeStyle="rgba(165,232,255,.96)"; g.lineWidth=2.2; g.stroke();
     g.fillStyle="rgba(255,255,255,.46)"; g.beginPath(); g.ellipse(headX-10+shim*0.3,cushY-7,12,5.5,-0.4,0,TAU); g.fill();
-    if(isCoupling && act.t>1.8) drawSparkles(g,headX,cushY-8,t,"#9ef4ff");
+    if(isCoupling && act.t>2.1) drawSparkles(g,headX,cushY-8,t,"#9ef4ff");
 
     g.fillStyle="#425568"; g.font="bold 10px monospace"; g.textAlign="center"; g.fillText("衝撃波源",headX,ty+76); g.textAlign="left";
 
     if(MODE==="device" && S && S.flash>0){
+      pulseCamShake(0.32*S.flash);
       g.strokeStyle=`rgba(255,220,120,${S.flash*0.88})`; g.lineWidth=3.4*S.flash;
       for(let i=0;i<3;i++){ g.beginPath(); g.arc(headX,ty+4,16+i*13+(1-S.flash)*28,PI*1.15,PI*1.85); g.stroke(); }
     }
+
+    // シネマカメラ演出（カップリング・タイムアウトへ滑らかズーム）
+    if(isCoupling) setCamTarget(428,258,1.38);
+    else if(isTimeout) setCamTarget(286,246,1.26);
+    else if(isAttachingMon) setCamTarget(515,248,1.24);
+    else setCamTarget(SW*0.5,SH*0.5,1.0);
+
     if(act && act.label){
       const a=smoothstep(0,0.22,act.t)*(1-smoothstep(act.dur-0.38,act.dur,act.t));
-      drawActionBubble(g,410,FLOOR-198,act.label,a);
+      const lbl=(coupBeat==="gel")?"超音波ジェルを塗布中…"
+        :(coupBeat==="seal")?"水クッションを気泡なく密着！"
+        :(coupBeat==="ok")?"カップリング完了！"
+        :act.label;
+      drawActionBubble(g,410,FLOOR-198,lbl,a);
     }
   }
 
@@ -3833,29 +4225,64 @@ const RIG=(()=>{
     const asleep=pain<2 && !febrile && !isDrink && !isWalkPractice && !isVital;
     const fever=clamp(((P.temp||36.5)-37.4)/1.4,0,1);
 
+    // 飲水の3段階芝居
+    let rDrinkAmt=0, rCupTilt=0, rCupFill=0.72, rSipTilt=0;
+    if(isDrink){
+      if(act.t<0.9) rDrinkAmt=smoothstep(0,0.9,act.t);
+      else if(act.t<3.3){
+        rDrinkAmt=1;
+        const su=(act.t-0.9)/2.4;
+        rCupTilt=Math.sin(su*PI)*0.48; rSipTilt=Math.sin(su*PI)*0.9; rCupFill=lerp(0.78,0.28,su);
+      }else{
+        rDrinkAmt=1-smoothstep(3.3,4.3,act.t); rCupFill=0.28;
+        fxOnce("recDrinkPuff"+act.uid,()=>{ fxSpawn({type:"puff",x:330,y:FLOOR-126,vx:12,vy:-18,dur:1.1,r:4.2}); });
+      }
+    }
+
+    let recPatHead=[296,FLOOR-94];
     if(isWalkPractice){
       const wProg=act.t/act.dur;
       const px=lerp(350,450,Math.sin(wProg*PI));
       const pm=stepMover("recPatWalk",350,px,wProg<0.5?1:-1,34,84,dt);
       const pw=makeWalkRig(pm.walkPhase,t,{strideScale:0.74, mood:"smile"});
+      const pRig=blendRig("patient",pw,dt,10);
+      const pSp=actorSpring("recPatWalk",pm.vel,pRig.lean,pRig.bob,dt);
       drawBedRail(g,230,FLOOR-52,330);
-      drawChar(g,{
+      const ps=drawChar(g,{
         x:pm.x, y:FLOOR-C.HIP_TO_FLOOR*pl.scale, scale:pl.scale, faceScale:pm.faceScale, shadowY:FLOOR+2, floorReflect:true,
-        rig:blendRig("patient",pw,dt,10), sex:pl.sex, skin:pl.skin, skinSh:pl.skinSh, hair:pl.hair,
+        rig:pRig, spring:pSp, sex:pl.sex, skin:pl.skin, skinSh:pl.skinSh, hair:pl.hair,
         cloth:pl.gownCloth, pantsCol:pl.gownPants, style:"gown",
-        shoe:pl.gownShoe, age:pl.age, longHair:pl.longHair, t, seed:1.3,
+        shoe:pl.gownShoe, age:pl.age, longHair:pl.longHair, ivTape:true,
+        lookAt:[pm.x+pm.facing*100,FLOOR-140], t, seed:1.3,
       });
+      recPatHead=ps.head;
     }else{
+      const nX=(ST.movers.recoveryNurse?ST.movers.recoveryNurse.x:160);
       const sp=drawSupinePatient(g,{
         x:402, y:FLOOR-68, withBlanket:true,
         sex:pl.sex, skin:pl.skin, skinSh:pl.skinSh, hair:pl.hair, cloth:pl.gownCloth,
-        pain, colic:0, asleep, fever, drink:isDrink?1:0, ack:isVital?1:0,
-        bpCuff:isVital?t:0, age:pl.age, longHair:pl.longHair, t,
+        pain, colic:0, asleep, fever,
+        drink:rDrinkAmt, cupTilt:rCupTilt, cupFill:rCupFill, sipTilt:rSipTilt,
+        ack:isVital?1:0, bpCuff:isVital?t:0, ivTape:true,
+        lookAt:isDrink?[332,FLOOR-108]:[nX,FLOOR-156],
+        age:pl.age, longHair:pl.longHair, t,
       });
+      recPatHead=sp.head;
       drawIVTube(g,ivOut,sp.ivPt);
       drawBlanket(g,sp,230,FLOOR-52,330,"#e2ddf2","#b5add2");
       drawBedRail(g,230,FLOOR-52,330);
-      if(isAnalgesic && act.t>1.4) drawSparkles(g,398,FLOOR-122,t,"#7ee8d6");
+      if(febrile){
+        const fSlot=Math.floor(t*1.6);
+        fxOnce("recSteam_"+fSlot,()=>{
+          fxSpawn({type:"steam",x:sp.head[0]+(fSlot%2?8:-8),y:sp.head[1]-22,vy:-14,dur:1.1});
+        });
+      }
+      if(isAnalgesic && act.t>1.8){
+        fxOnce("recAnalgesic"+act.uid,()=>{
+          fxSpawn({type:"puff",x:sp.head[0]+14,y:sp.head[1]-18,vx:10,vy:-16,dur:1.1,r:4.4});
+          for(let i=0;i<4;i++) fxSpawn({type:"sparkle",x:378+i*14,y:FLOOR-122-(i%2)*8,vy:-12,dur:1.0,r:5.8,col:"#7ee8d6"});
+        });
+      }
     }
 
     const cyc=ST.sceneLocalT%15;
@@ -3871,9 +4298,11 @@ const RIG=(()=>{
     const nm=stepMover("recoveryNurse",142,nGoalX,nFace,56,84,dt);
     const nWalk=makeWalkRig(nm.walkPhase,t,{strideScale:0.82, handF:[22,-18], propF:"clipboard"});
     let nSt={seed:5.1, handF:[22,-18], propF:"clipboard", handN:[-6,0], mood:"smile"};
+    let nPropOpt={};
     if(nMode==="feverCheck" && nm.moving<0.2){
       nSt={seed:5.1, lean:0.16, headTilt:0.14, mood:febrile?"calm":"smile", handF:[20,-18], propF:"clipboard", handN:[34,-18+Math.sin(t*2)*2], propN:"thermo"};
     }else if(nMode==="inject" && nm.moving<0.2){
+      nPropOpt={push:act?smoothstep(1.0,2.5,act.t):0};
       nSt={seed:5.1, lean:0.12, headTilt:0.10, mood:"calm", handF:[20,-18], handN:[32,-18+Math.sin(t*4)*2], propN:"syringe"};
     }else if(nMode==="checkUrine" && nm.moving<0.2){
       nSt={seed:5.1, lean:0.22, headTilt:0.20, mood:"calm", handF:[20,-14], propF:"clipboard", handN:[20,-4]};
@@ -3885,12 +4314,21 @@ const RIG=(()=>{
       nSt={seed:5.1, headTilt:-0.05, mood:"smile", handF:[22,-20], propF:"clipboard", handN:[16+Math.sin(t*7.2)*2,-20], propN:"pen"};
     }
     const nRig=blendRig("recoveryNurse",mixRig(makeStandRig(t,nSt),nWalk,nm.moving),dt,10);
+    const nSp=actorSpring("recoveryNurse",nm.vel,nRig.lean,nRig.bob,dt);
     drawChar(g,{
       x:nm.x, y:STAND_Y, scale:1.0, faceScale:nm.faceScale, shadowY:FLOOR+2, floorReflect:true,
-      rig:nRig, cloth:"#76cabf", pantsCol:"#f4f9f9", style:"scrub", stethoscope:true,
+      rig:nRig, spring:nSp, propOpt:nPropOpt,
+      lookAt:nMode==="chartMon"?[670,FLOOR-180]:nMode==="checkIV"?[230,148]:nMode==="checkUrine"?[580,FLOOR-40]:recPatHead,
+      cloth:"#76cabf", pantsCol:"#f4f9f9", style:"scrub", stethoscope:true,
       shoe:"#ffffff", hair:"#543b34", longHair:true, bun:true, ribbon:"#ff9eae", cap:"#ffffff", capTrim:"#6cc4b8",
       t, seed:5.1,
     });
+
+    // シネマカメラ演出（発熱・バイタル・飲水・鎮痛にクローズアップ）
+    if(isDrink) setCamTarget(350,256,1.34);
+    else if(febrile || isVital || isAnalgesic) setCamTarget(296,254,1.30);
+    else if(isCheckUrine) setCamTarget(548,288,1.28);
+    else setCamTarget(SW*0.5,SH*0.5,1.0);
 
     if(febrile) drawAlertBadge(g,410,FLOOR-178,`発熱 ${P.temp.toFixed(1)}℃`,t);
     if(act && act.label){
@@ -3961,12 +4399,17 @@ const RIG=(()=>{
     const hasMedBag=(cyc>=2.2 && cyc<14.0);
     const bowAmt=(cyc>=2.8 && cyc<4.1)?Math.sin(((cyc-2.8)/1.3)*PI)*0.18:0;
 
-    // 受付職員（カウンター奥）
+    // 受付職員（カウンター奥・視線追従＆バネ揺れ）
     let rSt={seed:6.3, handF:[18,-12], handN:[10,-10], mood:"smile"};
     if(cyc<1.4){
       rSt={seed:6.3, talk:Math.abs(Math.sin(t*5.0))*0.45, mood:"happy", handF:[22,-14], handN:[24,-14], propN:"medbag"};
     }else if(handOver){
       rSt={seed:6.3, lean:0.08, mood:"happy", handF:[28,-14], handN:[34,-14], propN:hasMedBag?"none":"medbag"};
+      if(cyc>=2.15 && cyc<2.45){
+        fxOnce("disHandover_"+Math.floor(ST.sceneLocalT/16),()=>{
+          for(let i=0;i<4;i++) fxSpawn({type:"sparkle",x:218+i*12,y:FLOOR-126-(i%2)*10,vy:-12,dur:0.9,r:5.5,col:"#ffe474"});
+        });
+      }
     }else if(cyc<4.6){
       rSt={seed:6.3, bow:Math.sin(clamp((cyc-3.0)/1.4,0,1)*PI)*0.22, mood:"happy", handF:[14,-6], handN:[10,-6]};
     }else if(cyc<10.0){
@@ -3974,9 +4417,12 @@ const RIG=(()=>{
     }else{
       rSt={seed:6.3, lean:0.04, headTilt:0.12, mood:"smile", handF:[-16,-12], handN:[-22,-12+Math.sin(t*6.5)*2]};
     }
+    const rRig=blendRig("receptionist",makeStandRig(t,rSt),dt,8);
+    const rSp=actorSpring("receptionist",0,rRig.lean,rRig.bob,dt);
     drawChar(g,{
       x:164, y:FLOOR-94, scale:0.98, facing:1, shadow:false,
-      rig:blendRig("receptionist",makeStandRig(t,rSt),dt,8),
+      rig:rRig, spring:rSp,
+      lookAt:cyc<10.0?[wx,FLOOR-156]:[74,FLOOR-122],
       cloth:"#ffffff", pantsCol:"#425064", style:"reception",
       hair:"#543b34", longHair:true, bun:true, ribbon:"#7ad4c8", t, seed:6.3,
     });
@@ -4044,19 +4490,22 @@ const RIG=(()=>{
 
     if(pAlpha>0.01){
       const pl=patientLook();
+      const pSp=actorSpring("dischargePat",pm.vel,pRig.lean,pRig.bob,dt);
       g.save(); g.globalAlpha=pAlpha;
       const pPts=drawChar(g,{
         x:wx, y:FLOOR-C.HIP_TO_FLOOR*pl.scale, scale:pl.scale, faceScale:pm.faceScale, shadowY:FLOOR+2, floorReflect:true,
-        rig:pRig, sex:pl.sex, skin:pl.skin, skinSh:pl.skinSh, hair:pl.hair,
+        rig:pRig, spring:pSp,
+        lookAt:patPhase==="counter"?[164,FLOOR-166]:[674,FLOOR-150],
+        sex:pl.sex, skin:pl.skin, skinSh:pl.skinSh, hair:pl.hair,
         cloth:pl.casualCloth, pantsCol:pl.casualPants, style:"casual", sleeve:"long",
         shoe:pl.casualShoe, pain:walkPain, age:pl.age, longHair:pl.longHair, t, seed:1.3,
       });
       const sh=pPts.shN, bagDir=pm.faceScale>=0?-1:1;
-      const sway=Math.sin(pm.walkPhase*TAU-0.55)*4.5*pm.moving;
-      const bagX=sh[0]+bagDir*10+sway*0.4;
+      const sway=Math.sin(pm.walkPhase*TAU-0.55)*4.0*pm.moving + pSp.bag.x*0.7;
+      const bagX=sh[0]+bagDir*10+sway*0.6;
       const bagY=sh[1]+46+Math.abs(Math.cos(pm.walkPhase*TAU))*2.2*pm.moving;
       g.strokeStyle=pl.isM?"#2c3846":"#755540"; g.lineWidth=3.0; g.lineCap="round";
-      g.beginPath(); g.moveTo(sh[0],sh[1]-3); g.quadraticCurveTo(sh[0]+bagDir*6,sh[1]+22,bagX+2,bagY+2); g.stroke();
+      g.beginPath(); g.moveTo(sh[0],sh[1]-3); g.quadraticCurveTo(sh[0]+bagDir*6+sway*0.2,sh[1]+22,bagX+2,bagY+2); g.stroke();
       g.fillStyle=pl.isM?"#3b4b5e":"#b0825e"; rrect(g,bagX-16,bagY,32,24,pl.isM?3:6); g.fill();
       g.strokeStyle=LINE; g.lineWidth=1.2; g.stroke();
       g.fillStyle=pl.isM?"#2f3c4c":"#926848"; rrect(g,bagX-16,bagY,32,10,pl.isM?2.5:5); g.fill();
@@ -4064,6 +4513,11 @@ const RIG=(()=>{
       g.restore();
     }
 
+    // シネマカメラ演出（カウンター手渡しにクローズアップ → 退出時は広く引き画へ）
+    if(patPhase==="counter") setCamTarget(244,244,1.34);
+    else setCamTarget(SW*0.5,SH*0.5,1.0);
+
+    drawAtmosphere(g,hour,t,326,64,158,120);
     const act=ST.action;
     if(act && act.label){
       const a=smoothstep(0,0.22,act.t)*(1-smoothstep(act.dur-0.38,act.dur,act.t));
@@ -4089,7 +4543,8 @@ const RIG=(()=>{
 
     if(JI!==ST.lastStep || st.scene!==ST.lastScene){
       if(ST.lastScene!==null && st.scene!==ST.lastScene){
-        ST.sceneFade=1.0; ST.sceneLocalT=0; ST.action=null; ST.gownCurtain=0;
+        ST.sceneFade=1.0; ST.sceneLocalT=0; ST.action=null; ST.gownCurtain=0; ST.gownCurtainV=0;
+        ST.fx=[]; ST.fxFired={}; resetCam();
         delete ST.movers.dischargePat;
         if(P && P.done){ for(const k in P.done) ST.prevDone[k]=!!P.done[k]; }
       }
@@ -4099,6 +4554,8 @@ const RIG=(()=>{
     if(ST.sceneFade>0) ST.sceneFade=Math.max(0,ST.sceneFade-safeDt*3.4);
 
     detectTaskEvents(safeDt);
+    stepFx(safeDt);
+    stepCam(safeDt);
 
     const pain=P.pain||0;
     const rrBpm=(S && S.rr)?S.rr:clamp(13.5+pain*0.75+(P.colic||0)*4.2+Math.max(0,(P.temp||36.5)-37.2)*2.6, 9, 30);
@@ -4108,6 +4565,8 @@ const RIG=(()=>{
     const t=sceneT, hour=P.clock/60;
 
     g.clearRect(0,0,SW,SH);
+    g.save();
+    applyCam(g);
     switch(st.scene){
       case "ward":      sceneWard(g,t,safeDt,hour,poseSpeed); break;
       case "prep":      scenePrep(g,t,safeDt,hour,poseSpeed); break;
@@ -4115,6 +4574,8 @@ const RIG=(()=>{
       case "recovery":  sceneRecovery(g,t,safeDt,poseSpeed); break;
       case "discharge": sceneDischarge(g,t,safeDt,hour,poseSpeed); break;
     }
+    drawFx(g);
+    g.restore();
 
     if(ST.sceneFade>0.005){
       g.fillStyle=`rgba(20,26,34,${ST.sceneFade*0.26})`;
