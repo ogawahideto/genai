@@ -2147,6 +2147,31 @@ const RIG=(()=>{
     HEAD_RX: 21, HEAD_RY: 20,
   };
 
+  function patientLook(){
+    const isM=!!(P && P.sex==="M");
+    const age=(P && P.age)||40;
+    if(isM){
+      return {
+        sex:"M", isM:true, age,
+        skin:"#f5dac2", skinSh:"#e1bb9b",
+        hair:age>=52?"#464a54":"#323034",
+        longHair:false,
+        gownCloth:"#86b4d2", gownPants:"#719ebe", gownShoe:"#698ea8",
+        casualCloth:"#4e6d92", casualPants:"#3c495a", casualShoe:"#333e4c",
+        scale:1.03,
+      };
+    }
+    return {
+      sex:"F", isM:false, age,
+      skin:"#ffead8", skinSh:"#f5cbb0",
+      hair:age>=55?"#5a4a48":"#4b3a36",
+      longHair:true,
+      gownCloth:"#e8bfd0", gownPants:"#d6a8bc", gownShoe:"#c793aa",
+      casualCloth:"#e8ccb6", casualPants:"#64768c", casualShoe:"#6c5850",
+      scale:0.98,
+    };
+  }
+
   function blendRig(id,tgt,dt,speed){
     const cur=ST.actors[id];
     if(!cur){
@@ -2358,11 +2383,13 @@ const RIG=(()=>{
     g.restore();
   }
 
-  /* ---------- クリーンで愛らしい頭部＆髪（ノイズゼロ・絵本イラスト品質） ---------- */
+  /* ---------- クリーンで愛らしい頭部＆髪（男女・年齢を明確に描き分け） ---------- */
   function drawCleanHead(g,cx,cy,tilt,o){
-    const rx=C.HEAD_RX, ry=C.HEAD_RY;
-    const sk=o.skin||"#ffead8", skSh="#f5cbb0";
-    const hair=o.hair||"#4b3a36";
+    const isMale=(o.sex==="M");
+    const rx=isMale?C.HEAD_RX*0.97:C.HEAD_RX, ry=isMale?C.HEAD_RY*1.03:C.HEAD_RY;
+    const sk=o.skin||(isMale?"#f5dac2":"#ffead8");
+    const skSh=o.skinSh||(isMale?"#e1bb9b":"#f5cbb0");
+    const hair=o.hair||(isMale?"#323034":"#4b3a36");
     const pain=o.pain||0, asleep=!!o.asleep, fever=o.fever||0, age=o.age||30;
     const mood=o.mood||"smile";
     const blink=asleep?1:calcBlink(o.t||0,o.seed||0);
@@ -2372,15 +2399,14 @@ const RIG=(()=>{
     g.translate(cx,cy);
     g.rotate(tilt);
 
-    // 1) 後髪シルエット（シンプルで滑らかな曲線）
+    // 1) 後髪シルエット（女性：お団子 or ロング／男性：すっきり短髪襟足）
     g.fillStyle=shadeHex(hair,-0.08);
     g.strokeStyle=LINE; g.lineWidth=1.4;
-    if(o.bun){
+    if(!isMale && o.bun){
       g.beginPath(); g.arc(-rx*0.92,-ry*0.05,8.8,0,TAU); g.fill(); g.stroke();
-      // 小さなパステルリボン
       g.fillStyle=o.ribbon||"#ff9eae";
       g.beginPath(); g.ellipse(-rx*0.68,-ry*0.32,4.4,2.8,0.5,0,TAU); g.fill(); g.stroke();
-    }else if(o.longHair){
+    }else if(!isMale && o.longHair){
       g.beginPath();
       g.moveTo(-rx*0.55,-ry*0.75);
       g.bezierCurveTo(-rx*1.18,-ry*0.20, -rx*1.16,ry*0.75, -rx*0.76+sway,ry*1.22);
@@ -2389,21 +2415,28 @@ const RIG=(()=>{
       g.closePath(); g.fill(); g.stroke();
     }
 
-    // 2) 後ろ側の小さな耳
+    // 2) 後ろ側の耳（男性は短髪で耳がはっきり見える）
     g.fillStyle=sk;
-    g.beginPath(); g.ellipse(-rx*0.90,ry*0.12,4.2,5.4,-0.1,0,TAU); g.fill(); g.stroke();
+    g.beginPath(); g.ellipse(-rx*0.92,ry*0.12,isMale?4.5:4.2,isMale?5.8:5.4,-0.08,0,TAU); g.fill(); g.stroke();
 
-    // 3) 顔の輪郭（均整の取れた滑らか丸顔＋柔らかい顎：Path2Dでクリップ後の輪郭崩れを完全防止）
+    // 3) 顔の輪郭（男性はやや引き締まった顎ライン、女性は柔らかい丸顔：Path2Dで輪郭崩れ防止）
     const facePath=new Path2D();
-    facePath.moveTo(0,-ry);
-    facePath.bezierCurveTo(rx*0.72,-ry, rx*1.00,-ry*0.42, rx*0.98,ry*0.12);
-    facePath.bezierCurveTo(rx*0.96,ry*0.64, rx*0.62,ry*0.96, rx*0.14,ry*0.98);
-    facePath.bezierCurveTo(-rx*0.44,ry*0.98, -rx*0.90,ry*0.62, -rx*0.94,ry*0.06);
-    facePath.bezierCurveTo(-rx*0.98,-ry*0.56, -rx*0.62,-ry, 0,-ry);
+    if(isMale){
+      facePath.moveTo(0,-ry);
+      facePath.bezierCurveTo(rx*0.72,-ry, rx*0.98,-ry*0.44, rx*0.96,ry*0.14);
+      facePath.bezierCurveTo(rx*0.94,ry*0.62, rx*0.60,ry*0.98, rx*0.12,ry*1.01);
+      facePath.bezierCurveTo(-rx*0.40,ry*1.01, -rx*0.86,ry*0.68, -rx*0.92,ry*0.08);
+      facePath.bezierCurveTo(-rx*0.96,-ry*0.56, -rx*0.60,-ry, 0,-ry);
+    }else{
+      facePath.moveTo(0,-ry);
+      facePath.bezierCurveTo(rx*0.72,-ry, rx*1.00,-ry*0.42, rx*0.98,ry*0.12);
+      facePath.bezierCurveTo(rx*0.96,ry*0.64, rx*0.62,ry*0.96, rx*0.14,ry*0.98);
+      facePath.bezierCurveTo(-rx*0.44,ry*0.98, -rx*0.90,ry*0.62, -rx*0.94,ry*0.06);
+      facePath.bezierCurveTo(-rx*0.98,-ry*0.56, -rx*0.62,-ry, 0,-ry);
+    }
     facePath.closePath();
     g.fillStyle=sk;
     g.fill(facePath);
-    // 左後ろ側の柔らかい1段セル影
     g.save(); g.clip(facePath);
     g.fillStyle=skSh;
     g.beginPath(); g.ellipse(-rx*0.68,ry*0.24,rx*0.52,ry*0.96,0.12,0,TAU); g.fill();
@@ -2416,13 +2449,15 @@ const RIG=(()=>{
       g.strokeStyle="#ffffff"; g.lineWidth=0.9; g.stroke();
     }
 
-    // 4) ほんのり可愛いチーク（目の外下）
-    const blushA=0.34+fever*0.32;
-    g.fillStyle=`rgba(255,142,148,${blushA})`;
-    g.beginPath(); g.ellipse(-10.5,8.2,5.0,2.8,0,0,TAU); g.fill();
-    g.beginPath(); g.ellipse( 15.2,8.0,4.2,2.6,0,0,TAU); g.fill();
+    // 4) チーク（女性は常時ほんのりピンク、男性は平熱時なし・発熱時のみ赤み）
+    const blushA=isMale ? (fever>0.28?fever*0.42:0) : (0.34+fever*0.32);
+    if(blushA>0.02){
+      g.fillStyle=`rgba(255,142,148,${blushA})`;
+      g.beginPath(); g.ellipse(-10.5,8.2,5.0,2.8,0,0,TAU); g.fill();
+      g.beginPath(); g.ellipse( 15.2,8.0,4.2,2.6,0,0,TAU); g.fill();
+    }
 
-    // 5) すっきり愛らしい両目（十分な間隔：x = -5.0 と x = +11.2、余計な線ゼロ！）
+    // 5) 両目（男性：すっきり引き締まった親しみやすい瞳／女性：大きめ縦長うるうる瞳）
     const drawEye=(ex,ey,scaleX,isNear)=>{
       if(mood==="wince" || pain>6.5){
         g.strokeStyle=LINE; g.lineWidth=2.0; g.lineCap="round"; g.lineJoin="round";
@@ -2431,48 +2466,66 @@ const RIG=(()=>{
         if(isNear){ g.fillStyle="#9be0ff"; g.beginPath(); g.arc(ex-4.2,ey+3.6,1.6,0,TAU); g.fill(); }
       }else if(asleep || blink>0.72){
         g.strokeStyle=LINE; g.lineWidth=1.9; g.lineCap="round";
-        g.beginPath(); g.moveTo(ex-3.8*scaleX,ey); g.quadraticCurveTo(ex,ey+(asleep?3.2:2.0),ex+3.8*scaleX,ey); g.stroke();
+        g.beginPath(); g.moveTo(ex-3.6*scaleX,ey); g.quadraticCurveTo(ex,ey+(asleep?3.0:1.8),ex+3.6*scaleX,ey); g.stroke();
       }else if(mood==="happy"){
         g.strokeStyle=LINE; g.lineWidth=2.0; g.lineCap="round";
-        g.beginPath(); g.moveTo(ex-3.8*scaleX,ey+1.4); g.quadraticCurveTo(ex,ey-3.4,ex+3.8*scaleX,ey+1.4); g.stroke();
+        g.beginPath(); g.moveTo(ex-3.6*scaleX,ey+1.3); g.quadraticCurveTo(ex,ey-3.0,ex+3.6*scaleX,ey+1.3); g.stroke();
+      }else if(isMale){
+        const ew=2.7*scaleX, eh=3.1;
+        g.fillStyle="#2a2424";
+        g.beginPath(); g.ellipse(ex,ey,ew,eh,0,0,TAU); g.fill();
+        g.fillStyle="#ffffff";
+        g.beginPath(); g.arc(ex-ew*0.26,ey-eh*0.30,1.1,0,TAU); g.fill();
       }else{
         const ew=3.4*scaleX, eh=4.5;
         g.fillStyle="#3a2824";
         g.beginPath(); g.ellipse(ex,ey,ew,eh,0,0,TAU); g.fill();
-        // 下部の温かなキャラメル光彩
         g.fillStyle="#8a5a44";
         g.beginPath(); g.ellipse(ex,ey+eh*0.36,ew*0.64,eh*0.38,0,0,TAU); g.fill();
-        // 1点のクリアな白ハイライト
         g.fillStyle="#ffffff";
         g.beginPath(); g.arc(ex-ew*0.30,ey-eh*0.32,1.45,0,TAU); g.fill();
       }
     };
-    drawEye(-4.8, 2.8, 1.0, true);
-    drawEye(11.4, 2.6, 0.86, false);
+    drawEye(-4.8, isMale?2.2:2.8, 1.0, true);
+    drawEye(11.4, isMale?2.0:2.6, 0.86, false);
 
-    // 6) 優しい細眉（目から離してスッキリ）
-    g.strokeStyle=shadeHex(hair,0.08); g.lineWidth=1.35; g.lineCap="round";
+    // 男性のさりげない鼻筋アクセント
+    if(isMale){
+      g.strokeStyle="rgba(128,88,68,.38)"; g.lineWidth=1.2; g.lineCap="round";
+      g.beginPath(); g.moveTo(6.4,4.2); g.lineTo(7.4,6.8); g.stroke();
+    }
+
+    // 6) 眉（男性はしっかりめの直線眉、女性は優しい細アーチ眉）
+    g.strokeStyle=isMale?shadeHex(hair,-0.05):shadeHex(hair,0.08);
+    g.lineWidth=isMale?2.25:1.35; g.lineCap="round";
     const sad=(mood==="wince"||mood==="pain"||pain>4.0)?2.2:0;
-    g.beginPath(); g.moveTo(-8.4,-4.2+sad*0.6); g.quadraticCurveTo(-4.8,-6.0, -1.6,-4.4-sad*0.5); g.stroke();
-    g.beginPath(); g.moveTo( 8.4,-4.4-sad*0.5); g.quadraticCurveTo(11.4,-5.8, 14.4,-4.2+sad*0.6); g.stroke();
+    if(isMale){
+      g.beginPath(); g.moveTo(-8.8,-3.8+sad*0.6); g.lineTo(-1.2,-4.4-sad*0.5); g.stroke();
+      g.beginPath(); g.moveTo( 8.2,-4.4-sad*0.5); g.lineTo(14.8,-3.8+sad*0.6); g.stroke();
+    }else{
+      g.beginPath(); g.moveTo(-8.4,-4.2+sad*0.6); g.quadraticCurveTo(-4.8,-6.0, -1.6,-4.4-sad*0.5); g.stroke();
+      g.beginPath(); g.moveTo( 8.4,-4.4-sad*0.5); g.quadraticCurveTo(11.4,-5.8, 14.4,-4.2+sad*0.6); g.stroke();
+    }
 
-    // 7) シンプルで可愛い口
-    const mx=3.8, my=11.4;
+    // 7) 口（男性は落ち着いた自然色、女性は柔らかなピンク系）
+    const mx=3.8, my=isMale?12.0:11.4;
+    const lipLine=isMale?"#6e4c44":"#9a5250";
+    const lipFill=isMale?"#cc847b":"#f29692";
     if(asleep){
-      g.fillStyle="#e29490"; g.beginPath(); g.ellipse(mx,my,2.0,1.4,0,0,TAU); g.fill();
+      g.fillStyle=lipFill; g.beginPath(); g.ellipse(mx,my,2.0,1.3,0,0,TAU); g.fill();
     }else if(mood==="wince" || mood==="pain" || pain>4.8){
-      g.strokeStyle="#9a5250"; g.lineWidth=1.6; g.lineCap="round";
-      g.beginPath(); g.moveTo(mx-3.6,my+1.6); g.quadraticCurveTo(mx,my-2.0, mx+3.6,my+1.6); g.stroke();
+      g.strokeStyle=lipLine; g.lineWidth=1.65; g.lineCap="round";
+      g.beginPath(); g.moveTo(mx-3.8,my+1.6); g.quadraticCurveTo(mx,my-2.0, mx+3.8,my+1.6); g.stroke();
     }else if((o.talk||0)>0.18){
-      g.fillStyle="#ec8d8a"; g.beginPath(); g.ellipse(mx,my,2.8,2.6*(o.talk||0.5),0,0,TAU); g.fill();
+      g.fillStyle=lipFill; g.beginPath(); g.ellipse(mx,my,2.8,2.5*(o.talk||0.5),0,0,TAU); g.fill();
       g.strokeStyle=LINE; g.lineWidth=1.0; g.stroke();
     }else if(mood==="happy"){
-      g.fillStyle="#f29692";
-      g.beginPath(); g.moveTo(mx-4.2,my-0.8); g.lineTo(mx+4.2,my-0.8); g.quadraticCurveTo(mx,my+5.2,mx-4.2,my-0.8); g.fill();
+      g.fillStyle=lipFill;
+      g.beginPath(); g.moveTo(mx-4.2,my-0.8); g.lineTo(mx+4.2,my-0.8); g.quadraticCurveTo(mx,my+4.8,mx-4.2,my-0.8); g.fill();
       g.strokeStyle=LINE; g.lineWidth=1.1; g.stroke();
     }else{
-      g.strokeStyle="#9a5250"; g.lineWidth=1.5; g.lineCap="round";
-      g.beginPath(); g.moveTo(mx-3.4,my-0.3); g.quadraticCurveTo(mx,my+2.6, mx+3.5,my-0.4); g.stroke();
+      g.strokeStyle=lipLine; g.lineWidth=1.55; g.lineCap="round";
+      g.beginPath(); g.moveTo(mx-3.6,my-0.2); g.quadraticCurveTo(mx,my+(isMale?2.0:2.6), mx+3.6,my-0.3); g.stroke();
     }
 
     // 発汗滴（強痛・発熱）
@@ -2482,30 +2535,49 @@ const RIG=(()=>{
       g.beginPath(); g.ellipse(-13.5,-2+sw*5,1.8,2.8,0,0,TAU); g.fill();
     }
 
-    // 8) 滑らかで洗練された前髪＆頭頂（ギザギザなし！大きな2本の優雅な分け目カーブ）
+    // 8) 髪型（男性：もみあげ＆短髪七三／ショートカット、女性：滑らか2曲線前髪＋サイドヘア）
     g.fillStyle=hair;
     g.beginPath();
-    g.moveTo(-rx*0.92,ry*0.18);
-    g.bezierCurveTo(-rx*1.12,-ry*0.55, -rx*0.70,-ry*1.24, rx*0.06,-ry*1.20);
-    g.bezierCurveTo(rx*0.78,-ry*1.18, rx*1.10,-ry*0.58, rx*0.98,-ry*0.05);
-    // 右分け目から滑らかに流れる前髪（1段の綺麗なアーチ＋左のサイドロック）
-    g.quadraticCurveTo(rx*0.66,-ry*0.44, rx*0.30,-ry*0.18);
-    g.quadraticCurveTo(rx*0.16,-ry*0.46, -rx*0.08,-ry*0.22);
-    g.quadraticCurveTo(-rx*0.44,-ry*0.30, -rx*0.62,ry*0.44);
-    g.quadraticCurveTo(-rx*0.80,ry*0.52, -rx*0.92,ry*0.18);
-    g.closePath();
+    if(isMale){
+      // すっきり男性ショート（耳を完全に露出させ、短いもみあげ＋額の見える短め前髪）
+      g.moveTo(-rx*0.92,-ry*0.02);
+      g.bezierCurveTo(-rx*1.08,-ry*0.64, -rx*0.66,-ry*1.20, rx*0.06,-ry*1.16);
+      g.bezierCurveTo(rx*0.76,-ry*1.14, rx*1.06,-ry*0.64, rx*0.94,-ry*0.24);
+      // 短く流した前髪（眉上すっきり）
+      g.quadraticCurveTo(rx*0.62,-ry*0.50, rx*0.28,-ry*0.28);
+      g.quadraticCurveTo(rx*0.10,-ry*0.58, -rx*0.16,-ry*0.32);
+      g.quadraticCurveTo(-rx*0.52,-ry*0.42, -rx*0.66,-ry*0.12);
+      // 短いもみあげ（耳のすぐ前で止まる）
+      g.lineTo(-rx*0.74,ry*0.16);
+      g.lineTo(-rx*0.86,ry*0.10);
+      g.closePath();
+    }else{
+      g.moveTo(-rx*0.92,ry*0.18);
+      g.bezierCurveTo(-rx*1.12,-ry*0.55, -rx*0.70,-ry*1.24, rx*0.06,-ry*1.20);
+      g.bezierCurveTo(rx*0.78,-ry*1.18, rx*1.10,-ry*0.58, rx*0.98,-ry*0.05);
+      g.quadraticCurveTo(rx*0.66,-ry*0.44, rx*0.30,-ry*0.18);
+      g.quadraticCurveTo(rx*0.16,-ry*0.46, -rx*0.08,-ry*0.22);
+      g.quadraticCurveTo(-rx*0.44,-ry*0.30, -rx*0.62,ry*0.44);
+      g.quadraticCurveTo(-rx*0.80,ry*0.52, -rx*0.92,ry*0.18);
+      g.closePath();
+    }
     g.fill();
     g.strokeStyle=LINE; g.lineWidth=1.4; g.stroke();
 
-    // 50代以上の穏やかな銀髪アクセント
+    // 50代以上の穏やかなロマンスグレー差し色（こめかみ・もみあげ）
     if(age>=50 && !o.cap){
-      g.strokeStyle="rgba(232,236,242,.62)"; g.lineWidth=2.0; g.lineCap="round";
-      g.beginPath(); g.moveTo(-rx*0.74,ry*0.02); g.lineTo(-rx*0.76,ry*0.28); g.stroke();
+      g.strokeStyle="rgba(222,228,238,.74)"; g.lineWidth=2.2; g.lineCap="round";
+      g.beginPath(); g.moveTo(-rx*0.76,-ry*0.12); g.lineTo(-rx*0.78,ry*0.16); g.stroke();
+      if(isMale){
+        g.lineWidth=1.6;
+        g.beginPath(); g.moveTo(-rx*0.62,-ry*0.56); g.quadraticCurveTo(-rx*0.30,-ry*0.68,-rx*0.06,-ry*0.58); g.stroke();
+      }
     }
 
-    // すっきり1本の髪ツヤハイライト
-    g.strokeStyle="rgba(255,255,255,.32)"; g.lineWidth=2.4; g.lineCap="round";
-    g.beginPath(); g.arc(0,-ry*0.36,rx*0.64,PI*1.20,PI*1.74); g.stroke();
+    // 髪ツヤハイライト（男性は控えめに）
+    g.strokeStyle=isMale?"rgba(255,255,255,.18)":"rgba(255,255,255,.32)";
+    g.lineWidth=isMale?1.8:2.4; g.lineCap="round";
+    g.beginPath(); g.arc(0,-ry*0.36,rx*0.62,PI*1.22,PI*1.72); g.stroke();
 
     // ナースキャップ／手術キャップ
     if(o.cap){
@@ -2577,21 +2649,21 @@ const RIG=(()=>{
     return ik;
   }
 
-  function drawCharArm(g,shPt,handTarget,clothCol,skinCol,sleeve,prop,isFar,gloved,bpCuff,tourniquet){
+  function drawCharArm(g,shPt,handTarget,clothCol,skinCol,sleeve,prop,isFar,gloved,bpCuff,tourniquet,isMale){
     const ik=solveIK(shPt,handTarget,C.UPPER_ARM,C.LOWER_ARM,+1);
     const sCol=isFar?shadeHex(skinCol,-0.08):skinCol;
     const cCol=isFar?shadeHex(clothCol,-0.09):clothCol;
     if(sleeve==="long"){
-      drawLimbTube(g,shPt,ik.J,6.5,5.6,cCol,true);
-      drawLimbTube(g,ik.J,ik.E,5.6,4.6,cCol,true);
+      drawLimbTube(g,shPt,ik.J,isMale?7.0:6.5,isMale?5.9:5.6,cCol,true);
+      drawLimbTube(g,ik.J,ik.E,isMale?5.9:5.6,isMale?4.9:4.6,cCol,true);
     }else{
       const cuff=vlerp(shPt,ik.J,0.68);
-      drawLimbTube(g,vlerp(shPt,ik.J,0.50),ik.J,4.6,4.2,sCol,true);
-      drawLimbTube(g,ik.J,ik.E,4.2,3.6,sCol,true);
-      // ふんわり半袖キャップ
-      drawLimbTube(g,shPt,cuff,6.6,7.4,cCol,true);
+      drawLimbTube(g,vlerp(shPt,ik.J,0.50),ik.J,isMale?5.0:4.6,isMale?4.5:4.2,sCol,true);
+      drawLimbTube(g,ik.J,ik.E,isMale?4.5:4.2,isMale?3.9:3.6,sCol,true);
+      const sw1=isMale?7.0:6.6, sw2=isMale?6.6:7.4;
+      drawLimbTube(g,shPt,cuff,sw1,sw2,cCol,true);
       const ang=ik.a1+PI/2;
-      const c1=pt(cuff,ang,-7.4), c2=pt(cuff,ang,7.4);
+      const c1=pt(cuff,ang,-sw2), c2=pt(cuff,ang,sw2);
       g.strokeStyle=LINE; g.lineWidth=1.3; g.beginPath(); g.moveTo(c1[0],c1[1]); g.lineTo(c2[0],c2[1]); g.stroke();
     }
     if(bpCuff && !isFar){
@@ -2620,9 +2692,10 @@ const RIG=(()=>{
     const rawScale=(o.faceScale!==undefined?o.faceScale:(o.facing===undefined?1:o.facing));
     const f=rawScale>=0?1:-1;
     const sx=(Math.abs(rawScale)<0.12?0.12*f:rawScale)*s;
+    const isMale=(o.sex==="M");
     const r=o.rig;
-    const sk=o.skin||"#ffead8", cl=o.cloth||"#78cbc0", pantsCol=o.pantsCol||"#f2f7f7";
-    const hair=o.hair||"#4b3a36";
+    const sk=o.skin||(isMale?"#f5dac2":"#ffead8"), cl=o.cloth||"#78cbc0", pantsCol=o.pantsCol||"#f2f7f7";
+    const hair=o.hair||(isMale?"#323034":"#4b3a36");
 
     g.save();
     g.translate(o.x, o.y+r.bob*s);
@@ -2643,25 +2716,26 @@ const RIG=(()=>{
       g.beginPath(); g.ellipse(midX,sy,spread,5.5,0,0,TAU); g.fill();
     }
 
-    // 体幹フレーム（真の3/4幅：左肩・右肩・左股・右股が立体的に分離！）
+    // 体幹フレーム（真の3/4幅：男性は肩幅広め・直線ボックス、女性はなだらか肩・Aライン）
     const sinL=Math.sin(r.lean), cosL=Math.cos(r.lean);
     const bodyPt=(lx,ly)=>[lx*cosL-ly*sinL, lx*sinL+ly*cosL];
-    const hpF=[6,0], hpN=[-6,0];
-    const shF=bodyPt(13,-44), shN=bodyPt(-12,-43);
+    const hpF=[isMale?7:6,0], hpN=[isMale?-7:-6,0];
+    const shF=bodyPt(isMale?15:13,isMale?-45:-44), shN=bodyPt(isMale?-14:-12,isMale?-44:-43);
     const neckBase=bodyPt(1,-51), headCenter=bodyPt(2,-74);
 
-    // 1) 奥腕・奥脚・手前脚（チュニック裾の下から綺麗に生える！）
-    const armF=drawCharArm(g,shF,r.handF,cl,sk,o.sleeve,r.propF,true,o.gloved,0,false);
+    // 1) 奥腕・奥脚・手前脚
+    const armF=drawCharArm(g,shF,r.handF,cl,sk,o.sleeve,r.propF,true,o.gloved,0,false,isMale);
     const legF=drawCharLeg(g,hpF,r.footF,r.footAngF,pantsCol,o.shoe,sk,true);
     const legN=drawCharLeg(g,hpN,r.footN,r.footAngN,pantsCol,o.shoe,sk,false);
 
-    // 2) 真の3/4立体胴体（肩幅とAライン裾のある綺麗な衣服シルエット）
+    // 2) 真の3/4立体胴体（男性は直線シルエット、女性はふんわりAライン）
     const br=r.breathC*1.8;
-    const flare=(o.style==="scrub"||o.style==="gown"||o.style==="reception")?4:1;
-    const pTopL=bodyPt(-14,-49), pTopR=bodyPt(15,-49);
+    const flare=isMale ? 0 : ((o.style==="scrub"||o.style==="gown"||o.style==="reception")?4:1);
+    const topW=isMale?16:14;
+    const pTopL=bodyPt(-topW,-49), pTopR=bodyPt(topW+1,-49);
     const pWaiL=bodyPt(-15,-22), pWaiR=bodyPt(16+br,-22);
-    const pHemL=bodyPt(-18-flare,11), pHemR=bodyPt(18+flare,11);
-    const pHemM=bodyPt(0,14);
+    const pHemL=bodyPt((isMale?-16:-18)-flare,11), pHemR=bodyPt((isMale?17:18)+flare,11);
+    const pHemM=bodyPt(0,isMale?12:14);
 
     const torsoPath=new Path2D();
     torsoPath.moveTo(pTopL[0],pTopL[1]);
@@ -2704,24 +2778,50 @@ const RIG=(()=>{
         g.strokeStyle=LINE; g.lineWidth=1.0; g.stroke();
       }
     }else if(o.style==="gown"){
-      // 白丸襟パジャマ病衣＋3つの白ボタン
-      const cL=bodyPt(frontX-6,-48), cR=bodyPt(frontX+6,-48);
-      g.fillStyle="#ffffff"; g.strokeStyle=LINE; g.lineWidth=1.1;
-      g.beginPath(); g.ellipse(cL[0],cL[1],5.5,3.5,0.3,0,TAU); g.fill(); g.stroke();
-      g.beginPath(); g.ellipse(cR[0],cR[1],5.0,3.2,-0.3,0,TAU); g.fill(); g.stroke();
-      for(let i=0;i<3;i++){
-        const bp=bodyPt(frontX,-36+i*14);
-        g.fillStyle="#ffffff"; g.beginPath(); g.arc(bp[0],bp[1],2.1,0,TAU); g.fill();
-        g.strokeStyle=LINE; g.lineWidth=0.8; g.stroke();
+      if(isMale){
+        // 男性向けVネック開襟パジャマ病衣＋胸ポケット＋前ボタン
+        const vL=bodyPt(frontX-7,-50), vB=bodyPt(frontX,-36), vR=bodyPt(frontX+7,-50);
+        g.fillStyle=sk; g.beginPath(); g.moveTo(vL[0],vL[1]); g.lineTo(vB[0],vB[1]); g.lineTo(vR[0],vR[1]); g.closePath(); g.fill();
+        g.strokeStyle=shadeHex(cl,-0.22); g.lineWidth=2.0; g.lineCap="round"; g.lineJoin="round";
+        g.beginPath(); g.moveTo(vL[0],vL[1]); g.lineTo(vB[0],vB[1]); g.lineTo(vR[0],vR[1]); g.stroke();
+        const pk=bodyPt(frontX-8,-28);
+        g.fillStyle=shadeHex(cl,-0.08); rrect(g,pk[0]-4,pk[1]-4,8,8,1.5); g.fill();
+        g.strokeStyle=LINE; g.lineWidth=0.9; g.stroke();
+        for(let i=0;i<3;i++){
+          const bp=bodyPt(frontX,-30+i*12);
+          g.fillStyle="#eef6fc"; g.beginPath(); g.arc(bp[0],bp[1],1.8,0,TAU); g.fill();
+          g.strokeStyle=LINE; g.lineWidth=0.7; g.stroke();
+        }
+      }else{
+        // 女性向け白丸襟パジャマ病衣＋3つの白ボタン
+        const cL=bodyPt(frontX-6,-48), cR=bodyPt(frontX+6,-48);
+        g.fillStyle="#ffffff"; g.strokeStyle=LINE; g.lineWidth=1.1;
+        g.beginPath(); g.ellipse(cL[0],cL[1],5.5,3.5,0.3,0,TAU); g.fill(); g.stroke();
+        g.beginPath(); g.ellipse(cR[0],cR[1],5.0,3.2,-0.3,0,TAU); g.fill(); g.stroke();
+        for(let i=0;i<3;i++){
+          const bp=bodyPt(frontX,-36+i*14);
+          g.fillStyle="#ffffff"; g.beginPath(); g.arc(bp[0],bp[1],2.1,0,TAU); g.fill();
+          g.strokeStyle=LINE; g.lineWidth=0.8; g.stroke();
+        }
       }
     }else if(o.style==="casual"){
-      // 白丸襟シャツ＋カーディガン前立て＋ボタン
-      const vL=bodyPt(frontX-6,-50), vB=bodyPt(frontX,-39), vR=bodyPt(frontX+6,-50);
-      g.fillStyle="#fffdf8"; g.beginPath(); g.moveTo(vL[0],vL[1]); g.lineTo(vB[0],vB[1]); g.lineTo(vR[0],vR[1]); g.closePath(); g.fill();
-      g.strokeStyle=LINE; g.lineWidth=1.0; g.stroke();
-      for(let i=0;i<3;i++){
-        const bp=bodyPt(frontX,-32+i*13);
-        g.fillStyle="#fffdf8"; g.beginPath(); g.arc(bp[0],bp[1],2.0,0,TAU); g.fill();
+      if(isMale){
+        // 男性向けジャケット／襟付きシャツ＋白インナー＋センターライン
+        const vL=bodyPt(frontX-7,-50), vB=bodyPt(frontX,-34), vR=bodyPt(frontX+7,-50);
+        g.fillStyle="#f7f9fc"; g.beginPath(); g.moveTo(vL[0],vL[1]); g.lineTo(vB[0],vB[1]); g.lineTo(vR[0],vR[1]); g.closePath(); g.fill();
+        g.strokeStyle=LINE; g.lineWidth=1.0; g.stroke();
+        const zTop=bodyPt(frontX,-34), zBot=bodyPt(frontX,11);
+        g.strokeStyle=shadeHex(cl,-0.25); g.lineWidth=1.5;
+        g.beginPath(); g.moveTo(zTop[0],zTop[1]); g.lineTo(zBot[0],zBot[1]); g.stroke();
+      }else{
+        // 女性向け白丸襟シャツ＋カーディガン前立て＋ボタン
+        const vL=bodyPt(frontX-6,-50), vB=bodyPt(frontX,-39), vR=bodyPt(frontX+6,-50);
+        g.fillStyle="#fffdf8"; g.beginPath(); g.moveTo(vL[0],vL[1]); g.lineTo(vB[0],vB[1]); g.lineTo(vR[0],vR[1]); g.closePath(); g.fill();
+        g.strokeStyle=LINE; g.lineWidth=1.0; g.stroke();
+        for(let i=0;i<3;i++){
+          const bp=bodyPt(frontX,-32+i*13);
+          g.fillStyle="#fffdf8"; g.beginPath(); g.arc(bp[0],bp[1],2.0,0,TAU); g.fill();
+        }
       }
     }else if(o.style==="reception"){
       // 受付紺ベスト＋白ブラウス襟＋ピンクのリボン
@@ -2747,17 +2847,17 @@ const RIG=(()=>{
       const bd=bodyPt(frontX+5,-32); g.fillStyle="#ffd266"; rrect(g,bd[0]-3,bd[1]-4,6,8,1.5); g.fill();
     }
 
-    // 3) 首＋クリーンで可愛い頭
+    // 3) 首＋クリーンな頭（男女明確描き分け）
     g.fillStyle=sk; g.strokeStyle=LINE; g.lineWidth=1.2;
-    rrect(g,neckBase[0]-4.5,neckBase[1]-7,9,10,3); g.fill(); g.stroke();
+    rrect(g,neckBase[0]-(isMale?5.2:4.5),neckBase[1]-7,isMale?10.4:9,10,3); g.fill(); g.stroke();
     drawCleanHead(g,headCenter[0],headCenter[1],r.lean*0.35+r.headTilt,{
-      skin:sk, hair, pain:o.pain, asleep:o.asleep, fever:o.fever, age:o.age,
+      sex:o.sex, skin:sk, skinSh:o.skinSh, hair, pain:o.pain, asleep:o.asleep, fever:o.fever, age:o.age,
       longHair:o.longHair, bun:o.bun, ribbon:o.ribbon, cap:o.cap, capTrim:o.capTrim,
       mood:r.mood, talk:r.talk, t:o.t, seed:o.seed,
     });
 
     // 4) 手前腕（胴体の上を自然に動く！）
-    const armN=drawCharArm(g,shN,r.handN,cl,sk,o.sleeve,r.propN,false,o.gloved,o.bpCuff,o.tourniquet);
+    const armN=drawCharArm(g,shN,r.handN,cl,sk,o.sleeve,r.propN,false,o.gloved,o.bpCuff,o.tourniquet,isMale);
 
     g.restore();
 
@@ -2773,8 +2873,11 @@ const RIG=(()=>{
 
   /* ---------- 仰臥位（ベッド・ESWLテーブル専用：枕に優しく包まれる自然な臥床モデル） ---------- */
   function drawSupinePatient(g,o){
+    const isMale=(o.sex==="M");
     const x=o.x, y=o.y; // y: マットレス上面の基準高さ
-    const sk=o.skin||"#ffead8", cl=o.cloth||"#a8d8ee", hair=o.hair||"#4b3a36";
+    const sk=o.skin||(isMale?"#f5dac2":"#ffead8");
+    const cl=o.cloth||(isMale?"#86b4d2":"#e8bfd0");
+    const hair=o.hair||(isMale?"#323034":"#4b3a36");
     const pain=o.pain||0, colic=o.colic||0, asleep=!!o.asleep, fever=o.fever||0;
     const distress=asleep?0:clamp(Math.max(pain/10, colic*0.95),0,1);
     const cyc=ST.respPhase/TAU;
@@ -2813,16 +2916,23 @@ const RIG=(()=>{
     g.quadraticCurveTo(waistX,waistY-14, hipX+14,hipY-12);
     g.lineTo(hipX+14,y-2);
     g.closePath(); g.fill(); g.stroke();
-    // 白丸襟とボタン
-    g.fillStyle="#ffffff";
-    g.beginPath(); g.ellipse(shX-4,shY-6,5,8,0.2,0,TAU); g.fill(); g.stroke();
-    g.beginPath(); g.arc(shX+16,shY-8,2.1,0,TAU); g.arc(shX+32,shY-9,2.1,0,TAU); g.fill();
+    // 襟とボタン（男性は開襟Vネック、女性は白丸襟）
+    if(isMale){
+      g.strokeStyle=shadeHex(cl,-0.25); g.lineWidth=2.0; g.lineCap="round";
+      g.beginPath(); g.moveTo(shX-4,shY-12); g.lineTo(shX+8,shY-4); g.lineTo(shX-4,shY+2); g.stroke();
+      g.fillStyle="#eef6fc";
+      g.beginPath(); g.arc(shX+18,shY-8,1.9,0,TAU); g.arc(shX+34,shY-9,1.9,0,TAU); g.fill();
+    }else{
+      g.fillStyle="#ffffff";
+      g.beginPath(); g.ellipse(shX-4,shY-6,5,8,0.2,0,TAU); g.fill(); g.stroke();
+      g.beginPath(); g.arc(shX+16,shY-8,2.1,0,TAU); g.arc(shX+32,shY-9,2.1,0,TAU); g.fill();
+    }
 
-    // 枕に優しく傾いて乗る可愛い頭部（-62°の自然な寝角度：90°真横貼り付け感を解消！）
+    // 枕に優しく傾いて乗る頭部（-62°の自然な寝角度）
     const headAng=lerp(-1.02, -0.34, lift) - ack*0.14 + Math.sin(o.t*1.6)*0.03*distress;
     const mood=distress>0.35?"wince":asleep?"sleep":(drink>0.2||ack>0.2)?"smile":"calm";
     drawCleanHead(g,headX,headY,headAng,{
-      skin:sk, hair, pain, asleep, fever, age:o.age, longHair:o.longHair,
+      sex:o.sex, skin:sk, skinSh:o.skinSh, hair, pain, asleep, fever, age:o.age, longHair:o.longHair,
       mood, talk:ack>0.4?Math.abs(Math.sin(o.t*4.5))*0.35:0, t:o.t, seed:1.3,
     });
 
@@ -2836,7 +2946,7 @@ const RIG=(()=>{
     }else if(distress>0.25){
       handTgt=[waistX+4+Math.sin(o.t*2.4)*3, waistY-10];
     }
-    const arm=drawCharArm(g,[shX+6,shY+(drink>0.05?4:-2)],handTgt,cl,sk,true,prop,false,false,o.bpCuff,false);
+    const arm=drawCharArm(g,[shX+6,shY+(drink>0.05?4:-2)],handTgt,cl,sk,true,prop,false,false,o.bpCuff,false,isMale);
 
     // 骨格座標を返す（掛け布団＆点滴チューブ接続用）
     return {
@@ -3189,15 +3299,17 @@ const RIG=(()=>{
     const ivOut=drawIVStand(g, isWardWalk ? 430+Math.sin(ST.sceneLocalT*1.1)*95 : 196, 94, t);
 
     const STAND_Y=FLOOR-C.HIP_TO_FLOOR;
+    const pl=patientLook();
     if(isWardWalk){
       const walkU=act.t/act.dur;
       const px=lerp(560,680,Math.sin(walkU*PI));
       const pm=stepMover("wardPatWalk",560,px,walkU<0.5?1:-1,48,84,dt);
       const pw=makeWalkRig(pm.walkPhase,t,{strideScale:0.86, mood:"smile", handF:[24,-22]});
       const ps=drawChar(g,{
-        x:pm.x, y:STAND_Y, scale:1.0, faceScale:pm.faceScale, shadowY:FLOOR+2, floorReflect:true,
-        rig:blendRig("patient",pw,dt,10), cloth:"#a8d8ee", pantsCol:"#95c8e0", style:"gown",
-        shoe:"#8ab8ce", age:P.age, longHair:P.sex==="F", t, seed:1.3,
+        x:pm.x, y:FLOOR-C.HIP_TO_FLOOR*pl.scale, scale:pl.scale, faceScale:pm.faceScale, shadowY:FLOOR+2, floorReflect:true,
+        rig:blendRig("patient",pw,dt,10), sex:pl.sex, skin:pl.skin, skinSh:pl.skinSh, hair:pl.hair,
+        cloth:pl.gownCloth, pantsCol:pl.gownPants, style:"gown",
+        shoe:pl.gownShoe, age:pl.age, longHair:pl.longHair, t, seed:1.3,
       });
       drawIVTube(g,ivOut,ps.wrF);
       drawBedRail(g,215,FLOOR-52,330);
@@ -3206,9 +3318,10 @@ const RIG=(()=>{
       const patientAck=(!asleep && !urgentColic && (isExplainCT||isExplainDoc||(!act && cyc>=3.4 && cyc<8.5)))?1:0;
       const sp=drawSupinePatient(g,{
         x:388, y:FLOOR-68, withBlanket:true,
+        sex:pl.sex, skin:pl.skin, skinSh:pl.skinSh, hair:pl.hair, cloth:pl.gownCloth,
         pain, colic, asleep, fever:clamp(((P.temp||36.5)-37.4)/1.4,0,1),
         ack:patientAck, propUp:(isExplainCT||isExplainDoc)?1:0, drink:isDrinking?1:0,
-        age:P.age, longHair:P.sex==="F", t,
+        age:pl.age, longHair:pl.longHair, t,
       });
       drawIVTube(g,ivOut,sp.ivPt);
       drawBlanket(g,sp,215,FLOOR-52,330,"#d7eef9","#9ec6dd");
@@ -3318,9 +3431,10 @@ const RIG=(()=>{
     g.fillStyle="#ffffff"; g.beginPath(); g.arc(176,FLOOR-94,4.2,0,TAU); g.fill();
     g.fillStyle="#9ad0f0"; rrect(g,104,FLOOR-62,36,16,3); g.fill();
 
+    const pl=patientLook();
     drawBed(g,250,FLOOR-56,280,{sheet:"#ffffff"});
     g.fillStyle="#d9c09e"; rrect(g,268,FLOOR-34,42,32,5); g.fill(); g.strokeStyle="rgba(74,59,60,.26)"; g.lineWidth=1; g.stroke();
-    g.fillStyle=P.gown?"#e2c6aa":"#a8d8ee"; rrect(g,273,FLOOR-42,32,12,4); g.fill();
+    g.fillStyle=P.gown?pl.casualCloth:pl.gownCloth; rrect(g,273,FLOOR-42,32,12,4); g.fill();
 
     const ivOut=drawIVStand(g,214,90,t);
 
@@ -3367,13 +3481,13 @@ const RIG=(()=>{
 
     g.fillStyle="rgba(45,38,34,.12)"; g.beginPath(); g.ellipse(396,FLOOR-72,30,5,0,0,TAU); g.fill();
     const pPts=drawChar(g,{
-      x:388, y:FLOOR-80, scale:1.0, facing:1, shadow:false,
-      rig:pRig,
-      cloth:showGown?"#a8d8ee":"#e6ccb2",
-      pantsCol:showGown?"#98cbe4":"#66778c",
+      x:388, y:FLOOR-80, scale:pl.scale, facing:1, shadow:false,
+      rig:pRig, sex:pl.sex, skin:pl.skin, skinSh:pl.skinSh, hair:pl.hair,
+      cloth:showGown?pl.gownCloth:pl.casualCloth,
+      pantsCol:showGown?pl.gownPants:pl.casualPants,
       style:showGown?"gown":"casual", sleeve:showGown?true:"long",
       bpCuff:activeVitals?t:0, tourniquet:(isIVProc && act.t>0.6 && act.t<3.6),
-      pain, age:P.age, longHair:P.sex==="F", t, seed:1.3,
+      pain, age:pl.age, longHair:pl.longHair, t, seed:1.3,
     });
     if(P.iv || (isIVProc && act.t>2.6)){
       drawIVTube(g,ivOut,vlerp(pPts.elN,pPts.wrN,0.55));
@@ -3531,9 +3645,9 @@ const RIG=(()=>{
     }
     const sRig=blendRig("orStaff",mixRig(makeStandRig(t,sSt),sWalk,sm.moving),dt,10);
     drawChar(g,{
-      x:sm.x, y:STAND_Y, scale:1.0, faceScale:sm.faceScale, shadowY:FLOOR+2, floorReflect:true,
-      rig:sRig, cloth:"#6aa8c2", pantsCol:"#4f788c", style:"leadApron", gloved:isCoupling||isAttachingMon,
-      shoe:"#ffffff", hair:"#45342d", cap:"#8ccce0", capTrim:"#ffffff", t, seed:4.2,
+      x:sm.x, y:FLOOR-C.HIP_TO_FLOOR*1.02, scale:1.02, faceScale:sm.faceScale, shadowY:FLOOR+2, floorReflect:true,
+      rig:sRig, sex:"M", cloth:"#6aa8c2", pantsCol:"#4f788c", style:"leadApron", gloved:isCoupling||isAttachingMon,
+      shoe:"#ffffff", hair:"#343034", cap:"#8ccce0", capTrim:"#ffffff", t, seed:4.2,
     });
 
     // テーブル
@@ -3558,10 +3672,12 @@ const RIG=(()=>{
     }
 
     // 患者（仰臥位）
+    const pl=patientLook();
     drawSupinePatient(g,{
       x:394, y:ty-10, withBlanket:false,
+      sex:pl.sex, skin:pl.skin, skinSh:pl.skinSh, hair:pl.hair, cloth:pl.gownCloth,
       pain:P.pain||0, colic:0, asleep:(S && S.mida>0)||false, fever:0,
-      ack:isTimeout?1:0, age:P.age, longHair:P.sex==="F", t,
+      ack:isTimeout?1:0, age:pl.age, longHair:pl.longHair, t,
     });
 
     // 水クッション
@@ -3635,6 +3751,7 @@ const RIG=(()=>{
     g.fillStyle="#425062"; g.font="bold 10px monospace"; g.fillText("尿",574,FLOOR+8);
 
     const STAND_Y=FLOOR-C.HIP_TO_FLOOR;
+    const pl=patientLook();
     const pain=P.pain||0;
     const asleep=pain<2 && !febrile && !isDrink && !isWalkPractice && !isVital;
     const fever=clamp(((P.temp||36.5)-37.4)/1.4,0,1);
@@ -3646,15 +3763,17 @@ const RIG=(()=>{
       const pw=makeWalkRig(pm.walkPhase,t,{strideScale:0.74, mood:"smile"});
       drawBedRail(g,230,FLOOR-52,330);
       drawChar(g,{
-        x:pm.x, y:STAND_Y, scale:1.0, faceScale:pm.faceScale, shadowY:FLOOR+2, floorReflect:true,
-        rig:blendRig("patient",pw,dt,10), cloth:"#a8d8ee", pantsCol:"#95c8e0", style:"gown",
-        shoe:"#8ab8ce", age:P.age, longHair:P.sex==="F", t, seed:1.3,
+        x:pm.x, y:FLOOR-C.HIP_TO_FLOOR*pl.scale, scale:pl.scale, faceScale:pm.faceScale, shadowY:FLOOR+2, floorReflect:true,
+        rig:blendRig("patient",pw,dt,10), sex:pl.sex, skin:pl.skin, skinSh:pl.skinSh, hair:pl.hair,
+        cloth:pl.gownCloth, pantsCol:pl.gownPants, style:"gown",
+        shoe:pl.gownShoe, age:pl.age, longHair:pl.longHair, t, seed:1.3,
       });
     }else{
       const sp=drawSupinePatient(g,{
         x:402, y:FLOOR-68, withBlanket:true,
+        sex:pl.sex, skin:pl.skin, skinSh:pl.skinSh, hair:pl.hair, cloth:pl.gownCloth,
         pain, colic:0, asleep, fever, drink:isDrink?1:0, ack:isVital?1:0,
-        bpCuff:isVital?t:0, age:P.age, longHair:P.sex==="F", t,
+        bpCuff:isVital?t:0, age:pl.age, longHair:pl.longHair, t,
       });
       drawIVTube(g,ivOut,sp.ivPt);
       drawBlanket(g,sp,230,FLOOR-52,330,"#e2ddf2","#b5add2");
@@ -3847,22 +3966,24 @@ const RIG=(()=>{
     const pRig=blendRig("patient",mixRig(pSt,pWk,pm.moving),dt,10);
 
     if(pAlpha>0.01){
+      const pl=patientLook();
       g.save(); g.globalAlpha=pAlpha;
       const pPts=drawChar(g,{
-        x:wx, y:STAND_Y, scale:1.0, faceScale:pm.faceScale, shadowY:FLOOR+2, floorReflect:true,
-        rig:pRig, cloth:"#92bddb", pantsCol:"#586a80", style:"casual", sleeve:"long",
-        shoe:"#506074", pain:walkPain, age:P.age, longHair:P.sex==="F", t, seed:1.3,
+        x:wx, y:FLOOR-C.HIP_TO_FLOOR*pl.scale, scale:pl.scale, faceScale:pm.faceScale, shadowY:FLOOR+2, floorReflect:true,
+        rig:pRig, sex:pl.sex, skin:pl.skin, skinSh:pl.skinSh, hair:pl.hair,
+        cloth:pl.casualCloth, pantsCol:pl.casualPants, style:"casual", sleeve:"long",
+        shoe:pl.casualShoe, pain:walkPain, age:pl.age, longHair:pl.longHair, t, seed:1.3,
       });
       const sh=pPts.shN, bagDir=pm.faceScale>=0?-1:1;
       const sway=Math.sin(pm.walkPhase*TAU-0.55)*4.5*pm.moving;
       const bagX=sh[0]+bagDir*10+sway*0.4;
       const bagY=sh[1]+46+Math.abs(Math.cos(pm.walkPhase*TAU))*2.2*pm.moving;
-      g.strokeStyle="#755540"; g.lineWidth=3.0; g.lineCap="round";
+      g.strokeStyle=pl.isM?"#2c3846":"#755540"; g.lineWidth=3.0; g.lineCap="round";
       g.beginPath(); g.moveTo(sh[0],sh[1]-3); g.quadraticCurveTo(sh[0]+bagDir*6,sh[1]+22,bagX+2,bagY+2); g.stroke();
-      g.fillStyle="#b0825e"; rrect(g,bagX-15,bagY,30,24,6); g.fill();
+      g.fillStyle=pl.isM?"#3b4b5e":"#b0825e"; rrect(g,bagX-16,bagY,32,24,pl.isM?3:6); g.fill();
       g.strokeStyle=LINE; g.lineWidth=1.2; g.stroke();
-      g.fillStyle="#926848"; rrect(g,bagX-15,bagY,30,10,5); g.fill();
-      g.fillStyle="#f7dc8e"; g.fillRect(bagX-2,bagY+7,6,5);
+      g.fillStyle=pl.isM?"#2f3c4c":"#926848"; rrect(g,bagX-16,bagY,32,10,pl.isM?2.5:5); g.fill();
+      g.fillStyle=pl.isM?"#b6c4d4":"#f7dc8e"; g.fillRect(bagX-3,bagY+7,6,4);
       g.restore();
     }
 
