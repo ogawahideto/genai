@@ -98,6 +98,7 @@ Implementation Intent:
   .item.athome .ring{opacity:1}
   .gwrap{transition:transform .62s cubic-bezier(.33,.9,.4,1)}
   .gwrap.nomove{transition:none}
+  .gwrap.quick,.boat.quick{transition:transform .34s ease-in-out}
   .boat{transition:transform .62s cubic-bezier(.33,.9,.4,1)}
   @keyframes chomp{
     0%{transform:scale(1) rotate(0)}
@@ -662,6 +663,7 @@ const el=(n,a)=>{ const e=document.createElementNS(SVGNS,n); for(const k in (a||
 let S=null, pos=[], boat=0, cargo=[], hist=[], moves=0, misses=0, stageIdx=0, busy=false, lastBoatEdge=null;
 let itemG={}, boatG=null, nodeG=[], layerFx=null, soundOn=true, hintShown=false;
 let boatParts={seats:[],gauge:null};
+let quickMove=false;   // 出発桟橋へ寄せるときだけ短い動き
 
 const SEAT_DX=46;                                  // 座席の間隔
 function seatX(k){ return (k-(S.cap-1)/2)*SEAT_DX; } // k 番目の座席の x
@@ -1002,6 +1004,7 @@ function layout(animate){
   const dock=currentDock();
   boatG.style.transform=`translate(${dock.x}px,${dock.y}px)`;
   if(!animate) boatG.classList.add('nomove'); else boatG.classList.remove('nomove');
+  boatG.classList.toggle('quick',quickMove);
 
   // 岸ごと
   for(let n=0;n<S.nodes.length;n++){
@@ -1020,6 +1023,7 @@ function layout(animate){
     if(i===null) return;
     const o=itemG[i];
     if(!animate) o.wrap.classList.add('nomove'); else o.wrap.classList.remove('nomove');
+    o.wrap.classList.toggle('quick',quickMove);
     o.wrap.style.transform=`translate(${dock.x+seatX(k)}px,${dock.y-4}px)`;
   });
   updateBoat();
@@ -1067,6 +1071,19 @@ function onNodeClick(n){
 function sail(dest){
   busy=true;
   hist.push({pos:pos.slice(), boat, edge:lastBoatEdge, moves});
+  // 航路が複数ある岸では、まずその航路の出発桟橋まで舟を寄せる。
+  // いきなり対岸の桟橋へ動かすと、舟が陸地を横切ってしまうため。
+  const before=currentDock();
+  lastBoatEdge=dest;
+  const dd=currentDock();
+  if(Math.hypot(dd.x-before.x, dd.y-before.y) > 8){
+    quickMove=true; layout(true); quickMove=false;
+    setTimeout(()=>cross(dest), 360);
+  }else{
+    cross(dest);
+  }
+}
+function cross(dest){
   const np=pos.slice(); for(const i of cargo) np[i]=dest;
   pos=np; lastBoatEdge=boat; boat=dest; cargo=[];
   moves++;
