@@ -282,7 +282,7 @@ const LAY = {
     rivers:[{pts:[[500,-60],[500,680]], w:360}],
     islands:[{x:500,y:310,rx:92,ry:78}],
     nodes:[{id:'w',name:'西岸',x:190,y:310},
-           {id:'m',name:'中州',x:500,y:310,cols:2},
+           {id:'m',name:'中州',x:500,y:310,island:true},
            {id:'e',name:'東岸',x:810,y:310}],
     edges:[['w','m'],['m','e']]
   },
@@ -301,10 +301,10 @@ const LAY = {
     rivers:[{pts:[[120,-40],[500,290],[880,-40]], w:160},
             {pts:[[500,290],[500,680]], w:300}],
     islands:[{x:500,y:482,rx:85,ry:72}],
-    nodes:[{id:'n',name:'北岸',x:500,y:116},
+    nodes:[{id:'n',name:'北岸',x:500,y:170,cols:4},
            {id:'w',name:'西岸',x:150,y:482},
            {id:'e',name:'東岸',x:850,y:482},
-           {id:'m',name:'中州',x:500,y:482,cols:2}],
+           {id:'m',name:'中州',x:500,y:482,island:true}],
     edges:[['w','n'],['n','e'],['w','m'],['m','e']]
   },
   /* E: 大河に中州ふたつ（ひし形の航路） */
@@ -312,8 +312,8 @@ const LAY = {
     rivers:[{pts:[[500,-60],[500,680]], w:480}],
     islands:[{x:430,y:158,rx:82,ry:70},{x:570,y:462,rx:82,ry:70}],
     nodes:[{id:'w',name:'西岸',x:136,y:310},
-           {id:'a',name:'北の中州',x:430,y:158,cols:2},
-           {id:'b',name:'南の中州',x:570,y:462,cols:2},
+           {id:'a',name:'北の中州',x:430,y:158,island:true},
+           {id:'b',name:'南の中州',x:570,y:462,island:true},
            {id:'e',name:'東岸',x:864,y:310}],
     edges:[['w','a'],['w','b'],['a','e'],['b','e'],['a','b']]
   },
@@ -672,11 +672,11 @@ function buildBoard(){
   const svg=$('#board'); svg.innerHTML='';
   const defs=el('defs');
   defs.innerHTML = `
-    <linearGradient id="gLand" x1="0" y1="0" x2="0" y2="1">
+    <linearGradient id="gLand" gradientUnits="userSpaceOnUse" x1="0" y1="0" x2="0" y2="620">
       <stop offset="0%" stop-color="#9cc477"/><stop offset="100%" stop-color="#6d9c4d"/>
     </linearGradient>
-    <linearGradient id="gWater" x1="0" y1="0" x2="1" y2="0">
-      <stop offset="0%" stop-color="#2e7fb6"/><stop offset="50%" stop-color="#3b97cd"/><stop offset="100%" stop-color="#2a76ab"/>
+    <linearGradient id="gWater" gradientUnits="userSpaceOnUse" x1="0" y1="0" x2="0" y2="620">
+      <stop offset="0%" stop-color="#2f86bd"/><stop offset="45%" stop-color="#3fa0d6"/><stop offset="100%" stop-color="#2a6f9f"/>
     </linearGradient>
     <linearGradient id="gWood" x1="0" y1="0" x2="0" y2="1">
       <stop offset="0%" stop-color="#c58b4e"/><stop offset="100%" stop-color="#8a5a2d"/>
@@ -697,9 +697,22 @@ function buildBoard(){
   // 川（砂浜→水→波）
   const gRiver=el('g');
   for(const r of S.rivers) gRiver.appendChild(el('path',{d:pathD(r.pts),stroke:'#e4d3a2',"stroke-width":r.w+26,fill:'none',"stroke-linecap":'round',"stroke-linejoin":'round'}));
+  for(const r of S.rivers) gRiver.appendChild(el('path',{d:pathD(r.pts),stroke:'#1f5f8c',"stroke-width":r.w+6,fill:'none',"stroke-linecap":'round',"stroke-linejoin":'round'}));
   for(const r of S.rivers) gRiver.appendChild(el('path',{d:pathD(r.pts),stroke:'url(#gWater)',"stroke-width":r.w,fill:'none',"stroke-linecap":'round',"stroke-linejoin":'round'}));
   svg.appendChild(gRiver);
 
+  // 波
+  const gw=el('g',{class:'wavelines'});
+  for(const r of S.rivers){
+    // 流れに沿った細いさざ波を三本、位相をずらして重ねる
+    const lanes=[[-0.26,'18 54',0.34],[0,'10 70',0.46],[0.26,'22 48',0.30]];
+    for(const [off,dash,op] of lanes){
+      const pts=r.pts.map(([x,y])=>[x+off*r.w,y]);
+      gw.appendChild(el('path',{d:pathD(pts),stroke:'rgba(255,255,255,'+op+')',"stroke-width":2.2,fill:'none',
+        "stroke-dasharray":dash,"stroke-linecap":'round'}));
+    }
+  }
+  svg.appendChild(gw);
   // 中州
   const gIsl=el('g');
   for(const is of (S.islands||[])){
@@ -708,16 +721,6 @@ function buildBoard(){
     gIsl.appendChild(el('ellipse',{cx:is.x,cy:is.y,rx:is.rx,ry:is.ry,fill:'url(#pGrass)'}));
   }
   svg.appendChild(gIsl);
-
-  // 波
-  const gw=el('g',{class:'wavelines',opacity:'.5'});
-  for(const r of S.rivers){
-    gw.appendChild(el('path',{d:pathD(r.pts),stroke:'rgba(255,255,255,.55)',"stroke-width":2.4,fill:'none',
-      "stroke-dasharray":'18 42',"stroke-linecap":'round'}));
-    gw.appendChild(el('path',{d:pathD(r.pts),stroke:'rgba(255,255,255,.3)',"stroke-width":Math.max(10,r.w*0.42),fill:'none',
-      "stroke-dasharray":'6 130',"stroke-linecap":'round'}));
-  }
-  svg.appendChild(gw);
 
   // 航路
   const gRoute=el('g');
@@ -734,14 +737,23 @@ function buildBoard(){
   S.nodes.forEach((n,i)=>{
     const g=el('g',{class:'node-hit','data-n':i});
     const plateW = Math.max(86, n.name.length*20+40);
-    const glow=el('rect',{x:n.x-plateW/2-7,y:n.y-96,width:plateW+14,height:50,rx:16,
+    // 中州は狭いので段数を 2 段までと見積もる
+    const capN = n.island ? Math.min(S.items.length, n.cols*2) : S.items.length;
+    const maxRows = Math.max(1, Math.ceil(capN/n.cols));
+    const gridTop    = n.y+16-(maxRows-1)/2*56-23;
+    const gridBottom = n.y+16+(maxRows-1)/2*56+23;
+    const plateY = Math.max(14, gridTop-44);
+    n._plateY = plateY;
+    const glow=el('rect',{x:n.x-plateW/2-7,y:plateY-6,width:plateW+14,height:50,rx:16,
       fill:'none',stroke:'#ffd978',"stroke-width":5,opacity:0});
-    const plate=el('rect',{x:n.x-plateW/2,y:n.y-90,width:plateW,height:38,rx:11,
+    const plate=el('rect',{x:n.x-plateW/2,y:plateY,width:plateW,height:38,rx:11,
       fill:'#fffaf0',stroke:'#2b2318',"stroke-width":3,filter:'url(#fSoft)'});
-    const label=el('text',{x:n.x,y:n.y-64,"text-anchor":'middle',"font-size":19,"font-weight":800,fill:'#2b2318'});
+    const label=el('text',{x:n.x,y:plateY+26,"text-anchor":'middle',"font-size":19,"font-weight":800,fill:'#2b2318'});
     label.textContent=n.name;
-    const goalTxt=el('text',{x:n.x,y:n.y-99,"text-anchor":'middle',"font-size":16,opacity:.95});
-    const hit=el('rect',{x:n.x-105,y:n.y-100,width:210,height:190,fill:'transparent'});
+    const goalTxt=el('text',{x:n.x,y:plateY-11,"text-anchor":'middle',"font-size":21,
+      stroke:'rgba(255,250,240,.9)',"stroke-width":5,"paint-order":'stroke'});
+    const hit=el('rect',{x:n.x-110,y:plateY-14,width:220,
+      height:Math.max(120,(gridBottom+16)-(plateY-14)),fill:'transparent'});
     g.append(glow,plate,label,goalTxt,hit);
     gNodes.appendChild(g);
     nodeG.push({g,glow,goalTxt});
@@ -809,10 +821,15 @@ function slots(cx,cy,n,cols){
   return out;
 }
 function currentDock(){
-  // 直前に通った航路の、到着側の桟橋。無ければ隣接の先頭。
-  const k = lastBoatEdge!==null ? lastBoatEdge : S.adj[boat][0];
-  const idx = S.adj[boat].indexOf(k);
-  return S.docks[boat][idx<0?0:idx];
+  // 直前に通った航路の、到着側の桟橋。初期状態ではその岸にいちばん近い桟橋。
+  if(lastBoatEdge!==null){
+    const idx=S.adj[boat].indexOf(lastBoatEdge);
+    if(idx>=0) return S.docks[boat][idx];
+  }
+  const n=S.nodes[boat];
+  let best=S.docks[boat][0], bd=Infinity;
+  S.docks[boat].forEach(d=>{ const t=Math.hypot(d.x-n.x,d.y-n.y); if(t<bd){bd=t;best=d;} });
+  return best;
 }
 function layout(animate){
   const dock=currentDock();
@@ -853,8 +870,8 @@ function layout(animate){
     nodeG[i].glow.setAttribute('opacity', reach?0.95:0);
     nodeG[i].g.classList.toggle('reach',reach);
     const want=S.items.filter((it,k)=>S.goalPos[k]===i);
-    const left=want.filter(it=>pos[S.ii[it.id]]!==i).length;
-    nodeG[i].goalTxt.textContent = want.length ? (left?'🏁'+want.map(it=>it.emoji).join(''):'✅') : '';
+    const left=want.filter(it=>pos[S.ii[it.id]]!==i);
+    nodeG[i].goalTxt.textContent = want.length ? (left.length?'🏁'+left.map(it=>it.emoji).join(''):'✅') : '';
   });
 }
 
@@ -990,20 +1007,46 @@ function refreshPanel(){
   $('#boat-info').innerHTML=bi;
 }
 function renderRules(){
+  const defGuards=S.items.filter(i=>i.guard).map(i=>i.id);
   let h='';
+  // 数の優劣ルール
   for(const r of S.rules){
-    if(r.type==='outnumber'){
-      const wk=r.weak.map(x=>S.items[S.ii[x]].emoji).join('');
-      const st=r.strong.map(x=>S.items[S.ii[x]].emoji).join('');
-      h+=`<div class="rule"><span class="em">${st}</span><span>の数 ＞</span><span class="em">${wk}</span><span>の数</span></div>
-          <div class="rule"><span class="note">　…になった岸があると失敗（0人の岸は安全）</span></div>`;
-      continue;
-    }
-    const pred=S.items[S.ii[r.pred]], prey=S.items[S.ii[r.prey]];
-    const gs=(r.guards|| S.items.filter(i=>i.guard).map(i=>i.id)).map(x=>S.items[S.ii[x]]);
-    h+=`<div class="rule"><span class="em">${pred.emoji}</span><span>→</span><span class="em">${prey.emoji}</span>
-         <span class="note">${escapeHtml(pred.name)}は${escapeHtml(prey.name)}を狙う</span></div>
-        <div class="rule"><span class="note">　守り手：${gs.map(g=>g.emoji+g.name).join('・')||'なし'}</span></div>`;
+    if(r.type!=='outnumber') continue;
+    const wk=r.weak.map(x=>S.items[S.ii[x]].emoji).join('');
+    const st=r.strong.map(x=>S.items[S.ii[x]].emoji).join('');
+    h+=`<div class="rule"><span class="em">${st}</span><span>の数 ＞</span><span class="em">${wk}</span><span>の数</span></div>
+        <div class="rule"><span class="note">　その岸があると失敗。弱い側が0人の岸は安全。</span></div>`;
+  }
+  // 捕食ルール: 同じ「獲物＋守り手」をまとめ、さらに同じ「捕食者＋守り手」もまとめる
+  const groups=new Map();
+  for(const r of S.rules){
+    if(r.type==='outnumber') continue;
+    const gs=(r.guards||defGuards);
+    const k=r.prey+'|'+gs.join(',');
+    if(!groups.has(k)) groups.set(k,{prey:[r.prey], preds:[], guards:gs});
+    groups.get(k).preds.push(r.pred);
+  }
+  const rows=[];
+  for(const g of groups.values()){
+    const k=g.preds.join(',')+'|'+g.guards.join(',');
+    const hit=rows.find(x=>x.key===k);
+    if(hit) hit.prey.push(...g.prey);
+    else rows.push({key:k, preds:g.preds, prey:g.prey.slice(), guards:g.guards});
+  }
+  const chip=it=> it.tint
+    ? `<span style="white-space:nowrap">${it.emoji}<b style="color:${it.tint};font-size:12px;vertical-align:super">${escapeHtml(it.name.slice(-1))}</b></span>`
+    : it.emoji;
+  const em=ids=>ids.map(x=>chip(S.items[S.ii[x]])).join('');
+  const nm=ids=>ids.map(x=>S.items[S.ii[x]].name).join('・');
+  const sameGuards = rows.length>1 && rows.every(r=>r.guards.join(',')===rows[0].guards.join(','));
+  for(const r of rows){
+    h+=`<div class="rule"><span class="em">${em(r.preds)}</span><span>→</span><span class="em">${em(r.prey)}</span>
+        <span class="note">${escapeHtml(nm(r.preds))}は${escapeHtml(nm(r.prey))}を狙う</span></div>`;
+    if(!sameGuards) h+=`<div class="rule"><span class="note">　守り手：${r.guards.length?em(r.guards)+' '+escapeHtml(nm(r.guards)):'なし'}</span></div>`;
+  }
+  if(sameGuards){
+    const g=rows[0].guards;
+    h+=`<div class="rule" style="margin-top:7px"><span class="note">守り手：${g.length?em(g)+' '+escapeHtml(nm(g)):'なし'}（同じ岸にいれば安全）</span></div>`;
   }
   $('#rule-list').innerHTML=h;
 }
