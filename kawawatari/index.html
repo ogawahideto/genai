@@ -1,0 +1,1121 @@
+<!DOCTYPE html>
+<!--
+AI Model: Claude Opus 5
+User Prompt: 川渡問題ってあるじゃないですか。あれの複雑なのを作って。ステージが進むたびに食物連鎖が長くなったり、川が分岐したり、中州があったりするやつ
+AI Approach:
+  - 川渡り問題を「ノード（岸・中州）＋辺（渡航路）＋アイテム＋捕食ルール」の一般化された状態空間として定義
+  - 川は「土地の背景に太い線で水路を描く」方式にして、分岐（Y字）・中州・二又など任意の地形を少ないデータで表現
+  - 幅優先探索(BFS)ソルバーを内蔵し、ヒント／最短手数表示／全ステージの解の存在保証に同一コードを使用
+  - 桟橋位置は線分と水域の交差判定から自動算出し、舟が陸地を横切らないようにする
+Implementation Intent:
+  12ステージの段階的な難度上昇（食物連鎖の伸長・川の分岐・中州・定員と積載重量・番人例外・舟上ルール・
+  目的地の分散）を通じて、古典パズルの構造そのものを教材化する単一ファイル・ゼロ依存のWebゲーム。
+-->
+<html lang="ja">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>川渡りの迷宮 — 複雑化する川渡り問題</title>
+<style>
+  :root{
+    --paper:#f6efe2;
+    --ink:#2b2318;
+    --ink-soft:#6a5c45;
+    --land:#8fb96a;
+    --land2:#6fa04f;
+    --sand:#e7d7a8;
+    --water:#2f7fb5;
+    --water2:#1c5c8c;
+    --wood:#a9733f;
+    --wood2:#7c4f28;
+    --accent:#c4632c;
+    --good:#2f8f5b;
+    --bad:#c0392b;
+    --panel:#fffaf0;
+  }
+  *{box-sizing:border-box}
+  html,body{margin:0;padding:0}
+  body{
+    font-family:"Hiragino Kaku Gothic ProN","Yu Gothic",YuGothic,"Noto Sans JP",sans-serif;
+    background:
+      radial-gradient(ellipse at 20% 0%,#fffdf6 0%,rgba(255,253,246,0) 55%),
+      repeating-linear-gradient(135deg,rgba(0,0,0,.012) 0 2px,rgba(0,0,0,0) 2px 6px),
+      var(--paper);
+    color:var(--ink);
+    min-height:100vh;
+  }
+  .wrap{max-width:1420px;margin:0 auto;padding:14px 16px 40px}
+
+  header{display:flex;align-items:flex-end;gap:16px;flex-wrap:wrap;margin-bottom:12px}
+  h1{
+    font-size:26px;margin:0;letter-spacing:.06em;
+    font-weight:800;
+  }
+  h1 small{display:block;font-size:11px;letter-spacing:.3em;color:var(--ink-soft);font-weight:600;margin-top:4px}
+  .tools{margin-left:auto;display:flex;gap:8px;flex-wrap:wrap}
+  button{
+    font:inherit;font-size:13px;font-weight:700;cursor:pointer;
+    border:2px solid var(--ink);border-radius:10px;
+    background:var(--panel);color:var(--ink);
+    padding:7px 13px;
+    box-shadow:2px 2px 0 rgba(43,35,24,.85);
+    transition:transform .08s,box-shadow .08s,background .15s;
+  }
+  button:hover{background:#fff}
+  button:active{transform:translate(2px,2px);box-shadow:0 0 0 rgba(0,0,0,0)}
+  button.primary{background:var(--accent);color:#fff;border-color:#7d3a14}
+  button.primary:hover{background:#d4703a}
+  button:disabled{opacity:.42;cursor:not-allowed;box-shadow:2px 2px 0 rgba(43,35,24,.4)}
+
+  main{display:grid;grid-template-columns:minmax(0,1fr) 332px;gap:16px;align-items:start}
+  @media (max-width:1040px){ main{grid-template-columns:1fr} }
+
+  .board-card{
+    background:var(--panel);border:3px solid var(--ink);border-radius:16px;
+    box-shadow:5px 5px 0 rgba(43,35,24,.85);overflow:hidden;position:relative;
+  }
+  .stage-bar{
+    display:flex;align-items:center;gap:10px;flex-wrap:wrap;
+    padding:9px 14px;border-bottom:2px dashed rgba(43,35,24,.3);
+    background:linear-gradient(#fffdf7,#f5ecda);
+  }
+  .stage-no{
+    font-size:11px;font-weight:800;letter-spacing:.14em;color:#fff;background:var(--ink);
+    padding:3px 9px;border-radius:999px;
+  }
+  .stage-name{font-size:17px;font-weight:800;letter-spacing:.04em}
+  .stage-flavor{font-size:12px;color:var(--ink-soft);flex:1 1 220px;min-width:140px}
+  .counters{display:flex;gap:7px;font-size:12px;font-weight:700}
+  .counters span{background:#efe4cd;border:1.5px solid rgba(43,35,24,.35);border-radius:8px;padding:3px 9px}
+
+  svg#board{display:block;width:100%;height:auto;touch-action:manipulation;user-select:none}
+  .node-hit{cursor:default}
+  .node-hit.reach{cursor:pointer}
+  .item{cursor:default}
+  .item.pickable{cursor:pointer}
+  .item .disc{transition:fill .15s,stroke .15s}
+  .item .ring{opacity:0}
+  .item.athome .ring{opacity:1}
+  .gwrap{transition:transform .62s cubic-bezier(.33,.9,.4,1)}
+  .gwrap.nomove{transition:none}
+  .boat{transition:transform .62s cubic-bezier(.33,.9,.4,1)}
+  @keyframes chomp{
+    0%{transform:scale(1) rotate(0)}
+    15%{transform:scale(1.25) rotate(-12deg)}
+    30%{transform:scale(1.1) rotate(12deg)}
+    45%{transform:scale(1.25) rotate(-10deg)}
+    100%{transform:scale(.1) rotate(25deg);opacity:0}
+  }
+  .eaten .inner{animation:chomp .95s ease-in forwards;transform-origin:center}
+  @keyframes jiggle{0%,100%{transform:translateY(0)}50%{transform:translateY(-4px)}}
+  .item.incargo .inner{animation:jiggle 1.6s ease-in-out infinite}
+  @keyframes wave{to{stroke-dashoffset:-120}}
+  .wavelines{animation:wave 7s linear infinite}
+
+  aside{display:flex;flex-direction:column;gap:12px}
+  .card{
+    background:var(--panel);border:3px solid var(--ink);border-radius:14px;
+    box-shadow:4px 4px 0 rgba(43,35,24,.85);padding:12px 13px;
+  }
+  .card h2{
+    font-size:12px;letter-spacing:.2em;margin:0 0 9px;color:var(--ink-soft);
+    border-bottom:2px solid rgba(43,35,24,.18);padding-bottom:5px;
+  }
+  .rule{display:flex;align-items:center;gap:6px;font-size:13px;margin:5px 0;line-height:1.35}
+  .rule .em{font-size:19px}
+  .rule .note{font-size:11px;color:var(--ink-soft)}
+  .goal-line{display:flex;align-items:center;gap:7px;font-size:13px;margin:4px 0}
+  .goal-line .em{font-size:18px}
+  .goal-line b{font-size:12px;background:#e8dcc0;padding:1px 7px;border-radius:6px}
+  .goal-line.done b{background:#bfe6cd}
+  .boatinfo{font-size:13px;line-height:1.7}
+  .boatinfo b{font-size:15px}
+  .hintbox{font-size:13px;line-height:1.6;background:#fff6dc;border:2px dashed #d9b461;border-radius:10px;padding:8px 10px;margin-top:8px;display:none}
+  .hintbox.on{display:block}
+  .legend{font-size:11px;color:var(--ink-soft);line-height:1.6}
+
+  .toast{
+    position:fixed;left:50%;bottom:28px;transform:translateX(-50%) translateY(20px);
+    background:var(--ink);color:#fff;padding:10px 18px;border-radius:999px;
+    font-size:13px;font-weight:700;opacity:0;pointer-events:none;transition:.25s;z-index:60;
+    box-shadow:0 6px 20px rgba(0,0,0,.3);max-width:88vw;text-align:center;
+  }
+  .toast.on{opacity:1;transform:translateX(-50%) translateY(0)}
+
+  .overlay{
+    position:fixed;inset:0;background:rgba(24,18,10,.62);z-index:70;
+    display:none;align-items:center;justify-content:center;padding:18px;
+  }
+  .overlay.on{display:flex}
+  .modal{
+    background:var(--panel);border:3px solid var(--ink);border-radius:18px;
+    box-shadow:8px 8px 0 rgba(0,0,0,.5);padding:22px;max-width:620px;width:100%;
+    max-height:86vh;overflow:auto;
+  }
+  .modal h3{margin:0 0 6px;font-size:22px}
+  .modal p{font-size:13.5px;line-height:1.75;color:var(--ink-soft);margin:6px 0}
+  .modal .row{display:flex;gap:9px;flex-wrap:wrap;margin-top:16px}
+  .statline{display:flex;gap:10px;flex-wrap:wrap;margin:12px 0}
+  .statline div{background:#efe4cd;border:2px solid rgba(43,35,24,.3);border-radius:10px;padding:7px 13px;font-size:13px;font-weight:700}
+  .stagegrid{display:grid;grid-template-columns:repeat(auto-fill,minmax(132px,1fr));gap:9px;margin-top:12px}
+  .sbtn{
+    text-align:left;padding:9px 10px;border-radius:11px;border:2px solid var(--ink);
+    background:var(--panel);cursor:pointer;box-shadow:2px 2px 0 rgba(43,35,24,.8);
+    font:inherit;
+  }
+  .sbtn .n{font-size:10px;letter-spacing:.14em;color:var(--ink-soft);font-weight:800}
+  .sbtn .t{font-size:13px;font-weight:800;margin-top:2px}
+  .sbtn .m{font-size:10.5px;color:var(--good);font-weight:700;margin-top:3px}
+  .sbtn.locked{opacity:.45;cursor:not-allowed}
+  .sbtn.cur{background:#ffe9c9;border-color:var(--accent)}
+  .fail-banner{
+    position:absolute;left:50%;top:46%;transform:translate(-50%,-50%) scale(.8);
+    background:var(--bad);color:#fff;font-size:20px;font-weight:800;letter-spacing:.05em;
+    padding:12px 26px;border-radius:12px;border:3px solid #7e241a;
+    box-shadow:0 8px 24px rgba(0,0,0,.4);opacity:0;pointer-events:none;transition:.22s;z-index:5;
+    text-align:center;line-height:1.5;max-width:90%;
+  }
+  .fail-banner.on{opacity:1;transform:translate(-50%,-50%) scale(1)}
+  kbd{background:#efe4cd;border:1.5px solid rgba(43,35,24,.4);border-bottom-width:3px;border-radius:5px;padding:0 5px;font-size:11px;font-family:inherit}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header>
+    <h1>川渡りの迷宮<small>K A W A W A T A R I　／　12 S T A G E S</small></h1>
+    <div class="tools">
+      <button id="btn-undo">↩ 1手もどす</button>
+      <button id="btn-reset">⟲ やり直す</button>
+      <button id="btn-hint">💡 ヒント</button>
+      <button id="btn-stages">☰ ステージ選択</button>
+      <button id="btn-sound">🔊</button>
+    </div>
+  </header>
+
+  <main>
+    <section class="board-card">
+      <div class="stage-bar">
+        <span class="stage-no" id="stage-no">STAGE 1</span>
+        <span class="stage-name" id="stage-name">—</span>
+        <span class="stage-flavor" id="stage-flavor">—</span>
+        <span class="counters">
+          <span id="c-moves">手数 0</span>
+          <span id="c-miss">ミス 0</span>
+          <span id="c-best">自己最短 —</span>
+        </span>
+      </div>
+      <svg id="board" viewBox="0 0 1000 620" preserveAspectRatio="xMidYMid meet" aria-label="川渡りの盤面"></svg>
+      <div class="fail-banner" id="fail-banner"></div>
+    </section>
+
+    <aside>
+      <div class="card">
+        <h2>目 的</h2>
+        <div id="goal-list"></div>
+      </div>
+      <div class="card">
+        <h2>舟 の き ま り</h2>
+        <div class="boatinfo" id="boat-info"></div>
+        <div class="hintbox" id="hintbox"></div>
+      </div>
+      <div class="card">
+        <h2>危 険 な 組 み 合 わ せ</h2>
+        <div id="rule-list"></div>
+      </div>
+      <div class="card">
+        <h2>あ そ び か た</h2>
+        <div class="legend">
+          ・舟のいる岸の者をクリックで<b>乗せる／降ろす</b><br>
+          ・光っている岸をクリックで<b>漕ぎ出す</b><br>
+          ・舟には漕ぎ手が必ず1人必要<br>
+          ・舟が去った岸で危険な組み合わせが残ると失敗<br>
+          <span style="opacity:.8">キー: <kbd>U</kbd>もどす <kbd>R</kbd>やり直し <kbd>H</kbd>ヒント</span>
+        </div>
+      </div>
+    </aside>
+  </main>
+</div>
+
+<div class="toast" id="toast"></div>
+<div class="overlay" id="overlay"><div class="modal" id="modal"></div></div>
+
+<script>
+/* ===================== ENGINE-START ===================== */
+/* 盤面定義・ルール判定・BFSソルバー（DOM非依存：検証スクリプトからも読み込む） */
+
+const ITEM_DEF = {
+  farmer : {name:'船頭',     emoji:'🧑‍🌾', rower:true, guard:true},
+  wolf   : {name:'オオカミ', emoji:'🐺'},
+  goat   : {name:'ヤギ',     emoji:'🐐'},
+  cabbage: {name:'キャベツ', emoji:'🥬'},
+  hawk   : {name:'タカ',     emoji:'🦅'},
+  snake  : {name:'ヘビ',     emoji:'🐍'},
+  frog   : {name:'カエル',   emoji:'🐸'},
+  bug    : {name:'バッタ',   emoji:'🦗'},
+  grass  : {name:'草',       emoji:'🌿'},
+  dog    : {name:'イヌ',     emoji:'🐕'},
+  cat    : {name:'ネコ',     emoji:'🐈'},
+  mouse  : {name:'ネズミ',   emoji:'🐁'},
+  cheese : {name:'チーズ',   emoji:'🧀'},
+  bear   : {name:'クマ',     emoji:'🐻'},
+  fish   : {name:'サカナ',   emoji:'🐟'},
+  oni    : {name:'妖怪',     emoji:'👹', rower:true},
+  trav   : {name:'旅人',     emoji:'🧑', rower:true},
+  parent : {name:'親',       emoji:'🧑', rower:true},
+  child  : {name:'子',       emoji:'🧒', rower:true},
+  rice   : {name:'稲束',     emoji:'🌾'},
+  basket : {name:'荷かご',   emoji:'🧺'},
+  jar    : {name:'酒壺',     emoji:'🏺'}
+};
+
+/* 地形プリセット：背景は陸、riversを太い線で描いて水路にする */
+const LAY = {
+  /* A: ふつうの一本川 */
+  A: {
+    rivers:[{pts:[[500,-60],[500,680]], w:240}],
+    islands:[],
+    nodes:[{id:'w',name:'西岸',x:245,y:310},{id:'e',name:'東岸',x:755,y:310}],
+    edges:[['w','e']]
+  },
+  /* B: 中州のある川 */
+  B: {
+    rivers:[{pts:[[500,-60],[500,680]], w:360}],
+    islands:[{x:500,y:310,rx:92,ry:78}],
+    nodes:[{id:'w',name:'西岸',x:190,y:310},
+           {id:'m',name:'中州',x:500,y:310,cols:2},
+           {id:'e',name:'東岸',x:810,y:310}],
+    edges:[['w','m'],['m','e']]
+  },
+  /* C: Y字に分かれる川（三つの岸） */
+  C: {
+    rivers:[{pts:[[120,-40],[500,300],[880,-40]], w:160},
+            {pts:[[500,300],[500,680]], w:160}],
+    islands:[],
+    nodes:[{id:'n',name:'北岸',x:500,y:122},
+           {id:'w',name:'西岸',x:168,y:472},
+           {id:'e',name:'東岸',x:832,y:472}],
+    edges:[['w','n'],['n','e'],['w','e']]
+  },
+  /* D: Y字＋本流の中州 */
+  D: {
+    rivers:[{pts:[[120,-40],[500,290],[880,-40]], w:160},
+            {pts:[[500,290],[500,680]], w:300}],
+    islands:[{x:500,y:482,rx:85,ry:72}],
+    nodes:[{id:'n',name:'北岸',x:500,y:116},
+           {id:'w',name:'西岸',x:150,y:482},
+           {id:'e',name:'東岸',x:850,y:482},
+           {id:'m',name:'中州',x:500,y:482,cols:2}],
+    edges:[['w','n'],['n','e'],['w','m'],['m','e']]
+  },
+  /* E: 大河に中州ふたつ（ひし形の航路） */
+  E: {
+    rivers:[{pts:[[500,-60],[500,680]], w:480}],
+    islands:[{x:430,y:158,rx:82,ry:70},{x:570,y:462,rx:82,ry:70}],
+    nodes:[{id:'w',name:'西岸',x:136,y:310},
+           {id:'a',name:'北の中州',x:430,y:158,cols:2},
+           {id:'b',name:'南の中州',x:570,y:462,cols:2},
+           {id:'e',name:'東岸',x:864,y:310}],
+    edges:[['w','a'],['w','b'],['a','e'],['b','e'],['a','b']]
+  },
+  /* F: 二本の流れに挟まれた大中州 */
+  F: {
+    rivers:[{pts:[[330,-60],[330,680]], w:150},
+            {pts:[[670,-60],[670,680]], w:150}],
+    islands:[],
+    nodes:[{id:'w',name:'西岸',x:150,y:310},
+           {id:'m',name:'大中州',x:500,y:310},
+           {id:'e',name:'東岸',x:850,y:310}],
+    edges:[['w','m'],['m','e']]
+  }
+};
+
+function lay(k){ return JSON.parse(JSON.stringify(LAY[k])); }
+
+const STAGES = [
+{
+  id:'s1', name:'最初のひと漕ぎ',
+  flavor:'オオカミとヤギとキャベツ。舟は小さい。',
+  ...lay('A'), capacity:2,
+  items:['farmer','wolf','goat','cabbage'],
+  start:'w', goal:'e',
+  rules:[{pred:'wolf',prey:'goat'},{pred:'goat',prey:'cabbage'}],
+  teach:'すべての基本。「連れていく」より「何を残すか」で考える。'
+},
+{
+  id:'s2', name:'連鎖が伸びる',
+  flavor:'食物連鎖が五段に。そのかわり舟は三人乗りになった。',
+  ...lay('A'), capacity:3,
+  items:['farmer','hawk','snake','frog','bug','grass'],
+  start:'w', goal:'e',
+  rules:[{pred:'hawk',prey:'snake'},{pred:'snake',prey:'frog'},
+         {pred:'frog',prey:'bug'},{pred:'bug',prey:'grass'}],
+  teach:'連鎖が四段を超えると、一人ずつでは絶対に渡せない。舟が大きくなった理由はそこにある。'
+},
+{
+  id:'s3', name:'中州をつかう',
+  flavor:'舟はまた小さくなった。かわりに川の真ん中に中州がある。',
+  ...lay('B'), capacity:2,
+  items:['farmer','wolf','goat','cabbage'],
+  start:'w', goal:'e',
+  rules:[{pred:'wolf',prey:'goat'},{pred:'goat',prey:'cabbage'}],
+  teach:'中州は一時置き場。遠回りに見えて、置き場所が増えるほど楽になる。'
+},
+{
+  id:'s4', name:'川が分かれる',
+  flavor:'Y字の川。荷の行き先はばらばらで、船頭は西岸へ帰らねばならない。',
+  ...lay('C'), capacity:2,
+  items:['farmer','wolf','goat','cabbage','basket','jar'],
+  start:'w',
+  goal:{farmer:'w', wolf:'e', goat:'n', cabbage:'e', basket:'n', jar:'e'},
+  rules:[{pred:'wolf',prey:'goat'},{pred:'goat',prey:'cabbage'}],
+  teach:'岸が三つあると、危ないもの同士を別々の岸に逃がせる。行き先が決まっているぶん手間は増える。'
+},
+{
+  id:'s5', name:'ネコは番人',
+  flavor:'イヌはネコを追い、ネコはネズミを狙い、ネズミはチーズをかじる。だが天敵がいればネズミは出てこない。',
+  ...lay('A'), capacity:2,
+  items:['farmer','dog','cat','mouse','cheese'],
+  start:'w', goal:'e',
+  rules:[
+    {pred:'dog',  prey:'cat',    guards:['farmer']},
+    {pred:'cat',  prey:'mouse',  guards:['farmer','dog']},
+    {pred:'mouse',prey:'cheese', guards:['farmer','cat','dog']}
+  ],
+  teach:'守り手は船頭だけとは限らない。天敵が番人を兼ねると、四段の連鎖でも小舟で渡れる。'
+},
+{
+  id:'s6', name:'舟の喫水',
+  flavor:'二本の流れに挟まれた大中州。舟には定員だけでなく重さの上限がある。',
+  ...lay('F'), capacity:3, weightLimit:4,
+  items:[{base:'farmer',weight:1},{base:'bear',weight:3},{base:'wolf',weight:1},
+         {base:'goat',weight:1},{base:'cabbage',weight:1}],
+  start:'w', goal:'e',
+  rules:[{pred:'bear',prey:'wolf'},{pred:'wolf',prey:'goat'},{pred:'goat',prey:'cabbage'}],
+  teach:'三人乗りでもクマを乗せれば満載。重いものは単独輸送になる。'
+},
+{
+  id:'s7', name:'舟の上でも',
+  flavor:'船頭は漕ぐのに手一杯。舟の中でも危険な組み合わせは許されない。',
+  ...lay('B'), capacity:3, boatStrict:true,
+  items:['farmer','hawk','snake','frog','bug','grass'],
+  start:'w', goal:'e',
+  rules:[{pred:'hawk',prey:'snake'},{pred:'snake',prey:'frog'},
+         {pred:'frog',prey:'bug'},{pred:'bug',prey:'grass'}],
+  teach:'同乗の制約。連鎖で隣り合う者は相乗りできないので、一段飛ばしの組を選ぶ。'
+},
+{
+  id:'s8', name:'旅人と妖怪',
+  flavor:'どの岸でも、妖怪の数が旅人の数を上回ってはいけない。誰でも舟を漕げる。',
+  ...lay('A'), capacity:2,
+  items:[{base:'trav',id:'t1',name:'旅人一'},{base:'trav',id:'t2',name:'旅人二'},{base:'trav',id:'t3',name:'旅人三'},
+         {base:'oni',id:'o1',name:'妖怪一'},{base:'oni',id:'o2',name:'妖怪二'},{base:'oni',id:'o3',name:'妖怪三'}],
+  start:'w', goal:'e',
+  rules:[{type:'outnumber', weak:['t1','t2','t3'], strong:['o1','o2','o3'],
+          msg:'旅人が妖怪に囲まれた！'}],
+  teach:'捕食ではなく「数」の条件。旅人が一人もいない岸は、妖怪が何人いても安全。'
+},
+{
+  id:'s9', name:'親子の渡し',
+  flavor:'子は、自分の親がいないのに他所の大人と居合わせると泣き出す。川はY字。',
+  ...lay('C'), capacity:2,
+  items:[{base:'parent',id:'p1',name:'親A',tint:'#d9534f'},{base:'parent',id:'p2',name:'親B',tint:'#3f7fc1'},{base:'parent',id:'p3',name:'親C',tint:'#2f8f5b'},
+         {base:'child', id:'c1',name:'子A',tint:'#d9534f'},{base:'child', id:'c2',name:'子B',tint:'#3f7fc1'},{base:'child', id:'c3',name:'子C',tint:'#2f8f5b'}],
+  start:'w', goal:'e',
+  rules:[
+    {pred:'p2',prey:'c1',guards:['p1'],msg:'{prey}が{pred}を見て泣き出した！'},
+    {pred:'p3',prey:'c1',guards:['p1'],msg:'{prey}が{pred}を見て泣き出した！'},
+    {pred:'p1',prey:'c2',guards:['p2'],msg:'{prey}が{pred}を見て泣き出した！'},
+    {pred:'p3',prey:'c2',guards:['p2'],msg:'{prey}が{pred}を見て泣き出した！'},
+    {pred:'p1',prey:'c3',guards:['p3'],msg:'{prey}が{pred}を見て泣き出した！'},
+    {pred:'p2',prey:'c3',guards:['p3'],msg:'{prey}が{pred}を見て泣き出した！'}
+  ],
+  teach:'守り手が「その子の親だけ」。三組ぶんの条件が同時に絡む。'
+},
+{
+  id:'s10', name:'ふたつの中州',
+  flavor:'大河に中州がふたつ。航路はひし形に分かれ、旅人と妖怪はそのまま。',
+  ...lay('E'), capacity:2,
+  items:[{base:'trav',id:'t1',name:'旅人一'},{base:'trav',id:'t2',name:'旅人二'},{base:'trav',id:'t3',name:'旅人三'},
+         {base:'oni',id:'o1',name:'妖怪一'},{base:'oni',id:'o2',name:'妖怪二'},{base:'oni',id:'o3',name:'妖怪三'}],
+  start:'w', goal:'e',
+  rules:[{type:'outnumber', weak:['t1','t2','t3'], strong:['o1','o2','o3'],
+          msg:'旅人が妖怪に囲まれた！'}],
+  teach:'同じ条件でも、岸が四つ・航路が五本になると手数は倍近くに伸びる。'
+},
+{
+  id:'s11', name:'ヤギをめぐる争い',
+  flavor:'ヤギは草とキャベツを食べ、オオカミとクマとタカに狙われる。すべての危険がヤギ一匹に集まっている。',
+  ...lay('F'), capacity:2,
+  items:['farmer','goat','wolf','bear','hawk','cabbage','grass'],
+  start:'w', goal:'e',
+  rules:[{pred:'wolf',prey:'goat'},{pred:'bear',prey:'goat'},{pred:'hawk',prey:'goat'},
+         {pred:'goat',prey:'cabbage'},{pred:'goat',prey:'grass'}],
+  teach:'連鎖ではなく星型の食物網。ヤギは船頭と一緒か、まったくの独りでしか置けない。'
+},
+{
+  id:'s12', name:'最後の渡し',
+  flavor:'Y字に分かれた川、本流の中州、七体の生き物。すべての危険はやはりヤギに集まる。',
+  ...lay('D'), capacity:2,
+  items:['farmer','goat','wolf','bear','hawk','cabbage','grass','rice'],
+  start:'w', goal:'e',
+  rules:[{pred:'wolf',prey:'goat'},{pred:'bear',prey:'goat'},{pred:'hawk',prey:'goat'},
+         {pred:'goat',prey:'cabbage'},{pred:'goat',prey:'grass'},{pred:'goat',prey:'rice'}],
+  teach:'分岐と中州、四つの岸。ヤギを置ける場所をどう作り続けるかが、最後まで問われる。'
+}
+];
+
+/* ---------- 幾何：水域判定と桟橋位置 ---------- */
+function distToSeg(px,py,ax,ay,bx,by){
+  const dx=bx-ax, dy=by-ay;
+  const L2=dx*dx+dy*dy;
+  let t = L2 ? ((px-ax)*dx+(py-ay)*dy)/L2 : 0;
+  t = Math.max(0,Math.min(1,t));
+  const cx=ax+t*dx, cy=ay+t*dy;
+  return Math.hypot(px-cx,py-cy);
+}
+function inWater(S,x,y){
+  let w=false;
+  for(const r of S.rivers){
+    for(let i=0;i<r.pts.length-1;i++){
+      if(distToSeg(x,y,r.pts[i][0],r.pts[i][1],r.pts[i+1][0],r.pts[i+1][1]) < r.w/2 - 6){ w=true; break; }
+    }
+    if(w) break;
+  }
+  if(!w) return false;
+  for(const is of (S.islands||[])){
+    const dx=(x-is.x)/is.rx, dy=(y-is.y)/is.ry;
+    if(dx*dx+dy*dy <= 1.02) return false;
+  }
+  return true;
+}
+/* A から B へ向かう線分上で、A 側の水際から少し入った点＝Aの桟橋 */
+function dockFor(S, ai, bi){
+  const A=S.nodes[ai], B=S.nodes[bi];
+  const N=240; let tin=-1, tout=-1;
+  for(let k=0;k<=N;k++){
+    const t=k/N, x=A.x+(B.x-A.x)*t, y=A.y+(B.y-A.y)*t;
+    if(inWater(S,x,y)){ if(tin<0) tin=t; tout=t; }
+    else if(tin>=0){ break; }
+  }
+  if(tin<0){ tin=0.35; tout=0.65; }
+  const t = tin + (tout-tin)*0.3;
+  return {x:A.x+(B.x-A.x)*t, y:A.y+(B.y-A.y)*t};
+}
+
+/* ---------- ステージの正規化 ---------- */
+function buildStage(src){
+  const S = JSON.parse(JSON.stringify(src));
+  S.items = S.items.map(it=>{
+    const o = (typeof it==='string') ? {base:it} : Object.assign({},it);
+    const base = o.base || o.id;
+    const d = ITEM_DEF[base] || {};
+    const r = Object.assign({}, d, o);
+    r.id = o.id || base;
+    r.base = base;
+    r.weight = (o.weight!==undefined) ? o.weight : (d.weight!==undefined?d.weight:1);
+    return r;
+  });
+  S.ni={}; S.nodes.forEach((n,i)=>{ S.ni[n.id]=i; n.cols = n.cols||3; });
+  S.ii={}; S.items.forEach((it,i)=> S.ii[it.id]=i);
+  S.adj = S.nodes.map(()=>[]);
+  S.edges.forEach(([a,b])=>{ S.adj[S.ni[a]].push(S.ni[b]); S.adj[S.ni[b]].push(S.ni[a]); });
+  const resolve = (spec)=> S.items.map(it=> S.ni[ (typeof spec==='string') ? spec : spec[it.id] ]);
+  S.startPos = resolve(S.start);
+  S.goalPos  = resolve(S.goal);
+  S.cap = S.capacity || 2;
+  const defGuards = S.items.filter(i=>i.guard).map(i=>i.id);
+  S.rulesC = S.rules.map(r=>{
+    if(r.type==='outnumber'){
+      return {type:'outnumber', weak:r.weak.map(x=>S.ii[x]), strong:r.strong.map(x=>S.ii[x]), msg:r.msg, src:r};
+    }
+    const g = (r.guards || defGuards).map(x=>S.ii[x]).filter(x=>x!==undefined);
+    return {type:'eat', pred:S.ii[r.pred], prey:S.ii[r.prey], guards:g, msg:r.msg, src:r};
+  });
+  S.docks = S.nodes.map((n,i)=> S.adj[i].map(j=> dockFor(S,i,j)));
+  return S;
+}
+
+/* ---------- 危険判定 ---------- */
+function violations(S,pos){
+  const out=[];
+  for(const r of S.rulesC){
+    if(r.type==='eat'){
+      const pn=pos[r.pred];
+      if(pn===pos[r.prey] && !r.guards.some(g=>pos[g]===pn)) out.push({r, node:pn});
+    }else{
+      for(let n=0;n<S.nodes.length;n++){
+        let wk=0,st=0;
+        for(const i of r.weak) if(pos[i]===n) wk++;
+        for(const i of r.strong) if(pos[i]===n) st++;
+        if(wk>0 && st>wk) out.push({r, node:n});
+      }
+    }
+  }
+  return out;
+}
+/* 舟の中（boatStrict時のみ・守り手は数えない） */
+function boatViolations(S,cargo){
+  if(!S.boatStrict) return [];
+  const set=new Set(cargo), out=[];
+  for(const r of S.rulesC){
+    if(r.type==='eat'){
+      if(set.has(r.pred)&&set.has(r.prey)) out.push({r,node:-1});
+    }else{
+      let wk=0,st=0;
+      for(const i of r.weak) if(set.has(i)) wk++;
+      for(const i of r.strong) if(set.has(i)) st++;
+      if(wk>0 && st>wk) out.push({r,node:-1});
+    }
+  }
+  return out;
+}
+function cargoWeight(S,cargo){ let w=0; for(const i of cargo) w+=S.items[i].weight; return w; }
+function cargoOK(S,cargo){
+  if(cargo.length===0 || cargo.length>S.cap) return false;
+  if(S.weightLimit && cargoWeight(S,cargo)>S.weightLimit) return false;
+  if(!cargo.some(i=>S.items[i].rower)) return false;
+  if(boatViolations(S,cargo).length) return false;
+  return true;
+}
+function legalCargos(S,pos,boat){
+  const here=[]; for(let i=0;i<S.items.length;i++) if(pos[i]===boat) here.push(i);
+  const res=[], n=here.length;
+  for(let mask=1; mask<(1<<n); mask++){
+    const c=[];
+    for(let k=0;k<n;k++) if(mask>>k&1) c.push(here[k]);
+    if(c.length>S.cap) continue;
+    if(cargoOK(S,c)) res.push(c);
+  }
+  return res;
+}
+
+/* ---------- BFSソルバー（ヒント・最短手数・解の存在確認） ---------- */
+function solve(S,pos,boat,cap){
+  const limit = cap || 1500000;
+  const goalKey = S.goalPos.join(',');
+  const key=(p,b)=> p.join(',')+'|'+b;
+  if(pos.join(',')===goalKey) return [];
+  const start=key(pos,boat);
+  const prev=new Map(); prev.set(start,null);
+  let frontier=[[pos,boat,start]];
+  let seen=1;
+  while(frontier.length){
+    const next=[];
+    for(const [p,b] of frontier){
+      const pk=key(p,b);
+      for(const c of legalCargos(S,p,b)){
+        for(const d of S.adj[b]){
+          const np=p.slice(); for(const i of c) np[i]=d;
+          if(violations(S,np).length) continue;
+          const nk=key(np,d);
+          if(prev.has(nk)) continue;
+          prev.set(nk,{from:pk, cargo:c, dest:d});
+          seen++;
+          if(np.join(',')===goalKey){
+            const path=[]; let cur=nk;
+            while(prev.get(cur)){ const st=prev.get(cur); path.push({cargo:st.cargo,dest:st.dest}); cur=st.from; }
+            return path.reverse();
+          }
+          if(seen>limit) return null;
+          next.push([np,d,nk]);
+        }
+      }
+    }
+    frontier=next;
+  }
+  return null;
+}
+/* ===================== ENGINE-END ===================== */
+
+/* ===================== UI ===================== */
+const SVGNS='http://www.w3.org/2000/svg';
+const $ = s=>document.querySelector(s);
+const el=(n,a)=>{ const e=document.createElementNS(SVGNS,n); for(const k in (a||{})) e.setAttribute(k,a[k]); return e; };
+
+let S=null, pos=[], boat=0, cargo=[], hist=[], moves=0, misses=0, stageIdx=0, busy=false, lastBoatEdge=null;
+let itemG={}, boatG=null, nodeG=[], layerFx=null, soundOn=true, hintShown=false;
+
+/* ---- 進行状況 ---- */
+const SAVE='kawawatari-progress-v1';
+function loadSave(){ try{ return JSON.parse(localStorage.getItem(SAVE))||{best:{},cleared:[]} }catch(e){ return {best:{},cleared:[]} } }
+function putSave(d){ try{ localStorage.setItem(SAVE,JSON.stringify(d)) }catch(e){} }
+let save = loadSave();
+function unlocked(i){ return i===0 || save.cleared.includes(STAGES[i-1].id); }
+
+/* ---- 効果音（Web Audio） ---- */
+let actx=null;
+function beep(freq,dur,type,vol){
+  if(!soundOn) return;
+  try{
+    actx = actx || new (window.AudioContext||window.webkitAudioContext)();
+    const o=actx.createOscillator(), g=actx.createGain();
+    o.type=type||'sine'; o.frequency.value=freq;
+    g.gain.setValueAtTime(0,actx.currentTime);
+    g.gain.linearRampToValueAtTime(vol||0.14,actx.currentTime+0.01);
+    g.gain.exponentialRampToValueAtTime(0.0001,actx.currentTime+dur);
+    o.connect(g); g.connect(actx.destination);
+    o.start(); o.stop(actx.currentTime+dur+0.02);
+  }catch(e){}
+}
+const sfx={
+  pick(){ beep(660,.08,'triangle',.08) },
+  drop(){ beep(440,.08,'triangle',.07) },
+  row(){ beep(240,.22,'sine',.12); setTimeout(()=>beep(180,.26,'sine',.1),110) },
+  bad(){ beep(150,.5,'sawtooth',.14); setTimeout(()=>beep(90,.7,'sawtooth',.12),130) },
+  win(){ [523,659,784,1047].forEach((f,i)=>setTimeout(()=>beep(f,.3,'triangle',.12),i*110)) }
+};
+
+/* ---- 盤面の描画 ---- */
+function pathD(pts){ return 'M '+pts.map(p=>p[0]+' '+p[1]).join(' L ') }
+
+function buildBoard(){
+  const svg=$('#board'); svg.innerHTML='';
+  const defs=el('defs');
+  defs.innerHTML = `
+    <linearGradient id="gLand" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#9cc477"/><stop offset="100%" stop-color="#6d9c4d"/>
+    </linearGradient>
+    <linearGradient id="gWater" x1="0" y1="0" x2="1" y2="0">
+      <stop offset="0%" stop-color="#2e7fb6"/><stop offset="50%" stop-color="#3b97cd"/><stop offset="100%" stop-color="#2a76ab"/>
+    </linearGradient>
+    <linearGradient id="gWood" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#c58b4e"/><stop offset="100%" stop-color="#8a5a2d"/>
+    </linearGradient>
+    <pattern id="pGrass" width="26" height="26" patternUnits="userSpaceOnUse">
+      <rect width="26" height="26" fill="none"/>
+      <path d="M4 20 q2 -7 4 0 M14 24 q2 -8 4 0 M20 14 q2 -6 4 0" stroke="rgba(255,255,255,.17)" fill="none" stroke-width="1.6" stroke-linecap="round"/>
+    </pattern>
+    <filter id="fSoft" x="-30%" y="-30%" width="160%" height="160%">
+      <feDropShadow dx="0" dy="3" stdDeviation="3" flood-color="rgba(0,0,0,.28)"/>
+    </filter>`;
+  svg.appendChild(defs);
+
+  // 陸
+  svg.appendChild(el('rect',{x:0,y:0,width:1000,height:620,fill:'url(#gLand)'}));
+  svg.appendChild(el('rect',{x:0,y:0,width:1000,height:620,fill:'url(#pGrass)'}));
+
+  // 川（砂浜→水→波）
+  const gRiver=el('g');
+  for(const r of S.rivers) gRiver.appendChild(el('path',{d:pathD(r.pts),stroke:'#e4d3a2',"stroke-width":r.w+26,fill:'none',"stroke-linecap":'round',"stroke-linejoin":'round'}));
+  for(const r of S.rivers) gRiver.appendChild(el('path',{d:pathD(r.pts),stroke:'url(#gWater)',"stroke-width":r.w,fill:'none',"stroke-linecap":'round',"stroke-linejoin":'round'}));
+  svg.appendChild(gRiver);
+
+  // 中州
+  const gIsl=el('g');
+  for(const is of (S.islands||[])){
+    gIsl.appendChild(el('ellipse',{cx:is.x,cy:is.y,rx:is.rx+13,ry:is.ry+13,fill:'#e4d3a2'}));
+    gIsl.appendChild(el('ellipse',{cx:is.x,cy:is.y,rx:is.rx,ry:is.ry,fill:'url(#gLand)'}));
+    gIsl.appendChild(el('ellipse',{cx:is.x,cy:is.y,rx:is.rx,ry:is.ry,fill:'url(#pGrass)'}));
+  }
+  svg.appendChild(gIsl);
+
+  // 波
+  const gw=el('g',{class:'wavelines',opacity:'.5'});
+  for(const r of S.rivers){
+    gw.appendChild(el('path',{d:pathD(r.pts),stroke:'rgba(255,255,255,.55)',"stroke-width":2.4,fill:'none',
+      "stroke-dasharray":'18 42',"stroke-linecap":'round'}));
+    gw.appendChild(el('path',{d:pathD(r.pts),stroke:'rgba(255,255,255,.3)',"stroke-width":Math.max(10,r.w*0.42),fill:'none',
+      "stroke-dasharray":'6 130',"stroke-linecap":'round'}));
+  }
+  svg.appendChild(gw);
+
+  // 航路
+  const gRoute=el('g');
+  S.edges.forEach(([a,b])=>{
+    const A=S.nodes[S.ni[a]], B=S.nodes[S.ni[b]];
+    gRoute.appendChild(el('line',{x1:A.x,y1:A.y,x2:B.x,y2:B.y,stroke:'rgba(255,255,255,.45)',
+      "stroke-width":4,"stroke-dasharray":'3 13',"stroke-linecap":'round'}));
+  });
+  svg.appendChild(gRoute);
+
+  // 岸のプレート
+  nodeG=[];
+  const gNodes=el('g');
+  S.nodes.forEach((n,i)=>{
+    const g=el('g',{class:'node-hit','data-n':i});
+    const plateW = Math.max(86, n.name.length*20+40);
+    const glow=el('rect',{x:n.x-plateW/2-7,y:n.y-96,width:plateW+14,height:50,rx:16,
+      fill:'none',stroke:'#ffd978',"stroke-width":5,opacity:0});
+    const plate=el('rect',{x:n.x-plateW/2,y:n.y-90,width:plateW,height:38,rx:11,
+      fill:'#fffaf0',stroke:'#2b2318',"stroke-width":3,filter:'url(#fSoft)'});
+    const label=el('text',{x:n.x,y:n.y-64,"text-anchor":'middle',"font-size":19,"font-weight":800,fill:'#2b2318'});
+    label.textContent=n.name;
+    const goalTxt=el('text',{x:n.x,y:n.y-99,"text-anchor":'middle',"font-size":16,opacity:.95});
+    const hit=el('rect',{x:n.x-105,y:n.y-100,width:210,height:190,fill:'transparent'});
+    g.append(glow,plate,label,goalTxt,hit);
+    gNodes.appendChild(g);
+    nodeG.push({g,glow,goalTxt});
+  });
+  svg.appendChild(gNodes);
+
+  // 舟
+  boatG=el('g',{class:'boat'});
+  const bw = 46 + S.cap*34;
+  boatG.appendChild(el('path',{
+    d:`M ${-bw/2} -6 Q ${-bw/2-16} 10 ${-bw/2+8} 22 L ${bw/2-8} 22 Q ${bw/2+16} 10 ${bw/2} -6 Z`,
+    fill:'url(#gWood)',stroke:'#5e3a1b',"stroke-width":3,filter:'url(#fSoft)'}));
+  boatG.appendChild(el('path',{d:`M ${-bw/2+6} 2 L ${bw/2-6} 2`,stroke:'rgba(255,255,255,.35)',"stroke-width":3,"stroke-linecap":'round'}));
+  svg.appendChild(boatG);
+
+  // 乗り物の上の者たち
+  itemG={};
+  const gItems=el('g');
+  S.items.forEach((it,i)=>{
+    const wrap=el('g',{class:'gwrap'});
+    const g=el('g',{class:'item','data-i':i});
+    const inner=el('g',{class:'inner'});
+    inner.appendChild(el('circle',{class:'ring',cx:0,cy:0,r:27,fill:'none',stroke:'#ffd34d',"stroke-width":5}));
+    inner.appendChild(el('circle',{class:'disc',cx:0,cy:0,r:23,fill:'#fffaf0',stroke:it.tint||'#2b2318',"stroke-width":3.5,filter:'url(#fSoft)'}));
+    const t=el('text',{x:0,y:9,"text-anchor":'middle',"font-size":26});
+    t.textContent=it.emoji;
+    inner.appendChild(t);
+    if(it.tint){
+      const b=el('text',{x:17,y:-14,"text-anchor":'middle',"font-size":13,"font-weight":800,fill:it.tint,stroke:'#fffaf0',"stroke-width":3,"paint-order":'stroke'});
+      b.textContent=it.name.slice(-1);
+      inner.appendChild(b);
+    }
+    if(S.weightLimit){
+      const b=el('text',{x:0,y:36,"text-anchor":'middle',"font-size":12,"font-weight":800,fill:'#2b2318',stroke:'#fffaf0',"stroke-width":3.5,"paint-order":'stroke'});
+      b.textContent='⚖'+it.weight;
+      inner.appendChild(b);
+    }
+    g.appendChild(inner);
+    wrap.appendChild(g);
+    gItems.appendChild(wrap);
+    itemG[i]={wrap,g,inner};
+  });
+  svg.appendChild(gItems);
+
+  layerFx=el('g'); svg.appendChild(layerFx);
+
+  gNodes.addEventListener('click',ev=>{
+    const g=ev.target.closest('.node-hit'); if(!g) return;
+    onNodeClick(+g.dataset.n);
+  });
+  gItems.addEventListener('click',ev=>{
+    const g=ev.target.closest('.item'); if(!g) return;
+    onItemClick(+g.dataset.i);
+  });
+}
+
+/* ---- 配置計算 ---- */
+function slots(cx,cy,n,cols){
+  const rows=Math.ceil(n/cols), out=[];
+  for(let i=0;i<n;i++){
+    const r=Math.floor(i/cols), c=i%cols;
+    const inRow=Math.min(cols,n-r*cols);
+    out.push({x:cx+(c-(inRow-1)/2)*56, y:cy+(r-(rows-1)/2)*56});
+  }
+  return out;
+}
+function currentDock(){
+  // 直前に通った航路の、到着側の桟橋。無ければ隣接の先頭。
+  const k = lastBoatEdge!==null ? lastBoatEdge : S.adj[boat][0];
+  const idx = S.adj[boat].indexOf(k);
+  return S.docks[boat][idx<0?0:idx];
+}
+function layout(animate){
+  const dock=currentDock();
+  boatG.style.transform=`translate(${dock.x}px,${dock.y}px)`;
+  if(!animate) boatG.classList.add('nomove'); else boatG.classList.remove('nomove');
+
+  // 岸ごと
+  for(let n=0;n<S.nodes.length;n++){
+    const here=[];
+    for(let i=0;i<S.items.length;i++) if(pos[i]===n && !cargo.includes(i)) here.push(i);
+    const node=S.nodes[n];
+    const sl=slots(node.x,node.y+16,here.length,node.cols);
+    here.forEach((i,k)=>{
+      const o=itemG[i];
+      if(!animate) o.wrap.classList.add('nomove'); else o.wrap.classList.remove('nomove');
+      o.wrap.style.transform=`translate(${sl[k].x}px,${sl[k].y}px)`;
+    });
+  }
+  // 舟の上
+  const cw=cargo.slice().sort((a,b)=>a-b);
+  cw.forEach((i,k)=>{
+    const o=itemG[i];
+    if(!animate) o.wrap.classList.add('nomove'); else o.wrap.classList.remove('nomove');
+    const x=dock.x+(k-(cw.length-1)/2)*44, y=dock.y-18;
+    o.wrap.style.transform=`translate(${x}px,${y}px)`;
+  });
+  // 状態クラス
+  S.items.forEach((it,i)=>{
+    const o=itemG[i];
+    o.g.classList.toggle('incargo',cargo.includes(i));
+    o.g.classList.toggle('athome',pos[i]===S.goalPos[i]);
+    o.g.classList.toggle('pickable', !busy && (cargo.includes(i) || pos[i]===boat));
+  });
+  // 到達可能な岸を光らせる
+  const canRow = cargo.length>0 && cargo.some(i=>S.items[i].rower);
+  S.nodes.forEach((n,i)=>{
+    const reach = canRow && !busy && S.adj[boat].includes(i);
+    nodeG[i].glow.setAttribute('opacity', reach?0.95:0);
+    nodeG[i].g.classList.toggle('reach',reach);
+    const want=S.items.filter((it,k)=>S.goalPos[k]===i);
+    const left=want.filter(it=>pos[S.ii[it.id]]!==i).length;
+    nodeG[i].goalTxt.textContent = want.length ? (left?'🏁'+want.map(it=>it.emoji).join(''):'✅') : '';
+  });
+}
+
+/* ---- 操作 ---- */
+function onItemClick(i){
+  if(busy) return;
+  const k=cargo.indexOf(i);
+  if(k>=0){ cargo.splice(k,1); sfx.drop(); layout(true); refreshPanel(); return; }
+  if(pos[i]!==boat){ toast('舟のいる岸の者しか乗せられません'); return; }
+  if(cargo.length>=S.cap){ toast(`舟の定員は ${S.cap} です`); return; }
+  if(S.weightLimit && cargoWeight(S,cargo.concat([i]))>S.weightLimit){
+    toast(`重さの上限 ${S.weightLimit} を超えます`); return;
+  }
+  if(S.boatStrict && boatViolations(S,cargo.concat([i])).length){
+    toast('その組み合わせでは同じ舟に乗せられません'); return;
+  }
+  cargo.push(i); sfx.pick(); layout(true); refreshPanel();
+}
+function onNodeClick(n){
+  if(busy) return;
+  if(n===boat){ toast('そこはいま舟のいる岸です'); return; }
+  if(!S.adj[boat].includes(n)){ toast('そこへの航路はありません'); return; }
+  if(!cargo.length){ toast('舟に乗る者がいません'); return; }
+  if(!cargo.some(i=>S.items[i].rower)){ toast('漕ぎ手が乗っていません'); return; }
+  sail(n);
+}
+function sail(dest){
+  busy=true;
+  hist.push({pos:pos.slice(), boat, edge:lastBoatEdge, moves});
+  const np=pos.slice(); for(const i of cargo) np[i]=dest;
+  pos=np; lastBoatEdge=boat; boat=dest; cargo=[];
+  moves++;
+  sfx.row();
+  layout(true); refreshPanel(); hideHint();
+
+  setTimeout(()=>{
+    const v=violations(S,pos);
+    if(v.length){ onFail(v[0]); return; }
+    busy=false; layout(true); refreshPanel();
+    if(pos.join(',')===S.goalPos.join(',')) onWin();
+  },660);
+}
+function onFail(v){
+  misses++; refreshPanel();
+  sfx.bad();
+  const r=v.r;
+  let msg;
+  if(r.type==='outnumber'){
+    msg = r.msg || '弱い者が囲まれた！';
+  }else{
+    const pred=S.items[r.pred], prey=S.items[r.prey];
+    const tpl = r.msg || '{prey}が{pred}に食べられた！';
+    msg = tpl.replace('{prey}',prey.emoji+prey.name).replace('{pred}',pred.emoji+pred.name);
+    itemG[r.prey].g.classList.add('eaten');
+  }
+  const nodeName = v.node>=0 ? S.nodes[v.node].name : '舟の上';
+  const banner=$('#fail-banner');
+  banner.innerHTML = msg + '<br><span style="font-size:13px;opacity:.9">— '+nodeName+' —</span>';
+  banner.classList.add('on');
+
+  setTimeout(()=>{
+    banner.classList.remove('on');
+    if(r.type!=='outnumber') itemG[r.prey].g.classList.remove('eaten');
+    const h=hist.pop();
+    pos=h.pos; boat=h.boat; lastBoatEdge=h.edge; moves=h.moves; cargo=[];
+    busy=false;
+    layout(true); refreshPanel();
+  },1750);
+}
+function onWin(){
+  sfx.win();
+  const id=S.id;
+  if(!save.cleared.includes(id)) save.cleared.push(id);
+  const prev=save.best[id];
+  const isBest = (prev===undefined || moves<prev);
+  if(isBest) save.best[id]=moves;
+  putSave(save);
+
+  const optLen = (optCache[S.id]===undefined) ? null : optCache[S.id];
+  const next = stageIdx+1<STAGES.length;
+  showModal(`
+    <h3>🎉 渡りきった！</h3>
+    <p>${escapeHtml(S.teach||'')}</p>
+    <div class="statline">
+      <div>手数 ${moves}</div>
+      <div>ミス ${misses}</div>
+      <div>最短 ${optLen===null?'—':optLen} 手</div>
+      <div>${isBest?'★ 自己最短を更新':'自己最短 '+save.best[id]+' 手'}</div>
+    </div>
+    ${optLen!==null && moves===optLen ? '<p style="color:var(--good);font-weight:800">最短手数で渡りました。</p>':''}
+    <div class="row">
+      ${next?'<button class="primary" id="m-next">次のステージ →</button>':'<button class="primary" id="m-stages">ステージ一覧</button>'}
+      <button id="m-retry">このステージをやり直す</button>
+      <button id="m-close">盤面を見る</button>
+    </div>`);
+  if(next) $('#m-next').onclick=()=>{ hideModal(); loadStage(stageIdx+1); };
+  else $('#m-stages').onclick=()=>{ hideModal(); openStages(); };
+  $('#m-retry').onclick=()=>{ hideModal(); loadStage(stageIdx); };
+  $('#m-close').onclick=hideModal;
+}
+let optCache={};
+
+/* ---- パネル ---- */
+function escapeHtml(s){ return String(s).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c])) }
+function refreshPanel(){
+  $('#c-moves').textContent='手数 '+moves;
+  $('#c-miss').textContent='ミス '+misses;
+  const b=save.best[S.id];
+  $('#c-best').textContent='自己最短 '+(b===undefined?'—':b+'手');
+  $('#btn-undo').disabled = busy || hist.length===0;
+
+  // 目的
+  const byNode={};
+  S.items.forEach((it,i)=>{
+    const g=S.goalPos[i];
+    (byNode[g]=byNode[g]||[]).push({it,done:pos[i]===g});
+  });
+  let gh='';
+  Object.keys(byNode).sort((a,b)=>a-b).forEach(n=>{
+    const list=byNode[n];
+    const done=list.every(x=>x.done);
+    gh+=`<div class="goal-line ${done?'done':''}"><span class="em">${list.map(x=>x.done?x.it.emoji:`<span style="opacity:.42">${x.it.emoji}</span>`).join('')}</span> → <b>${escapeHtml(S.nodes[n].name)}</b>${done?' ✓':''}</div>`;
+  });
+  $('#goal-list').innerHTML=gh;
+
+  // 舟
+  const w = S.weightLimit ? `　積載 <b>${cargoWeight(S,cargo)}</b> / ${S.weightLimit}` : '';
+  const rowers=S.items.filter(i=>i.rower);
+  let bi=`乗船 <b>${cargo.length}</b> / ${S.cap} 人${w}<br>`;
+  bi+=`漕ぎ手：${rowers.map(r=>r.emoji).join('')} ${rowers.length===S.items.length?'（全員漕げる）':''}<br>`;
+  bi+=`現在地：<b>${escapeHtml(S.nodes[boat].name)}</b>`;
+  if(S.boatStrict) bi+=`<br><span style="color:var(--bad);font-weight:800">⚠ 舟の中でも危険な組み合わせは不可</span>`;
+  $('#boat-info').innerHTML=bi;
+}
+function renderRules(){
+  let h='';
+  for(const r of S.rules){
+    if(r.type==='outnumber'){
+      const wk=r.weak.map(x=>S.items[S.ii[x]].emoji).join('');
+      const st=r.strong.map(x=>S.items[S.ii[x]].emoji).join('');
+      h+=`<div class="rule"><span class="em">${st}</span><span>の数 ＞</span><span class="em">${wk}</span><span>の数</span></div>
+          <div class="rule"><span class="note">　…になった岸があると失敗（0人の岸は安全）</span></div>`;
+      continue;
+    }
+    const pred=S.items[S.ii[r.pred]], prey=S.items[S.ii[r.prey]];
+    const gs=(r.guards|| S.items.filter(i=>i.guard).map(i=>i.id)).map(x=>S.items[S.ii[x]]);
+    h+=`<div class="rule"><span class="em">${pred.emoji}</span><span>→</span><span class="em">${prey.emoji}</span>
+         <span class="note">${escapeHtml(pred.name)}は${escapeHtml(prey.name)}を狙う</span></div>
+        <div class="rule"><span class="note">　守り手：${gs.map(g=>g.emoji+g.name).join('・')||'なし'}</span></div>`;
+  }
+  $('#rule-list').innerHTML=h;
+}
+
+/* ---- ヒント ---- */
+function hideHint(){ $('#hintbox').classList.remove('on'); hintShown=false; }
+function doHint(){
+  if(busy) return;
+  const path=solve(S,pos,boat);
+  const box=$('#hintbox');
+  if(path===null){
+    box.innerHTML='<b>この局面からは渡りきれません。</b><br>「1手もどす」か「やり直す」をどうぞ。';
+    box.classList.add('on'); return;
+  }
+  if(path.length===0){ box.innerHTML='もう渡りきっています。'; box.classList.add('on'); return; }
+  const m=path[0];
+  const who=m.cargo.map(i=>S.items[i].emoji+S.items[i].name).join(' と ');
+  box.innerHTML=`<b>最短であと ${path.length} 手。</b><br>次の一手：${who} を <b>${escapeHtml(S.nodes[m.dest].name)}</b> へ。
+    <div style="margin-top:7px"><button id="hint-apply">この一手を指す</button></div>`;
+  box.classList.add('on');
+  $('#hint-apply').onclick=()=>{
+    cargo=m.cargo.slice();
+    layout(true); refreshPanel();
+    setTimeout(()=>sail(m.dest),220);
+  };
+}
+
+/* ---- ステージ読み込み ---- */
+function loadStage(i){
+  stageIdx=i;
+  S=buildStage(STAGES[i]);
+  pos=S.startPos.slice();
+  boat=pos[ S.items.findIndex(it=>it.rower) ];
+  if(boat===undefined||boat<0) boat=0;
+  cargo=[]; hist=[]; moves=0; misses=0; busy=false; lastBoatEdge=null;
+  $('#stage-no').textContent='STAGE '+(i+1);
+  $('#stage-name').textContent=S.name;
+  $('#stage-flavor').textContent=S.flavor;
+  buildBoard();
+  layout(false);
+  requestAnimationFrame(()=>requestAnimationFrame(()=>layout(true)));
+  renderRules(); refreshPanel(); hideHint();
+  // 最短手数を裏で計算
+  if(optCache[S.id]===undefined){
+    const p=solve(S,S.startPos.slice(),boat);
+    optCache[S.id]= p===null?null:p.length;
+  }
+}
+function undo(){
+  if(busy||!hist.length) return;
+  const h=hist.pop();
+  pos=h.pos; boat=h.boat; lastBoatEdge=h.edge; moves=h.moves; cargo=[];
+  layout(true); refreshPanel(); hideHint();
+}
+
+/* ---- モーダル・トースト ---- */
+let toastT=null;
+function toast(m){
+  const t=$('#toast'); t.textContent=m; t.classList.add('on');
+  clearTimeout(toastT); toastT=setTimeout(()=>t.classList.remove('on'),1800);
+}
+function showModal(html){ $('#modal').innerHTML=html; $('#overlay').classList.add('on'); }
+function hideModal(){ $('#overlay').classList.remove('on'); }
+function openStages(){
+  let h='<h3>ステージ選択</h3><p>前のステージを渡りきると次が開きます。</p><div class="stagegrid">';
+  STAGES.forEach((s,i)=>{
+    const ok=unlocked(i), best=save.best[s.id];
+    h+=`<button class="sbtn ${ok?'':'locked'} ${i===stageIdx?'cur':''}" data-i="${i}" ${ok?'':'disabled'}>
+      <div class="n">STAGE ${i+1}</div>
+      <div class="t">${ok?escapeHtml(s.name):'？？？'}</div>
+      <div class="m">${best!==undefined?'最短 '+best+'手':'&nbsp;'}</div>
+    </button>`;
+  });
+  h+='</div><div class="row"><button id="m-close">閉じる</button></div>';
+  showModal(h);
+  $('#modal').querySelectorAll('.sbtn').forEach(b=>{
+    if(b.disabled) return;
+    b.onclick=()=>{ hideModal(); loadStage(+b.dataset.i); };
+  });
+  $('#m-close').onclick=hideModal;
+}
+
+/* ---- 起動 ---- */
+$('#btn-undo').onclick=undo;
+$('#btn-reset').onclick=()=>loadStage(stageIdx);
+$('#btn-hint').onclick=doHint;
+$('#btn-stages').onclick=openStages;
+$('#btn-sound').onclick=()=>{ soundOn=!soundOn; $('#btn-sound').textContent=soundOn?'🔊':'🔇'; };
+$('#overlay').onclick=e=>{ if(e.target===$('#overlay')) hideModal(); };
+document.addEventListener('keydown',e=>{
+  if($('#overlay').classList.contains('on')){ if(e.key==='Escape') hideModal(); return; }
+  const k=e.key.toLowerCase();
+  if(k==='u'){ undo(); }
+  else if(k==='r'){ loadStage(stageIdx); }
+  else if(k==='h'){ doHint(); }
+});
+
+(function start(){
+  let i=0;
+  for(let k=STAGES.length-1;k>=0;k--){ if(unlocked(k)){ i=k; break; } }
+  loadStage(i);
+  if(!save.cleared.length){
+    showModal(`<h3>川渡りの迷宮</h3>
+      <p>オオカミとヤギとキャベツ——あの川渡り問題を、12段階にわたって複雑にしていきます。</p>
+      <p>食物連鎖が<b>四段・五段</b>と伸び、川は<b>Y字に分岐</b>し、<b>中州</b>が現れ、舟には<b>重さの上限</b>がつき、
+      やがて<b>舟の上の組み合わせ</b>まで問われるようになります。</p>
+      <p>操作は二つだけ。<b>舟のいる岸の者をクリックして乗せ、光る岸をクリックして漕ぎ出す。</b>
+      舟が去った岸に危険な組み合わせが残っていれば失敗です。</p>
+      <div class="row"><button class="primary" id="m-go">はじめる</button></div>`);
+    $('#m-go').onclick=hideModal;
+  }
+})();
+</script>
+</body>
+</html>
