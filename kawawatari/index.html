@@ -112,6 +112,33 @@ Implementation Intent:
   @keyframes wave{to{stroke-dashoffset:-120}}
   .wavelines{animation:wave 7s linear infinite}
 
+  /* ---- 舟のビジュアル ---- */
+  .seatring{transition:opacity .2s,stroke .2s}
+  .seatmark{transition:opacity .2s}
+  .seat.taken .seatring,.seat.taken .seatmark{opacity:0}
+  .boat.weightfull .seat:not(.taken) .seatring{stroke:#b9ab90;fill:rgba(40,24,10,.10)}
+  .boat.weightfull .seat:not(.taken) .seatmark{opacity:.35}
+  .rowerseat .seatring{stroke:#ffcf4d;stroke-dasharray:none;stroke-width:3.5}
+  .boat.norower .rowerseat .seatring{animation:needrow 1.15s ease-in-out infinite}
+  @keyframes needrow{0%,100%{stroke:#ffa91f;opacity:1}50%{stroke:#ffe6b4;opacity:.4}}
+  .oars{opacity:0;transition:opacity .35s}
+  .boat.rowing .oars{opacity:1}
+  .rowerbadge .bg,.rowerbadge .mk{transition:fill .25s,stroke .25s}
+  .boat.rowing .rowerbadge .bg{fill:#2f8f5b;stroke:#1b5e39}
+  .boat.norower .rowerbadge .bg{fill:#e8a020;stroke:#8d5c00}
+  .wfill{transition:width .25s,fill .25s}
+  .subfill{transition:none}
+  .boatnote{font-weight:800;font-size:13px;fill:#7e241a}
+  .flash{animation:flashwarn .42s ease-in-out 3}
+  @keyframes flashwarn{0%,100%{opacity:1}50%{opacity:.2}}
+  .item.blocked{cursor:not-allowed}
+  .item.blocked .inner{opacity:.42}
+  .pips{display:inline-flex;gap:4px;vertical-align:-2px;margin:0 4px}
+  .pips i{width:11px;height:11px;border-radius:50%;border:2px solid #2b2318;display:block}
+  .pips i.on{background:#2b2318}
+  .pips i.row{border-color:#c48a00}
+  .pips i.row.on{background:#e8a020}
+
   aside{display:flex;flex-direction:column;gap:12px}
   .card{
     background:var(--panel);border:3px solid var(--ink);border-radius:14px;
@@ -281,9 +308,9 @@ const LAY = {
   B: {
     rivers:[{pts:[[500,-60],[500,680]], w:360}],
     islands:[{x:500,y:310,rx:92,ry:78}],
-    nodes:[{id:'w',name:'西岸',x:190,y:310},
+    nodes:[{id:'w',name:'西岸',x:168,y:310},
            {id:'m',name:'中州',x:500,y:310,island:true},
-           {id:'e',name:'東岸',x:810,y:310}],
+           {id:'e',name:'東岸',x:832,y:310}],
     edges:[['w','m'],['m','e']]
   },
   /* C: Y字に分かれる川（三つの岸） */
@@ -322,9 +349,9 @@ const LAY = {
     rivers:[{pts:[[330,-60],[330,680]], w:150},
             {pts:[[670,-60],[670,680]], w:150}],
     islands:[],
-    nodes:[{id:'w',name:'西岸',x:150,y:310},
+    nodes:[{id:'w',name:'西岸',x:128,y:310},
            {id:'m',name:'大中州',x:500,y:310},
-           {id:'e',name:'東岸',x:850,y:310}],
+           {id:'e',name:'東岸',x:872,y:310}],
     edges:[['w','m'],['m','e']]
   }
 };
@@ -634,6 +661,75 @@ const el=(n,a)=>{ const e=document.createElementNS(SVGNS,n); for(const k in (a||
 
 let S=null, pos=[], boat=0, cargo=[], hist=[], moves=0, misses=0, stageIdx=0, busy=false, lastBoatEdge=null;
 let itemG={}, boatG=null, nodeG=[], layerFx=null, soundOn=true, hintShown=false;
+let boatParts={seats:[],gauge:null};
+
+const SEAT_DX=46;                                  // 座席の間隔
+function seatX(k){ return (k-(S.cap-1)/2)*SEAT_DX; } // k 番目の座席の x
+/* 乗船者を座席に割り当てる。座席0は漕ぎ手の席で、漕ぎ手がいなければ空のまま。 */
+function seatOf(){
+  const seats=new Array(S.cap).fill(null);
+  const rowers=cargo.filter(i=>S.items[i].rower).sort((a,b)=>a-b);
+  const others=cargo.filter(i=>!S.items[i].rower).sort((a,b)=>a-b);
+  if(rowers.length) seats[0]=rowers.shift();
+  // 漕ぎ手がいなければ座席0は空けたまま、客は1番以降へ座らせる
+  let k=1;
+  for(const i of others.concat(rowers)){
+    while(k<S.cap && seats[k]!==null) k++;
+    if(k<S.cap) seats[k]=i;
+    else if(seats[0]===null){ seats[0]=i; }
+  }
+  return seats;
+}
+/* 乗せられない理由を返す（乗せられるなら null） */
+function boardBlock(i){
+  if(cargo.length>=S.cap) return {why:'定員',msg:`舟の定員は ${S.cap} です`,el:()=>boatParts.seats[S.cap-1]};
+  if(!S.items[i].rower && cargo.filter(x=>!S.items[x].rower).length>=S.cap-1)
+    return {why:'漕ぎ手席',msg:'漕ぎ手の席はあけておかねばなりません',el:()=>boatParts.badge};
+  if(S.weightLimit && cargoWeight(S,cargo.concat([i]))>S.weightLimit)
+    return {why:'重さ',msg:`重さの上限 ${S.weightLimit} を超えます（この者は ⚖${S.items[i].weight}）`,el:()=>boatParts.gauge};
+  if(S.boatStrict && boatViolations(S,cargo.concat([i])).length)
+    return {why:'同乗',msg:'その組み合わせでは同じ舟に乗せられません',el:()=>boatParts.seats[0]};
+  return null;
+}
+function flash(elm){
+  if(!elm) return;
+  elm.classList.remove('flash');
+  void elm.getBoundingClientRect();
+  elm.classList.add('flash');
+  setTimeout(()=>elm.classList.remove('flash'),1400);
+}
+/* 舟の見た目（座席・オール・喫水・ゲージ）を現在の積荷に合わせる */
+function updateBoat(){
+  const B=boatParts;
+  const hasRower=cargo.some(i=>S.items[i].rower);
+  boatG.classList.toggle('rowing',hasRower);
+  boatG.classList.toggle('norower',!hasRower);
+  const seats=seatOf();
+  seats.forEach((it,k)=>{ if(B.seats[k]) B.seats[k].classList.toggle('taken',it!==null); });
+
+  // 喫水：重さ（重量制限がなければ人数）に応じて水面が船体を上がってくる
+  const load = S.weightLimit
+    ? cargoWeight(S,cargo)/S.weightLimit
+    : cargo.length/S.cap;
+  const waterY = 28 - 14*Math.min(1,load);
+  B.subRect.setAttribute('y',waterY.toFixed(1));
+  B.waterline.setAttribute('y1',waterY.toFixed(1));
+  B.waterline.setAttribute('y2',waterY.toFixed(1));
+
+  if(B.gauge){
+    const w=cargoWeight(S,cargo), r=Math.min(1,w/S.weightLimit);
+    B.gfill.setAttribute('width',(92*r).toFixed(1));
+    B.gfill.setAttribute('fill', r>=1?'#e8a020':'#3fa0d6');
+    B.gtxt.textContent=`⚖ ${w} / ${S.weightLimit}`;
+  }
+  boatG.classList.toggle('weightfull',
+    !!S.weightLimit && cargo.length<S.cap && cargoWeight(S,cargo)>=S.weightLimit);
+  let note='';
+  if(cargo.length && !hasRower) note='漕ぎ手がいない';
+  else if(cargo.length>=S.cap) note='定員いっぱい';
+  else if(S.weightLimit && cargoWeight(S,cargo)>=S.weightLimit) note='これ以上は積めない';
+  B.note.textContent=note;
+}
 
 /* ---- 進行状況 ---- */
 const SAVE='kawawatari-progress-v1';
@@ -760,13 +856,84 @@ function buildBoard(){
   });
   svg.appendChild(gNodes);
 
-  // 舟
+  // 舟：座席＝定員、漕ぎ手席とオール＝漕ぎ手の要否、喫水線とゲージ＝重さ
   boatG=el('g',{class:'boat'});
-  const bw = 46 + S.cap*34;
-  boatG.appendChild(el('path',{
-    d:`M ${-bw/2} -6 Q ${-bw/2-16} 10 ${-bw/2+8} 22 L ${bw/2-8} 22 Q ${bw/2+16} 10 ${bw/2} -6 Z`,
-    fill:'url(#gWood)',stroke:'#5e3a1b',"stroke-width":3,filter:'url(#fSoft)'}));
-  boatG.appendChild(el('path',{d:`M ${-bw/2+6} 2 L ${bw/2-6} 2`,stroke:'rgba(255,255,255,.35)',"stroke-width":3,"stroke-linecap":'round'}));
+  const bw = S.cap*SEAT_DX + 36;
+  const hullD = `M ${-bw/2} -6 Q ${-bw/2-21} 15 ${-bw/2+15} 35 L ${bw/2-15} 35 Q ${bw/2+21} 15 ${bw/2} -6 Z`;
+  boatParts={seats:[],gauge:null};
+
+  // オール（漕ぎ手が乗ると現れて漕ぎだす）
+  const oars=el('g',{class:'oars'});
+  [-1,1].forEach(side=>{
+    const pivot=el('g'); pivot.setAttribute('transform',`translate(${side*(bw/2-13)},2)`);
+    const swing=el('g');
+    const anim=el('animateTransform',{attributeName:'transform',type:'rotate',
+      values:(side<0?'-12;13;-12':'12;-13;12'),dur:'2.2s',repeatCount:'indefinite',calcMode:'spline',
+      keyTimes:'0;0.5;1',keySplines:'.45 0 .55 1;.45 0 .55 1'});
+    swing.appendChild(anim);
+    swing.appendChild(el('line',{x1:0,y1:0,x2:side*30,y2:25,stroke:'#8a5a2d',"stroke-width":5,"stroke-linecap":'round'}));
+    swing.appendChild(el('ellipse',{cx:side*37,cy:31,rx:6.5,ry:10,fill:'#c58b4e',stroke:'#5e3a1b',"stroke-width":2}));
+    pivot.appendChild(swing); oars.appendChild(pivot);
+  });
+  boatG.appendChild(oars);
+
+  // 船体
+  boatG.appendChild(el('path',{d:hullD,fill:'url(#gWood)',stroke:'#5e3a1b',"stroke-width":3,filter:'url(#fSoft)'}));
+  boatG.appendChild(el('path',{d:`M ${-bw/2+2} 1 L ${bw/2-2} 1`,stroke:'rgba(255,255,255,.3)',
+    "stroke-width":3,"stroke-linecap":'round'}));
+
+  // 喫水：水面下になった部分を暗く塗る（重いほど水面が上がる）
+  const clip=el('clipPath',{id:'clipSubmerged'});
+  boatParts.subRect=el('rect',{x:-bw,y:28,width:bw*2,height:90});
+  clip.appendChild(boatParts.subRect);
+  boatG.appendChild(clip);
+  boatG.appendChild(el('path',{class:'subfill',d:hullD,fill:'rgba(14,64,102,.42)','clip-path':'url(#clipSubmerged)'}));
+  boatParts.waterline=el('line',{x1:-bw/2+4,y1:28,x2:bw/2-4,y2:28,
+    stroke:'rgba(255,255,255,.75)',"stroke-width":2.5,"stroke-linecap":'round'});
+  boatG.appendChild(boatParts.waterline);
+
+  // 座席（定員ぶんだけ並ぶ。空席は破線のまる）
+  for(let k=0;k<S.cap;k++){
+    const g=el('g',{class:'seat'+(k===0?' rowerseat':'')});
+    g.appendChild(el('circle',{class:'seatring',cx:seatX(k),cy:-4,r:21,
+      fill:'rgba(40,24,10,.22)',stroke:'#fffaf0',"stroke-width":2.5,"stroke-dasharray":'6 6'}));
+    if(k===0){
+      const mk=el('g',{class:'seatmark'});
+      mk.setAttribute('transform',`translate(${seatX(k)},-4)`);
+      mk.appendChild(el('line',{x1:-7,y1:7,x2:5,y2:-6,stroke:'#ffcf4d',"stroke-width":3,"stroke-linecap":'round'}));
+      mk.appendChild(el('ellipse',{cx:7.5,cy:-9,rx:4,ry:6,fill:'#ffcf4d',transform:'rotate(42 7.5 -9)'}));
+      g.appendChild(mk);
+    }
+    boatG.appendChild(g); boatParts.seats.push(g);
+  }
+
+  // 漕ぎ手の有無バッジ（座席0の真上）
+  const badge=el('g',{class:'rowerbadge'});
+  badge.setAttribute('transform',`translate(${seatX(0)},-44)`);
+  badge.appendChild(el('circle',{class:'bg',cx:0,cy:0,r:13,fill:'#e8a020',stroke:'#8d5c00',"stroke-width":2.5,filter:'url(#fSoft)'}));
+  badge.appendChild(el('line',{class:'mk',x1:-5,y1:5,x2:3.5,y2:-4,stroke:'#fffaf0',"stroke-width":2.6,"stroke-linecap":'round'}));
+  badge.appendChild(el('ellipse',{class:'mk',cx:5.5,cy:-6.5,rx:3,ry:4.4,fill:'#fffaf0',transform:'rotate(42 5.5 -6.5)'}));
+  boatG.appendChild(badge);
+  boatParts.badge=badge;
+
+  // 積載重量ゲージ
+  if(S.weightLimit){
+    const gg=el('g'); gg.setAttribute('transform','translate(0,56)');
+    gg.appendChild(el('rect',{x:-50,y:-11,width:100,height:22,rx:11,
+      fill:'#fffaf0',stroke:'#2b2318',"stroke-width":2.5,filter:'url(#fSoft)'}));
+    boatParts.gfill=el('rect',{class:'wfill',x:-46,y:-7,width:0,height:14,rx:7,fill:'#3fa0d6'});
+    gg.appendChild(boatParts.gfill);
+    boatParts.gtxt=el('text',{x:0,y:5,"text-anchor":'middle',"font-size":13,"font-weight":800,
+      fill:'#2b2318',stroke:'#fffaf0',"stroke-width":3.2,"paint-order":'stroke'});
+    gg.appendChild(boatParts.gtxt);
+    boatG.appendChild(gg); boatParts.gauge=gg;
+  }
+
+  // 状態の一言
+  boatParts.note=el('text',{class:'boatnote',x:0,y:S.weightLimit?82:56,"text-anchor":'middle',
+    stroke:'rgba(255,250,240,.92)',"stroke-width":4,"paint-order":'stroke'});
+  boatG.appendChild(boatParts.note);
+
   svg.appendChild(boatG);
 
   // 乗り物の上の者たち
@@ -848,20 +1015,23 @@ function layout(animate){
       o.wrap.style.transform=`translate(${sl[k].x}px,${sl[k].y}px)`;
     });
   }
-  // 舟の上
-  const cw=cargo.slice().sort((a,b)=>a-b);
-  cw.forEach((i,k)=>{
+  // 舟の上：割り当てられた座席へ座らせる
+  seatOf().forEach((i,k)=>{
+    if(i===null) return;
     const o=itemG[i];
     if(!animate) o.wrap.classList.add('nomove'); else o.wrap.classList.remove('nomove');
-    const x=dock.x+(k-(cw.length-1)/2)*44, y=dock.y-18;
-    o.wrap.style.transform=`translate(${x}px,${y}px)`;
+    o.wrap.style.transform=`translate(${dock.x+seatX(k)}px,${dock.y-4}px)`;
   });
-  // 状態クラス
+  updateBoat();
+  // 状態クラス（いま乗せられない者は薄く表示する）
   S.items.forEach((it,i)=>{
     const o=itemG[i];
-    o.g.classList.toggle('incargo',cargo.includes(i));
+    const inCargo=cargo.includes(i), atBoat=pos[i]===boat;
+    const blocked = !inCargo && atBoat && !busy && !!boardBlock(i);
+    o.g.classList.toggle('incargo',inCargo);
     o.g.classList.toggle('athome',pos[i]===S.goalPos[i]);
-    o.g.classList.toggle('pickable', !busy && (cargo.includes(i) || pos[i]===boat));
+    o.g.classList.toggle('blocked',blocked);
+    o.g.classList.toggle('pickable', !busy && (inCargo || (atBoat && !blocked)));
   });
   // 到達可能な岸を光らせる
   const canRow = cargo.length>0 && cargo.some(i=>S.items[i].rower);
@@ -881,13 +1051,8 @@ function onItemClick(i){
   const k=cargo.indexOf(i);
   if(k>=0){ cargo.splice(k,1); sfx.drop(); layout(true); refreshPanel(); return; }
   if(pos[i]!==boat){ toast('舟のいる岸の者しか乗せられません'); return; }
-  if(cargo.length>=S.cap){ toast(`舟の定員は ${S.cap} です`); return; }
-  if(S.weightLimit && cargoWeight(S,cargo.concat([i]))>S.weightLimit){
-    toast(`重さの上限 ${S.weightLimit} を超えます`); return;
-  }
-  if(S.boatStrict && boatViolations(S,cargo.concat([i])).length){
-    toast('その組み合わせでは同じ舟に乗せられません'); return;
-  }
+  const b=boardBlock(i);
+  if(b){ toast(b.msg); flash(b.el()); beep(200,.12,'square',.08); return; }
   cargo.push(i); sfx.pick(); layout(true); refreshPanel();
 }
 function onNodeClick(n){
@@ -895,7 +1060,8 @@ function onNodeClick(n){
   if(n===boat){ toast('そこはいま舟のいる岸です'); return; }
   if(!S.adj[boat].includes(n)){ toast('そこへの航路はありません'); return; }
   if(!cargo.length){ toast('舟に乗る者がいません'); return; }
-  if(!cargo.some(i=>S.items[i].rower)){ toast('漕ぎ手が乗っていません'); return; }
+  if(!cargo.some(i=>S.items[i].rower)){
+    toast('漕ぎ手が乗っていません'); flash(boatParts.badge); beep(200,.12,'square',.08); return; }
   sail(n);
 }
 function sail(dest){
@@ -997,11 +1163,23 @@ function refreshPanel(){
   });
   $('#goal-list').innerHTML=gh;
 
-  // 舟
-  const w = S.weightLimit ? `　積載 <b>${cargoWeight(S,cargo)}</b> / ${S.weightLimit}` : '';
+  // 舟（盤面の舟と同じ記号で見せる）
+  const seats=seatOf();
+  const pips='<span class="pips">'+seats.map((v,k)=>
+      `<i class="${k===0?'row ':''}${v!==null?'on':''}"></i>`).join('')+'</span>';
   const rowers=S.items.filter(i=>i.rower);
-  let bi=`乗船 <b>${cargo.length}</b> / ${S.cap} 人${w}<br>`;
-  bi+=`漕ぎ手：${rowers.map(r=>r.emoji).join('')} ${rowers.length===S.items.length?'（全員漕げる）':''}<br>`;
+  const hasRower=cargo.some(i=>S.items[i].rower);
+  let bi=`座席 ${pips} <b>${cargo.length}</b>/${S.cap}　<span style="font-size:11px;color:var(--ink-soft)">（黄＝漕ぎ手の席）</span><br>`;
+  bi+=`漕ぎ手：${rowers.map(r=>r.emoji).join('')}`
+    + (rowers.length===S.items.length?'（全員漕げる）':'')
+    + (hasRower?' <b style="color:var(--good)">乗っている</b>':' <b style="color:var(--bad)">乗っていない</b>')+'<br>';
+  if(S.weightLimit){
+    const cw=cargoWeight(S,cargo), r=Math.min(1,cw/S.weightLimit);
+    bi+=`積載 <b>${cw}</b> / ${S.weightLimit}`
+      + `<span style="display:inline-block;width:92px;height:11px;border:2px solid #2b2318;border-radius:6px;`
+      + `vertical-align:-1px;margin-left:6px;overflow:hidden">`
+      + `<span style="display:block;height:100%;width:${(r*100).toFixed(0)}%;background:${r>=1?'#e8a020':'#3fa0d6'}"></span></span><br>`;
+  }
   bi+=`現在地：<b>${escapeHtml(S.nodes[boat].name)}</b>`;
   if(S.boatStrict) bi+=`<br><span style="color:var(--bad);font-weight:800">⚠ 舟の中でも危険な組み合わせは不可</span>`;
   $('#boat-info').innerHTML=bi;
