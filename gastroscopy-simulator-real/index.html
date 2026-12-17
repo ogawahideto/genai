@@ -285,8 +285,14 @@
             stomachModel.updateMatrixWorld();
             mainScene.add(stomachModel);
             
-            // Lesions
+            // Lesions (Variety: Ulcer, Polyp, SMT)
             const tempRay = new THREE.Raycaster();
+            const pathologyTypes = [
+                { name: "ULCER", jp: "潰瘍", color: 0xffffff, emissive: 0x330000, scale: [2, 0.5, 2] },
+                { name: "POLYP", jp: "ポリープ", color: 0xff4444, emissive: 0x660000, scale: [1.2, 1.8, 1.2] },
+                { name: "SMT", jp: "粘膜下腫瘍", color: 0xffaaaa, emissive: 0x221111, scale: [4, 1.5, 4] }
+            ];
+
             for(let i=0; i<15; i++) {
                 for(let a=0; a<10; a++) {
                     const origin = new THREE.Vector3((Math.random()-0.5)*size.x*scaleFactor, (Math.random()-0.5)*size.y*scaleFactor-100, (Math.random()-0.5)*size.z*scaleFactor);
@@ -295,11 +301,25 @@
                     const hits = tempRay.intersectObject(stomachModel, true);
                     if(hits.length > 0) {
                         const hit = hits[0];
-                        const lmesh = new THREE.Mesh(new THREE.SphereGeometry(2,16,16,0,Math.PI*2,0,Math.PI*0.7), new THREE.MeshPhysicalMaterial({color:0xcc0000, roughness:0.1, clearcoat:1.0}));
+                        const type = pathologyTypes[Math.floor(Math.random() * pathologyTypes.length)];
+                        
+                        let lmesh;
+                        if (type.name === "ULCER") {
+                            // Concave shape for Ulcer
+                            lmesh = new THREE.Mesh(new THREE.TorusGeometry(1.5, 0.5, 16, 32), new THREE.MeshPhysicalMaterial({color: 0xcc0000, roughness: 0.2, clearcoat: 1.0}));
+                            const core = new THREE.Mesh(new THREE.SphereGeometry(1.2, 16, 16, 0, Math.PI*2, 0, Math.PI*0.5), new THREE.MeshPhysicalMaterial({color: 0xeeeeee, roughness: 0.5, emissive: 0x333333}));
+                            core.position.z = -0.5;
+                            lmesh.add(core);
+                        } else {
+                            lmesh = new THREE.Mesh(new THREE.SphereGeometry(2,16,16,0,Math.PI*2,0,Math.PI*0.7), new THREE.MeshPhysicalMaterial({color: type.color, roughness: 0.1, clearcoat: 1.0, emissive: type.emissive}));
+                        }
+
                         lmesh.position.copy(hit.point);
                         lmesh.lookAt(hit.point.clone().add(hit.face.normal.clone().applyQuaternion(hit.object.quaternion)));
+                        lmesh.scale.set(type.scale[0], type.scale[1], type.scale[2]);
+                        
                         mainScene.add(lmesh);
-                        lesions.push({ mesh: lmesh, found: false, position: hit.point });
+                        lesions.push({ mesh: lmesh, found: false, position: hit.point, type: type });
                         break;
                     }
                 }
@@ -478,50 +498,42 @@
                                                                                                 document.getElementById('depth-indicator').innerHTML = `INSERT: ${insertDepth.toFixed(1)} cm<br>TRAVELED: ${totalDistance.toFixed(1)} cm`;
                                                                         // Update Trail and Distances
                                     const frameDist = currentPos.distanceTo(lastFramePos);
-                                    // Ignore tiny jitter from collision resolution
-                                    if (frameDist > 0.01) {
-                                        const moveDir = currentPos.clone().sub(lastFramePos).normalize();
-                                        const forwardDir = new THREE.Vector3();
-                                        mainCamera.getWorldDirection(forwardDir);
-                                        const dot = moveDir.dot(forwardDir);
-                                        
-                                        totalDistance += frameDist;
-                                        insertDepth += frameDist * (dot > 0 ? 1 : -1);
-                                        if (insertDepth < 0) insertDepth = 0;
-                                    }
-                                    lastFramePos.copy(currentPos);
-                        
-                                    // Update Minimap Trail (dots every 0.5cm)
-                                    const trailDist = currentPos.distanceTo(lastTrailPos);
-                                    if (trailDist > 0.5) {
-                                        trailPoints.push(currentPos.x, currentPos.y, currentPos.z);
-                                                        trailGeometry.setAttribute('position', new THREE.Float32BufferAttribute(trailPoints, 3));
-                                                        lastTrailPos.copy(currentPos);
-                                                    }
-                                        
-                                                    // Lesion Detection
-                                                    lesions.forEach(l => {
-                                                        if(!l.found && currentPos.distanceTo(l.position) < 8) {
-                                                            l.found = true;
-                                                            const div = document.createElement('div'); 
-                                                            div.style.color = '#ff3333'; 
-                                                            div.innerText = `> LESION DETECTED (病変発見)`;
-                                                            document.getElementById('pathology-log').appendChild(div);
-                                                        }
-                                                    });
-                                        
-                                                    playerGroup.position.copy(currentPos);
-                                                    playerGroup.quaternion.copy(mainCamera.quaternion);
-            mapControls.target.copy(currentPos);
-            mapControls.update();
+            // Ignore tiny jitter from collision resolution
+            if (frameDist > 0.01) {
+                const moveDir = currentPos.clone().sub(lastFramePos).normalize();
+                const forwardDir = new THREE.Vector3();
+                mainCamera.getWorldDirection(forwardDir);
+                const dot = moveDir.dot(forwardDir);
+                
+                totalDistance += frameDist;
+                insertDepth += frameDist * (dot > 0 ? 1 : -1);
+                if (insertDepth < 0) insertDepth = 0;
+            }
+            lastFramePos.copy(currentPos);
 
+            // Update Minimap Trail (dots every 0.5cm)
+            const trailDist = currentPos.distanceTo(lastTrailPos);
+            if (trailDist > 0.5) {
+                trailPoints.push(currentPos.x, currentPos.y, currentPos.z);
+                trailGeometry.setAttribute('position', new THREE.Float32BufferAttribute(trailPoints, 3));
+                lastTrailPos.copy(currentPos);
+            }
+
+            // Lesion Detection
             lesions.forEach(l => {
                 if(!l.found && currentPos.distanceTo(l.position) < 15) {
                     l.found = true;
-                    const div = document.createElement('div'); div.style.color = '#ff3333'; div.innerText = `> LESION DETECTED`;
+                    const div = document.createElement('div'); 
+                    div.style.color = '#ff3333'; 
+                    div.innerText = `> DETECTED: ${l.type.name} (${l.type.jp})`;
                     document.getElementById('pathology-log').appendChild(div);
                 }
             });
+
+            playerGroup.position.copy(currentPos);
+            playerGroup.quaternion.copy(mainCamera.quaternion);
+            mapControls.target.copy(currentPos);
+            mapControls.update();
         }
 
         function render() {
