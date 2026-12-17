@@ -99,6 +99,24 @@ Implementation Intent:
   .gwrap{transition:transform .62s cubic-bezier(.33,.9,.4,1)}
   .gwrap.nomove{transition:none}
   .gwrap.quick,.boat.quick{transition:transform .34s ease-in-out}
+  .boat.nomove{transition:none}
+  /* 桟橋と「舟はここへも移れる」表示 */
+  .berth{pointer-events:none}
+  .lane{fill:none;stroke:rgba(255,250,240,.5);stroke-width:3;stroke-dasharray:9 12;
+        stroke-linecap:round;animation:lanemove 1.5s linear infinite}
+  @keyframes lanemove{to{stroke-dashoffset:-42}}
+  #laneActive{fill:none;stroke:#ffd978;stroke-width:5;stroke-dasharray:12 10;
+        stroke-linecap:round;opacity:0;transition:opacity .2s;animation:lanemove .7s linear infinite}
+  #laneActive.on{opacity:1}
+  .ghost{cursor:pointer}
+  .ghost .gbody{fill:rgba(255,250,240,.14);stroke:rgba(255,250,240,.7);
+        stroke-width:2.5;stroke-dasharray:8 7;transition:fill .15s,stroke .15s}
+  .ghost .garrow{fill:rgba(255,250,240,.8);transition:fill .15s}
+  .ghost .glabel{font-size:12px;font-weight:800;fill:#fffaf0;
+        stroke:rgba(43,35,24,.65);stroke-width:3.5;paint-order:stroke}
+  .ghost.armed .gbody{stroke:#ffd978;fill:rgba(255,217,120,.2)}
+  .ghost.armed .garrow{fill:#ffd978}
+  .ghost:hover .gbody{fill:rgba(255,217,120,.36);stroke:#ffe9b0}
   .boat{transition:transform .62s cubic-bezier(.33,.9,.4,1)}
   @keyframes chomp{
     0%{transform:scale(1) rotate(0)}
@@ -316,8 +334,8 @@ const LAY = {
   },
   /* C: Y字に分かれる川（三つの岸） */
   C: {
-    rivers:[{pts:[[120,-40],[500,300],[880,-40]], w:160},
-            {pts:[[500,300],[500,680]], w:160}],
+    rivers:[{pts:[[120,-40],[500,300],[880,-40]], w:190},
+            {pts:[[500,300],[500,680]], w:190}],
     islands:[],
     nodes:[{id:'n',name:'北岸',x:500,y:122},
            {id:'w',name:'西岸',x:168,y:472},
@@ -345,14 +363,13 @@ const LAY = {
            {id:'e',name:'東岸',x:864,y:310}],
     edges:[['w','a'],['w','b'],['a','e'],['b','e'],['a','b']]
   },
-  /* F: 二本の流れに挟まれた大中州 */
+  /* F: 大河の真ん中に横たわる細長い大中州（両側が流れ、上下で水がつながる） */
   F: {
-    rivers:[{pts:[[330,-60],[330,680]], w:150},
-            {pts:[[670,-60],[670,680]], w:150}],
-    islands:[],
-    nodes:[{id:'w',name:'西岸',x:128,y:310},
-           {id:'m',name:'大中州',x:500,y:310},
-           {id:'e',name:'東岸',x:872,y:310}],
+    rivers:[{pts:[[500,-60],[500,680]], w:560}],
+    islands:[{x:500,y:310,rx:80,ry:200}],
+    nodes:[{id:'w',name:'西岸',x:115,y:310},
+           {id:'m',name:'大中州',x:500,y:310,island:true},
+           {id:'e',name:'東岸',x:885,y:310}],
     edges:[['w','m'],['m','e']]
   }
 };
@@ -501,17 +518,19 @@ function distToSeg(px,py,ax,ay,bx,by){
   const cx=ax+t*dx, cy=ay+t*dy;
   return Math.hypot(px-cx,py-cy);
 }
-function inWater(S,x,y){
+/* pad: 岸や中州からどれだけ離れていてほしいか（既定0） */
+function inWater(S,x,y,pad){
+  pad=pad||0;
   let w=false;
   for(const r of S.rivers){
     for(let i=0;i<r.pts.length-1;i++){
-      if(distToSeg(x,y,r.pts[i][0],r.pts[i][1],r.pts[i+1][0],r.pts[i+1][1]) < r.w/2 - 6){ w=true; break; }
+      if(distToSeg(x,y,r.pts[i][0],r.pts[i][1],r.pts[i+1][0],r.pts[i+1][1]) < r.w/2 - 6 - pad){ w=true; break; }
     }
     if(w) break;
   }
   if(!w) return false;
   for(const is of (S.islands||[])){
-    const dx=(x-is.x)/is.rx, dy=(y-is.y)/is.ry;
+    const dx=(x-is.x)/(is.rx+pad), dy=(y-is.y)/(is.ry+pad);
     if(dx*dx+dy*dy <= 1.02) return false;
   }
   return true;
@@ -526,8 +545,42 @@ function dockFor(S, ai, bi){
     else if(tin>=0){ break; }
   }
   if(tin<0){ tin=0.35; tout=0.65; }
-  const t = tin + (tout-tin)*0.3;
+  // 岸から水路の3割の位置。狭い流れでは舟が陸に乗り上げないよう沖へ寄せるが、
+  // 行きと帰りの桟橋が重ならないよう、必ず64px以上あけて向かい合わせる。
+  const seg=Math.hypot(B.x-A.x,B.y-A.y), chan=(tout-tin)*seg, half=(S.cap*46+36)/2;
+  let off=Math.max(chan*0.3, half+8);
+  off=Math.min(off,(chan-64)/2);
+  off=Math.max(off, chan*0.18);
+  const t = tin + (seg? off/seg : 0);
   return {x:A.x+(B.x-A.x)*t, y:A.y+(B.y-A.y)*t};
+}
+
+/* 同じ岸のふたつの桟橋を結ぶ「岸沿いの水路」を探す。
+   二次ベジエの制御点を候補から総当たりし、全体が水の上に乗るものを返す。
+   （中州の両側の桟橋なら、中州を回り込む弧になる） */
+function laneControl(S,p,q){
+  const mid={x:(p.x+q.x)/2,y:(p.y+q.y)/2};
+  const anchors=[mid];
+  for(const r of S.rivers) for(const v of r.pts) anchors.push({x:v[0],y:v[1]});
+  const dx=q.x-p.x, dy=q.y-p.y, L=Math.hypot(dx,dy)||1;
+  for(const sgn of [1,-1]) for(const amp of [0.35,0.7,1.1,1.6])
+    anchors.push({x:mid.x - dy/L*L*amp*sgn, y:mid.y + dx/L*L*amp*sgn});
+  const cands=[];
+  for(const a of anchors) for(const t of [1,0.75,0.5,0.3])
+    cands.push({x:mid.x+(a.x-mid.x)*t, y:mid.y+(a.y-mid.y)*t});
+  // 陸や中州からなるべく離して通す。余裕がなければ順に妥協する。
+  for(const pad of [14,8,4,0]){
+    for(const c of cands){
+      let ok=true;
+      for(let k=0;k<=60;k++){
+        const t=k/60, u=1-t;
+        const x=u*u*p.x+2*u*t*c.x+t*t*q.x, y=u*u*p.y+2*u*t*c.y+t*t*q.y;
+        if(!inWater(S,x,y,pad)){ ok=false; break; }
+      }
+      if(ok) return c;
+    }
+  }
+  return null;
 }
 
 /* ---------- ステージの正規化 ---------- */
@@ -560,6 +613,16 @@ function buildStage(src){
     return {type:'eat', pred:S.ii[r.pred], prey:S.ii[r.prey], guards:g, msg:r.msg, src:r};
   });
   S.docks = S.nodes.map((n,i)=> S.adj[i].map(j=> dockFor(S,i,j)));
+  // 岸ごとに、桟橋どうしを結ぶ水路
+  S.lanes = S.nodes.map((n,i)=>{
+    const m={};
+    for(let a=0;a<S.docks[i].length;a++)
+      for(let b=a+1;b<S.docks[i].length;b++){
+        const c=laneControl(S,S.docks[i][a],S.docks[i][b]);
+        if(c) m[a+'-'+b]=c;
+      }
+    return m;
+  });
   return S;
 }
 
@@ -664,8 +727,12 @@ let S=null, pos=[], boat=0, cargo=[], hist=[], moves=0, misses=0, stageIdx=0, bu
 let itemG={}, boatG=null, nodeG=[], layerFx=null, soundOn=true, hintShown=false;
 let boatParts={seats:[],gauge:null};
 let quickMove=false;   // 出発桟橋へ寄せるときだけ短い動き
+let gMove=null, laneActive=null, slideRAF=0;
 
 const SEAT_DX=46;                                  // 座席の間隔
+function hullPath(w){
+  return `M ${-w/2} -6 Q ${-w/2-21} 15 ${-w/2+15} 35 L ${w/2-15} 35 Q ${w/2+21} 15 ${w/2} -6 Z`;
+}
 function seatX(k){ return (k-(S.cap-1)/2)*SEAT_DX; } // k 番目の座席の x
 /* 乗船者を座席に割り当てる。座席0は漕ぎ手の席で、漕ぎ手がいなければ空のまま。 */
 function seatOf(){
@@ -820,14 +887,42 @@ function buildBoard(){
   }
   svg.appendChild(gIsl);
 
-  // 航路
+  // 航路は岸の中心どうしではなく、桟橋から桟橋へ引く
   const gRoute=el('g');
   S.edges.forEach(([a,b])=>{
-    const A=S.nodes[S.ni[a]], B=S.nodes[S.ni[b]];
-    gRoute.appendChild(el('line',{x1:A.x,y1:A.y,x2:B.x,y2:B.y,stroke:'rgba(255,255,255,.45)',
+    const i=S.ni[a], j=S.ni[b];
+    const A=S.docks[i][S.adj[i].indexOf(j)], B=S.docks[j][S.adj[j].indexOf(i)];
+    gRoute.appendChild(el('line',{x1:A.x,y1:A.y,x2:B.x,y2:B.y,stroke:'rgba(255,255,255,.5)',
       "stroke-width":4,"stroke-dasharray":'3 13',"stroke-linecap":'round'}));
   });
   svg.appendChild(gRoute);
+
+  // 岸から桟橋への小道（どの桟橋がどの岸のものか分かるように）
+  const gPath=el('g');
+  S.nodes.forEach((n,i)=>{
+    S.docks[i].forEach(d=>{
+      const dx=n.x-d.x, dy=n.y-d.y, L=Math.hypot(dx,dy)||1;
+      const s0=Math.min(72,L*0.45);          // 荷の山を避けて少し外から引く
+      gPath.appendChild(el('line',{x1:n.x-dx/L*s0,y1:n.y-dy/L*s0,x2:d.x+dx/L*26,y2:d.y+dy/L*26,
+        stroke:'rgba(231,215,168,.85)',"stroke-width":7,"stroke-dasharray":'2 12',"stroke-linecap":'round'}));
+    });
+  });
+  svg.appendChild(gPath);
+
+  // 桟橋（杭）
+  const gBerth=el('g',{class:'berth'});
+  S.nodes.forEach((n,i)=>{
+    S.docks[i].forEach(d=>{
+      const dx=n.x-d.x, dy=n.y-d.y, L=Math.hypot(dx,dy)||1;
+      const px=d.x+dx/L*30, py=d.y+dy/L*30;     // 岸側へ少しずらした位置に杭を立てる
+      gBerth.appendChild(el('ellipse',{cx:px,cy:py+4,rx:11,ry:5,fill:'rgba(255,255,255,.3)'}));
+      gBerth.appendChild(el('line',{x1:px,y1:py+3,x2:px,y2:py-15,stroke:'#7c4f28',
+        "stroke-width":6,"stroke-linecap":'round'}));
+      gBerth.appendChild(el('line',{x1:px,y1:py-13,x2:px,y2:py-15,stroke:'#c58b4e',
+        "stroke-width":6,"stroke-linecap":'round'}));
+    });
+  });
+  svg.appendChild(gBerth);
 
   // 岸のプレート
   nodeG=[];
@@ -861,7 +956,7 @@ function buildBoard(){
   // 舟：座席＝定員、漕ぎ手席とオール＝漕ぎ手の要否、喫水線とゲージ＝重さ
   boatG=el('g',{class:'boat'});
   const bw = S.cap*SEAT_DX + 36;
-  const hullD = `M ${-bw/2} -6 Q ${-bw/2-21} 15 ${-bw/2+15} 35 L ${bw/2-15} 35 Q ${bw/2+21} 15 ${bw/2} -6 Z`;
+  const hullD = hullPath(bw);
   boatParts={seats:[],gauge:null};
 
   // オール（漕ぎ手が乗ると現れて漕ぎだす）
@@ -938,6 +1033,15 @@ function buildBoard(){
 
   svg.appendChild(boatG);
 
+  laneActive=el('path',{id:'laneActive'});
+  svg.insertBefore(laneActive, boatG);
+  gMove=el('g');
+  svg.insertBefore(gMove, boatG);
+  gMove.addEventListener('click',ev=>{
+    const g=ev.target.closest('.ghost'); if(!g) return;
+    onNodeClick(+g.dataset.dest);
+  });
+
   // 乗り物の上の者たち
   itemG={};
   const gItems=el('g');
@@ -989,16 +1093,88 @@ function slots(cx,cy,n,cols){
   }
   return out;
 }
-function currentDock(){
-  // 直前に通った航路の、到着側の桟橋。初期状態ではその岸にいちばん近い桟橋。
+/* いま舟がついている桟橋（S.adj[boat] の添字）。
+   直前に通った航路の桟橋、なければその岸にいちばん近い桟橋。 */
+function currentBerth(){
   if(lastBoatEdge!==null){
     const idx=S.adj[boat].indexOf(lastBoatEdge);
-    if(idx>=0) return S.docks[boat][idx];
+    if(idx>=0) return idx;
   }
   const n=S.nodes[boat];
-  let best=S.docks[boat][0], bd=Infinity;
-  S.docks[boat].forEach(d=>{ const t=Math.hypot(d.x-n.x,d.y-n.y); if(t<bd){bd=t;best=d;} });
+  let best=0, bd=Infinity;
+  S.docks[boat].forEach((d,k)=>{ const t=Math.hypot(d.x-n.x,d.y-n.y); if(t<bd){bd=t;best=k;} });
   return best;
+}
+function currentDock(){ return S.docks[boat][currentBerth()]; }
+function laneOf(node,ka,kb){
+  return S.lanes[node][Math.min(ka,kb)+'-'+Math.max(ka,kb)] || null;
+}
+/* 舟（と乗っている者）を指定座標へ即時に置く */
+function placeBoatAt(x,y){
+  boatG.classList.add('nomove');
+  boatG.style.transform=`translate(${x}px,${y}px)`;
+  seatOf().forEach((i,k)=>{
+    if(i===null) return;
+    const o=itemG[i];
+    o.wrap.classList.add('nomove');
+    o.wrap.style.transform=`translate(${x+seatX(k)}px,${y-4}px)`;
+  });
+}
+/* 桟橋から桟橋へ、水路（二次ベジエ）に沿って漕ぎ移る */
+function slideAlong(a,c,b,dur,done){
+  const t0=performance.now();
+  cancelAnimationFrame(slideRAF);
+  const step=now=>{
+    const t=Math.min(1,(now-t0)/dur);
+    const e=t<.5 ? 2*t*t : 1-Math.pow(-2*t+2,2)/2;
+    const u=1-e;
+    placeBoatAt(u*u*a.x+2*u*e*c.x+e*e*b.x, u*u*a.y+2*u*e*c.y+e*e*b.y);
+    if(t<1) slideRAF=requestAnimationFrame(step); else done();
+  };
+  slideRAF=requestAnimationFrame(step);
+}
+/* その岸から舟が移れる他の桟橋を、半透明の舟とむきの矢印で示す */
+function renderMoveHints(){
+  if(!gMove) return;
+  gMove.textContent='';
+  if(busy) return;
+  const ka=currentBerth();
+  const bw=S.cap*SEAT_DX+36;
+  const canRow=cargo.length>0 && cargo.some(i=>S.items[i].rower);
+  if(S.adj[boat].length<2) return;        // 航路が一本なら説明はいらない
+  // いまついている桟橋の行き先
+  {
+    const d=S.docks[boat][ka];
+    const t=el('text',{class:'glabel',x:d.x,y:d.y-74,"text-anchor":'middle'});
+    t.textContent='いまは '+S.nodes[S.adj[boat][ka]].name+'ゆきの桟橋';
+    gMove.appendChild(t);
+  }
+  S.adj[boat].forEach((destNode,kb)=>{
+    if(kb===ka) return;
+    const d=S.docks[boat][kb];
+    const g=el('g',{class:'ghost'+(canRow?' armed':'')});
+    g.dataset.dest=destNode;
+    g.setAttribute('transform',`translate(${d.x},${d.y})`);
+    g.appendChild(el('path',{class:'gbody',d:hullPath(bw)}));
+    // 渡る向きの矢印
+    const far=S.docks[destNode][S.adj[destNode].indexOf(boat)];
+    const vx=far.x-d.x, vy=far.y-d.y, L=Math.hypot(vx,vy)||1;
+    const ax=vx/L*(bw/2+16), ay=vy/L*(bw/2+16)+14;
+    const ang=Math.atan2(vy,vx)*180/Math.PI;
+    const ar=el('path',{class:'garrow',d:'M 0 -8 L 15 0 L 0 8 Z'});
+    ar.setAttribute('transform',`translate(${ax},${ay}) rotate(${ang})`);
+    g.appendChild(ar);
+    const lb=el('text',{class:'glabel',x:0,y:52,"text-anchor":'middle'});
+    lb.textContent='▸ 漕ぎ移れば '+S.nodes[destNode].name+'ゆき';
+    g.appendChild(lb);
+    gMove.appendChild(g);
+    // 舟が移っていく水路
+    const c=laneOf(boat,ka,kb);
+    if(c){
+      const a=S.docks[boat][ka];
+      gMove.insertBefore(el('path',{class:'lane',d:`M ${a.x} ${a.y} Q ${c.x} ${c.y} ${d.x} ${d.y}`}),gMove.firstChild);
+    }
+  });
 }
 function layout(animate){
   const dock=currentDock();
@@ -1047,6 +1223,7 @@ function layout(animate){
     const left=want.filter(it=>pos[S.ii[it.id]]!==i);
     nodeG[i].goalTxt.textContent = want.length ? (left.length?'🏁'+left.map(it=>it.emoji).join(''):'✅') : '';
   });
+  renderMoveHints();
 }
 
 /* ---- 操作 ---- */
@@ -1071,14 +1248,22 @@ function onNodeClick(n){
 function sail(dest){
   busy=true;
   hist.push({pos:pos.slice(), boat, edge:lastBoatEdge, moves});
-  // 航路が複数ある岸では、まずその航路の出発桟橋まで舟を寄せる。
-  // いきなり対岸の桟橋へ動かすと、舟が陸地を横切ってしまうため。
-  const before=currentDock();
-  lastBoatEdge=dest;
-  const dd=currentDock();
-  if(Math.hypot(dd.x-before.x, dd.y-before.y) > 8){
-    quickMove=true; layout(true); quickMove=false;
-    setTimeout(()=>cross(dest), 360);
+  // 航路が複数ある岸では、まずその航路の出発桟橋まで舟を漕ぎ移す。
+  // いきなり対岸の桟橋へ動かすと、舟が陸地（や中州）を横切ってしまう。
+  const ka=currentBerth(), kb=S.adj[boat].indexOf(dest);
+  const a=S.docks[boat][ka], b=S.docks[boat][kb];
+  renderMoveHints();                       // busy なので移動先ヒントは消える
+  if(ka!==kb){
+    const c=laneOf(boat,ka,kb);
+    lastBoatEdge=dest;                     // 以後 currentDock() は出発桟橋を指す
+    if(c){
+      laneActive.setAttribute('d',`M ${a.x} ${a.y} Q ${c.x} ${c.y} ${b.x} ${b.y}`);
+      laneActive.classList.add('on');
+      slideAlong(a,c,b,620,()=>{ laneActive.classList.remove('on'); cross(dest); });
+    }else{
+      quickMove=true; layout(true); quickMove=false;
+      setTimeout(()=>cross(dest), 360);
+    }
   }else{
     cross(dest);
   }
@@ -1276,6 +1461,8 @@ function loadStage(i){
   pos=S.startPos.slice();
   boat=pos[ S.items.findIndex(it=>it.rower) ];
   if(boat===undefined||boat<0) boat=0;
+  cancelAnimationFrame(slideRAF);
+  if(laneActive) laneActive.classList.remove('on');
   cargo=[]; hist=[]; moves=0; misses=0; busy=false; lastBoatEdge=null;
   $('#stage-no').textContent='STAGE '+(i+1);
   $('#stage-name').textContent=S.name;
