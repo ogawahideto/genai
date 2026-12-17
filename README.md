@@ -39,6 +39,9 @@ This repository contains a collection of small, self-contained web applications 
 #### [Gravity Game](gravity/) (2025-09-05)
 ゲームアプリケーション
 
+#### [羽子板市 墨入れ勝負 - 浅草の夜に羽根が舞う](hanetsuki-game/) (2026-12-17)
+ゲームアプリケーション
+
 #### [ハノイの塔 - 自動解答システム](hanoi-tower/) (2025-09-05)
 ゲームアプリケーション
 
@@ -362,9 +365,6 @@ AI・チャットアプリケーション
 実験的アプリケーション
 
 #### [限界のとき](genkai/) (2026-10-25)
-実験的アプリケーション
-
-#### [羽子板市 墨入れ勝負 - 浅草の夜に羽根が舞う](hagoita-ichi/) (2026-12-17)
 実験的アプリケーション
 
 #### [花見 〜 Hanami](hanami/) (2026-04-05)
