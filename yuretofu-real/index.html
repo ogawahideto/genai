@@ -185,7 +185,8 @@ function onAction() {
    ============================================================ */
 const G = {
     state: 'title',          // title | play | falling | over
-    t: 0,                    // 経過時間(秒)
+    t: 0,                    // 経過時間(秒) ※プレイ中のみ進む
+    anim: 0,                 // 画面演出用クロック(常に進む)
     score: 0,
     best: +(localStorage.getItem('yuretofu_real_best') || 0),
     bestScore: +(localStorage.getItem('yuretofu_real_bestscore') || 0),
@@ -222,8 +223,9 @@ function startGame() {
     G.state = 'play';
     G.t = 0; G.score = 0; G.combo = 0;
     G.cartX = W / 2; G.cartVx = 0; G.prevVx = 0; G.cartAx = 0;
-    G.theta = (Math.random() - 0.5) * 0.06;
-    G.omega = 0; G.wobble = 0.4; G.wobblePhase = 0;
+    G.theta = 0; G.omega = 0; G.fallOmega = 0;
+    G.topX = W / 2; G.topVx = 0;
+    G.wobble = 0.4; G.wobblePhase = 0;
     G.stack = 3;
     G.wind = 0; G.windPhase = Math.random() * 100;
     G.quakeTimer = 5; G.quakeMag = 0; G.quakePhase = 0; G.shake = 0;
@@ -240,26 +242,23 @@ function updatePlay(dt) {
     G.t += dt;
     const t = G.t;
 
-    /* --- 難易度カーブ --- */
-    const GRAV = 4.2 + Math.min(t * 0.14, 6.8);      // 倒立の不安定さ(4.2→11)
-    const windMax = Math.min(t * 0.06, 3.2);         // 風の強さ
-    const CART_GAIN = 0.0016;                         // お盆加速度→補正トルク
-    const DAMP = 2.0;                                 // 角速度減衰
-    const MAXV = 640 + Math.min(t * 4, 160);
+    /* --- 難易度カーブ(ゆるやか) --- */
+    const L = G.stack * TOFU_H;                       // 振り子の長さ(px)
+    const MAXLEAN = L * 0.62;                          // これを超えると転倒(≒38°)
+    const GK = 1.7 + Math.min(t * 0.04, 1.5);         // 不安定さ(1.7→3.2)
+    const windMax = Math.min(t * 0.04, 1.4);          // 風の強さ
+    const DAMP = 1.8;                                  // 減衰(揺れの収まりやすさ)
+    const MAXV = 520 + Math.min(t * 3, 120);          // お盆の最高速
 
     /* --- カート(お盆)操作 --- */
     let target = 0;
     if (input.left)  target -= MAXV;
     if (input.right) target += MAXV;
-    G.prevVx = G.cartVx;
-    G.cartVx += (target - G.cartVx) * Math.min(1, 0.22);
+    G.cartVx += (target - G.cartVx) * 0.25;
     G.cartX += G.cartVx * dt;
-    const margin = 130;
+    const margin = 120;
     if (G.cartX < margin) { G.cartX = margin; G.cartVx = 0; }
     if (G.cartX > W - margin) { G.cartX = W - margin; G.cartVx = 0; }
-    G.cartAx = (G.cartVx - G.prevVx) / dt;
-    let cartTorque = G.cartAx * CART_GAIN;
-    cartTorque = Math.max(-26, Math.min(26, cartTorque));
 
     /* --- 風 (なめらかノイズ) --- */
     G.windPhase += dt;
@@ -269,42 +268,44 @@ function updatePlay(dt) {
     /* --- 地震 --- */
     G.quakeTimer -= dt;
     if (G.quakeTimer <= 0) {
-        G.quakeMag = 2.0 + Math.random() * 2.5 + Math.min(t * 0.03, 2.5);
+        G.quakeMag = 1.2 + Math.random() * 1.2 + Math.min(t * 0.02, 1.3);
         G.quakePhase = 0;
-        G.quakeTimer = Math.max(2.4, 6.5 - t * 0.05) + Math.random() * 2.5;
-        G.shake = Math.min(18, 8 + G.quakeMag);
+        G.quakeTimer = Math.max(3.0, 7.0 - t * 0.05) + Math.random() * 2.5;
+        G.shake = Math.min(16, 7 + G.quakeMag * 2);
         Sound.quake();
     }
-    let quakeTorque = 0;
+    let qForce = 0;
     if (G.quakeMag > 0.01) {
         G.quakePhase += dt;
-        const env = Math.max(0, 1 - G.quakePhase / 0.9);
-        quakeTorque = Math.sin(G.quakePhase * 34) * G.quakeMag * env;
-        G.quakeMag *= (1 - dt * 1.4);
+        const env = Math.max(0, 1 - G.quakePhase / 0.8);
+        qForce = Math.sin(G.quakePhase * 20) * G.quakeMag * 42 * env;
+        G.quakeMag *= (1 - dt * 1.6);
     }
 
-    /* --- 倒立振子 積分 (サブステップで安定化) --- */
+    /* --- 倒立振子(位置ベース) 積分 : お盆を真下に入れると即リカバリー --- */
     const steps = 4, h = dt / steps;
     for (let i = 0; i < steps; i++) {
-        const angAcc =
-            GRAV * Math.sin(G.theta)      // 重力(不安定化)
-            - cartTorque * Math.cos(G.theta) // お盆の加速度による補正
-            + G.wind * 0.10                // 風
-            + quakeTorque * 0.14           // 地震
-            - DAMP * G.omega;              // 減衰
-        G.omega += angAcc * h;
-        G.theta += G.omega * h;
+        const lean = G.topX - G.cartX;      // 豆腐の重心が支点(お盆)からどれだけずれているか
+        const acc =
+            GK * lean            // 重力(ずれるほど外へ倒れる=不安定)
+            + G.wind * 6         // 風
+            + qForce             // 地震の揺さぶり
+            - DAMP * G.topVx;    // 減衰
+        G.topVx += acc * h;
+        G.topX += G.topVx * h;
     }
+    const leanNow = G.topX - G.cartX;
+    G.theta = Math.asin(Math.max(-1, Math.min(1, leanNow / L)));
 
     /* --- プルプル揺れエネルギー --- */
-    G.wobble += (Math.abs(cartTorque) * 0.004 + Math.abs(quakeTorque) * 0.02 + Math.abs(G.omega) * 0.05) ;
+    G.wobble += Math.abs(G.topVx) * 0.0018 + Math.abs(qForce) * 0.001;
     G.wobble *= (1 - dt * 3.0);
     G.wobble = Math.min(G.wobble, 1.6);
     G.wobblePhase += dt * (10 + G.wobble * 8);
 
     /* --- 危険度 & 警告音 --- */
-    const lean = Math.abs(G.theta) / THRESHOLD;
-    G.danger = Math.max(0, (lean - 0.55) / 0.45);
+    const leanRatio = Math.abs(leanNow) / MAXLEAN;
+    G.danger = Math.max(0, Math.min(1, (leanRatio - 0.5) / 0.5));
     G._warnCd -= dt;
     if (G.danger > 0.2 && G._warnCd <= 0) { Sound.warn(); G._warnCd = 0.22 - G.danger * 0.12; }
 
@@ -320,8 +321,8 @@ function updatePlay(dt) {
     updateToppings(dt);
 
     /* --- 転倒判定 --- */
-    if (Math.abs(G.theta) > THRESHOLD) {
-        beginFall(G.theta > 0 ? 1 : -1);
+    if (Math.abs(leanNow) > MAXLEAN) {
+        beginFall(leanNow > 0 ? 1 : -1);
     }
 
     /* --- 演出更新 --- */
@@ -371,8 +372,8 @@ function onCatch(o, top) {
     const gain = 50 + G.combo * 10;
     G.score += gain;
     G.wobble += 0.35;
-    // キャッチの衝撃で少し傾ける(難易度)
-    G.omega += (o.x < top.x ? 0.9 : -0.9) * (0.4 + Math.min(G.combo * 0.03, 0.5));
+    // キャッチの衝撃で少し押される(難易度・リカバリー可能な範囲)
+    G.topVx += (o.x < top.x ? -1 : 1) * (24 + Math.min(G.combo * 2, 26));
     burst(top.x, top.y, toppingColor(o.type), 14);
     if (G.combo >= 2) Sound.combo(Math.min(G.combo, 8)); else Sound.catch_();
     if (G.combo > 0 && G.combo % 5 === 0) {
@@ -391,6 +392,7 @@ function beginFall(dir) {
     G.state = 'falling';
     G.fallDir = dir;
     G.fallTimer = 0;
+    G.fallOmega = dir * 1.5;
     Sound.splat();
     const top = stackTop();
     burst(top.x, top.y, '#fffdf5', 26);
@@ -399,8 +401,8 @@ function beginFall(dir) {
 function updateFalling(dt) {
     G.fallTimer += dt;
     // 豆腐が崩れ落ちる演出
-    G.omega += G.fallDir * 6 * dt;
-    G.theta += G.omega * dt;
+    G.fallOmega += G.fallDir * 8 * dt;
+    G.theta += G.fallOmega * dt;
     G.shake *= (1 - dt * 5);
     updateParticles(dt);
     updateSplashes(dt);
@@ -737,7 +739,8 @@ function drawLeanMeter() {
     ctx.fillStyle = 'rgba(255,255,255,.4)';
     ctx.fillRect(cx - 1, y - 3, 2, 22);
     // 現在値
-    const r = Math.max(-1, Math.min(1, G.theta / THRESHOLD));
+    const ml = (G.stack * TOFU_H) * 0.62;
+    const r = Math.max(-1, Math.min(1, (G.topX - G.cartX) / ml));
     const px = cx + r * (wBar/2 - 10);
     const col = G.danger > 0.5 ? '#ff4444' : (G.danger > 0.1 ? '#ffb020' : '#5fd06a');
     ctx.fillStyle = col;
@@ -785,7 +788,7 @@ function drawTitle() {
     ];
     lines.forEach((l, i) => ctx.fillText(l, W/2, H*0.48 + i * 30));
 
-    const pulse = 0.6 + 0.4 * Math.sin(G.t * 4);
+    const pulse = 0.6 + 0.4 * Math.sin(G.anim * 4);
     ctx.globalAlpha = pulse;
     ctx.fillStyle = '#fff'; ctx.font = 'bold 30px sans-serif';
     ctx.fillText('▶ タップ / スペース で スタート', W/2, H*0.80);
@@ -811,7 +814,7 @@ function drawOver() {
     ctx.fillText(`SCORE ${G.score}`, W/2, H*0.53);
 
     if (G.newRecord) {
-        const p = 0.6 + 0.4 * Math.sin(G.t * 8);
+        const p = 0.6 + 0.4 * Math.sin(G.anim * 8);
         ctx.globalAlpha = p;
         ctx.fillStyle = '#ffd447'; ctx.font = 'bold 34px sans-serif';
         ctx.fillText('★ 新記録！ ★', W/2, H*0.63);
@@ -821,7 +824,7 @@ function drawOver() {
         ctx.fillText(`最高記録: ${G.best.toFixed(1)}秒 / ${G.bestScore}`, W/2, H*0.63);
     }
 
-    const pulse = 0.6 + 0.4 * Math.sin(G.t * 4);
+    const pulse = 0.6 + 0.4 * Math.sin(G.anim * 4);
     ctx.globalAlpha = pulse;
     ctx.fillStyle = '#fff'; ctx.font = 'bold 28px sans-serif';
     ctx.fillText('▶ タップ / スペース で もう一度', W/2, H*0.78);
@@ -856,8 +859,7 @@ function loop(now) {
     last = now;
     if (dt > 1/30) dt = 1/30;   // タブ切替などでの暴走防止
 
-    // タイトルでも時間演出のため t を進める
-    if (G.state === 'title' || G.state === 'over') G.t += dt;
+    G.anim += dt;   // 画面演出用クロック(ゲーム時間 G.t とは別)
 
     if (G.state === 'play') updatePlay(dt);
     else if (G.state === 'falling') updateFalling(dt);
