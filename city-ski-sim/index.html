@@ -18,22 +18,54 @@ AIのアプローチ:
 -->
 <!DOCTYPE html>
 <html lang="ja">
+
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=no">
   <title>City Ski Sim — Alpine Urban Carving</title>
   <style>
-    * { box-sizing: border-box; margin: 0; padding: 0; }
-    html, body { width: 100%; height: 100%; overflow: hidden; background: #0c1628; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "Hiragino Kaku Gothic ProN", "Noto Sans JP", sans-serif; color: #f4f8ff; user-select: none; -webkit-user-select: none; }
-    canvas { display: block; width: 100%; height: 100%; }
+    * {
+      box-sizing: border-box;
+      margin: 0;
+      padding: 0;
+    }
+
+    html,
+    body {
+      width: 100%;
+      height: 100%;
+      overflow: hidden;
+      background: #0c1628;
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "Hiragino Kaku Gothic ProN", "Noto Sans JP", sans-serif;
+      color: #f4f8ff;
+      user-select: none;
+      -webkit-user-select: none;
+    }
+
+    canvas {
+      display: block;
+      width: 100%;
+      height: 100%;
+    }
 
     /* Top HUD */
     #hud {
-      position: fixed; inset: 0; pointer-events: none;
-      display: flex; flex-direction: column; justify-content: space-between;
+      position: fixed;
+      inset: 0;
+      pointer-events: none;
+      display: flex;
+      flex-direction: column;
+      justify-content: space-between;
       padding: 18px 20px;
     }
-    .top-row { display: flex; justify-content: space-between; align-items: flex-start; gap: 12px; }
+
+    .top-row {
+      display: flex;
+      justify-content: space-between;
+      align-items: flex-start;
+      gap: 12px;
+    }
+
     .panel {
       background: rgba(10, 20, 38, 0.56);
       border: 1px solid rgba(255, 255, 255, 0.16);
@@ -42,168 +74,623 @@ AIのアプローチ:
       backdrop-filter: blur(10px);
       box-shadow: 0 8px 24px rgba(0, 0, 0, 0.25);
     }
-    .speed-wrap { display: flex; align-items: baseline; gap: 8px; }
-    #speed-val { font-size: 42px; font-weight: 800; line-height: 1; font-variant-numeric: tabular-nums; letter-spacing: -0.03em; }
-    .unit { font-size: 13px; color: #9ec4f8; font-weight: 700; letter-spacing: 0.08em; }
-    .sub-stats { display: flex; gap: 14px; margin-top: 8px; font-size: 12px; color: #c7dcf7; font-variant-numeric: tabular-nums; }
-    .sub-stats b { color: #fff; font-weight: 700; }
+
+    .speed-wrap {
+      display: flex;
+      align-items: baseline;
+      gap: 8px;
+    }
+
+    #speed-val {
+      font-size: 42px;
+      font-weight: 800;
+      line-height: 1;
+      font-variant-numeric: tabular-nums;
+      letter-spacing: -0.03em;
+    }
+
+    .unit {
+      font-size: 13px;
+      color: #9ec4f8;
+      font-weight: 700;
+      letter-spacing: 0.08em;
+    }
+
+    .sub-stats {
+      display: flex;
+      gap: 14px;
+      margin-top: 8px;
+      font-size: 12px;
+      color: #c7dcf7;
+      font-variant-numeric: tabular-nums;
+    }
+
+    .sub-stats b {
+      color: #fff;
+      font-weight: 700;
+    }
 
     /* Edge & Posture Indicator */
-    .edge-box { margin-top: 10px; }
-    .edge-label { display: flex; justify-content: space-between; font-size: 10px; letter-spacing: 0.08em; color: #9cb6da; margin-bottom: 4px; }
-    .edge-track { position: relative; height: 6px; border-radius: 99px; background: rgba(255, 255, 255, 0.14); overflow: hidden; }
-    .edge-center { position: absolute; left: 50%; top: 0; bottom: 0; width: 2px; background: rgba(255, 255, 255, 0.45); transform: translateX(-50%); }
-    #edge-fill { position: absolute; top: 0; bottom: 0; left: 50%; width: 0%; border-radius: 99px; background: linear-gradient(90deg, #43d9c8, #63a4ff); transition: background 0.15s; }
+    .edge-box {
+      margin-top: 10px;
+    }
+
+    .edge-label {
+      display: flex;
+      justify-content: space-between;
+      font-size: 10px;
+      letter-spacing: 0.08em;
+      color: #9cb6da;
+      margin-bottom: 4px;
+    }
+
+    .edge-track {
+      position: relative;
+      height: 6px;
+      border-radius: 99px;
+      background: rgba(255, 255, 255, 0.14);
+      overflow: hidden;
+    }
+
+    .edge-center {
+      position: absolute;
+      left: 50%;
+      top: 0;
+      bottom: 0;
+      width: 2px;
+      background: rgba(255, 255, 255, 0.45);
+      transform: translateX(-50%);
+    }
+
+    #edge-fill {
+      position: absolute;
+      top: 0;
+      bottom: 0;
+      left: 50%;
+      width: 0%;
+      border-radius: 99px;
+      background: linear-gradient(90deg, #43d9c8, #63a4ff);
+      transition: background 0.15s;
+    }
+
     #stance-badge {
-      display: inline-block; margin-top: 7px; font-size: 11px; font-weight: 700; letter-spacing: 0.06em;
-      padding: 2px 9px; border-radius: 99px;
-      background: rgba(99, 164, 255, 0.22); border: 1px solid rgba(158, 196, 248, 0.35); color: #dcecff;
+      display: inline-block;
+      margin-top: 7px;
+      font-size: 11px;
+      font-weight: 700;
+      letter-spacing: 0.06em;
+      padding: 2px 9px;
+      border-radius: 99px;
+      background: rgba(99, 164, 255, 0.22);
+      border: 1px solid rgba(158, 196, 248, 0.35);
+      color: #dcecff;
     }
 
     /* Score / Gate Panel */
-    .score-panel { text-align: right; min-width: 150px; }
-    .score-title { font-size: 10px; letter-spacing: 0.14em; color: #9ec4f8; font-weight: 700; }
-    #score-val { font-size: 28px; font-weight: 800; font-variant-numeric: tabular-nums; line-height: 1.15; }
-    #combo-val { font-size: 12px; color: #ffd166; font-weight: 700; min-height: 17px; }
-    #gates-val { font-size: 12px; color: #c7dcf7; margin-top: 2px; }
+    .score-panel {
+      text-align: right;
+      min-width: 150px;
+    }
+
+    .score-title {
+      font-size: 10px;
+      letter-spacing: 0.14em;
+      color: #9ec4f8;
+      font-weight: 700;
+    }
+
+    #score-val {
+      font-size: 28px;
+      font-weight: 800;
+      font-variant-numeric: tabular-nums;
+      line-height: 1.15;
+    }
+
+    #combo-val {
+      font-size: 12px;
+      color: #ffd166;
+      font-weight: 700;
+      min-height: 17px;
+    }
+
+    #gates-val {
+      font-size: 12px;
+      color: #c7dcf7;
+      margin-top: 2px;
+    }
 
     /* Center Toast (Air / Gate / Carve) */
     #callout {
-      position: fixed; left: 50%; top: 22%; transform: translate(-50%, -10px);
-      font-size: 20px; font-weight: 800; letter-spacing: 0.08em;
-      color: #fff; text-shadow: 0 3px 16px rgba(0, 120, 255, 0.7), 0 1px 4px rgba(0, 0, 0, 0.7);
-      opacity: 0; transition: opacity 0.25s, transform 0.25s; pointer-events: none; text-align: center;
+      position: fixed;
+      left: 50%;
+      top: 22%;
+      transform: translate(-50%, -10px);
+      font-size: 20px;
+      font-weight: 800;
+      letter-spacing: 0.08em;
+      color: #fff;
+      text-shadow: 0 3px 16px rgba(0, 120, 255, 0.7), 0 1px 4px rgba(0, 0, 0, 0.7);
+      opacity: 0;
+      transition: opacity 0.25s, transform 0.25s;
+      pointer-events: none;
+      text-align: center;
     }
-    #callout.on { opacity: 1; transform: translate(-50%, 0); }
+
+    #callout.on {
+      opacity: 1;
+      transform: translate(-50%, 0);
+    }
 
     /* Bottom Controls & Toolbar */
-    .bottom-row { display: flex; justify-content: space-between; align-items: flex-end; gap: 12px; flex-wrap: wrap; }
-    .controls-hint { font-size: 12px; line-height: 1.75; color: #d9e9ff; }
+    .bottom-row {
+      display: flex;
+      justify-content: space-between;
+      align-items: flex-end;
+      gap: 12px;
+      flex-wrap: wrap;
+    }
+
+    .controls-hint {
+      font-size: 12px;
+      line-height: 1.75;
+      color: #d9e9ff;
+    }
+
     .k {
-      display: inline-block; padding: 1px 6px; border-radius: 5px; font-size: 11px; font-weight: 700;
-      background: rgba(255, 255, 255, 0.16); border: 1px solid rgba(255, 255, 255, 0.28); color: #fff; margin-right: 3px;
+      display: inline-block;
+      padding: 1px 6px;
+      border-radius: 5px;
+      font-size: 11px;
+      font-weight: 700;
+      background: rgba(255, 255, 255, 0.16);
+      border: 1px solid rgba(255, 255, 255, 0.28);
+      color: #fff;
+      margin-right: 3px;
     }
-    .toolbar { display: flex; gap: 8px; flex-wrap: wrap; pointer-events: auto; }
+
+    .toolbar {
+      display: flex;
+      gap: 8px;
+      flex-wrap: wrap;
+      pointer-events: auto;
+    }
+
     .tbtn {
-      padding: 8px 13px; border-radius: 10px; font-size: 12px; font-weight: 700; cursor: pointer;
-      color: #eef5ff; background: rgba(12, 24, 46, 0.68); border: 1px solid rgba(255, 255, 255, 0.24);
-      backdrop-filter: blur(8px); transition: background 0.15s, border-color 0.15s, transform 0.12s;
+      padding: 8px 13px;
+      border-radius: 10px;
+      font-size: 12px;
+      font-weight: 700;
+      cursor: pointer;
+      color: #eef5ff;
+      background: rgba(12, 24, 46, 0.68);
+      border: 1px solid rgba(255, 255, 255, 0.24);
+      backdrop-filter: blur(8px);
+      transition: background 0.15s, border-color 0.15s, transform 0.12s;
     }
-    .tbtn:hover { background: rgba(52, 124, 246, 0.45); border-color: rgba(160, 210, 255, 0.7); transform: translateY(-1px); }
-    .tbtn.active { background: rgba(67, 217, 200, 0.28); border-color: #43d9c8; color: #fff; }
+
+    .tbtn:hover {
+      background: rgba(52, 124, 246, 0.45);
+      border-color: rgba(160, 210, 255, 0.7);
+      transform: translateY(-1px);
+    }
+
+    .tbtn.active {
+      background: rgba(67, 217, 200, 0.28);
+      border-color: #43d9c8;
+      color: #fff;
+    }
 
     /* Open GLB City Drawer */
     #glb-panel {
-      position: fixed; right: 20px; bottom: 68px; width: min(360px, calc(100vw - 40px));
-      max-height: calc(100vh - 110px); overflow-y: auto;
-      display: none; pointer-events: auto; z-index: 15;
-      background: rgba(10, 20, 38, 0.9); border: 1px solid rgba(158, 196, 248, 0.32);
-      border-radius: 16px; padding: 15px 16px; backdrop-filter: blur(12px);
-      box-shadow: 0 18px 42px rgba(0, 0, 0, 0.48); color: #eef5ff;
+      position: fixed;
+      right: 20px;
+      bottom: 68px;
+      width: min(360px, calc(100vw - 40px));
+      max-height: calc(100vh - 110px);
+      overflow-y: auto;
+      display: none;
+      pointer-events: auto;
+      z-index: 15;
+      background: rgba(10, 20, 38, 0.9);
+      border: 1px solid rgba(158, 196, 248, 0.32);
+      border-radius: 16px;
+      padding: 15px 16px;
+      backdrop-filter: blur(12px);
+      box-shadow: 0 18px 42px rgba(0, 0, 0, 0.48);
+      color: #eef5ff;
     }
-    #glb-panel.open { display: block; }
-    .gp-head { display: flex; justify-content: space-between; align-items: center; margin-bottom: 10px; }
-    .gp-head h3 { font-size: 14px; font-weight: 800; letter-spacing: 0.05em; color: #7ce8ff; }
-    .gp-close { background: none; border: none; color: #9ec4f8; font-size: 18px; cursor: pointer; padding: 2px 6px; }
-    .gp-sec { margin-top: 11px; padding-top: 10px; border-top: 1px solid rgba(255, 255, 255, 0.12); }
-    .gp-sec:first-of-type { margin-top: 0; padding-top: 0; border-top: none; }
-    .gp-lbl { font-size: 11px; font-weight: 700; letter-spacing: 0.06em; color: #9ec4f8; margin-bottom: 7px; display: block; }
-    .gp-presets { display: grid; gap: 6px; }
-    .gp-city-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 5px; }
+
+    #glb-panel.open {
+      display: block;
+    }
+
+    .gp-head {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      margin-bottom: 10px;
+    }
+
+    .gp-head h3 {
+      font-size: 14px;
+      font-weight: 800;
+      letter-spacing: 0.05em;
+      color: #7ce8ff;
+    }
+
+    .gp-close {
+      background: none;
+      border: none;
+      color: #9ec4f8;
+      font-size: 18px;
+      cursor: pointer;
+      padding: 2px 6px;
+    }
+
+    .gp-sec {
+      margin-top: 11px;
+      padding-top: 10px;
+      border-top: 1px solid rgba(255, 255, 255, 0.12);
+    }
+
+    .gp-sec:first-of-type {
+      margin-top: 0;
+      padding-top: 0;
+      border-top: none;
+    }
+
+    .gp-lbl {
+      font-size: 11px;
+      font-weight: 700;
+      letter-spacing: 0.06em;
+      color: #9ec4f8;
+      margin-bottom: 7px;
+      display: block;
+    }
+
+    .gp-presets {
+      display: grid;
+      gap: 6px;
+    }
+
+    .gp-city-grid {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 5px;
+    }
+
     .gp-city-btn {
-      text-align: left; padding: 7px 9px; border-radius: 9px; cursor: pointer;
-      background: rgba(255, 255, 255, 0.06); border: 1px solid rgba(255, 255, 255, 0.14);
-      color: #eef5ff; font-size: 11px; font-weight: 700; transition: background 0.14s, border-color 0.14s;
+      text-align: left;
+      padding: 7px 9px;
+      border-radius: 9px;
+      cursor: pointer;
+      background: rgba(255, 255, 255, 0.06);
+      border: 1px solid rgba(255, 255, 255, 0.14);
+      color: #eef5ff;
+      font-size: 11px;
+      font-weight: 700;
+      transition: background 0.14s, border-color 0.14s;
     }
-    .gp-city-btn:hover { background: rgba(67, 217, 200, 0.18); border-color: rgba(67, 217, 200, 0.65); }
-    .gp-city-btn.on { background: rgba(67, 217, 200, 0.24); border-color: #43d9c8; }
-    .gp-city-btn small { display: block; font-size: 9.5px; font-weight: 500; color: #9ec0e6; margin-top: 1px; }
-    .gp-city-btn.hilly { border-color: rgba(255, 196, 92, 0.34); background: rgba(255, 196, 92, 0.06); }
-    .gp-city-btn.hilly small { color: #ffd88a; }
-    .gp-city-btn.hilly.on { background: rgba(67, 217, 200, 0.24); border-color: #43d9c8; }
-    .gp-city-btn.world { border-color: rgba(122, 182, 255, 0.36); background: rgba(99, 164, 255, 0.07); }
-    .gp-city-btn.world small { color: #a8d4ff; }
-    .gp-city-btn.world.hilly { border-color: rgba(255, 196, 92, 0.38); }
-    .gp-city-btn.world.hilly small { color: #ffd88a; }
-    .gp-city-btn.world.on { background: rgba(67, 217, 200, 0.24); border-color: #43d9c8; }
+
+    .gp-city-btn:hover {
+      background: rgba(67, 217, 200, 0.18);
+      border-color: rgba(67, 217, 200, 0.65);
+    }
+
+    .gp-city-btn.on {
+      background: rgba(67, 217, 200, 0.24);
+      border-color: #43d9c8;
+    }
+
+    .gp-city-btn small {
+      display: block;
+      font-size: 9.5px;
+      font-weight: 500;
+      color: #9ec0e6;
+      margin-top: 1px;
+    }
+
+    .gp-city-btn.hilly {
+      border-color: rgba(255, 196, 92, 0.34);
+      background: rgba(255, 196, 92, 0.06);
+    }
+
+    .gp-city-btn.hilly small {
+      color: #ffd88a;
+    }
+
+    .gp-city-btn.hilly.on {
+      background: rgba(67, 217, 200, 0.24);
+      border-color: #43d9c8;
+    }
+
+    .gp-city-btn.world {
+      border-color: rgba(122, 182, 255, 0.36);
+      background: rgba(99, 164, 255, 0.07);
+    }
+
+    .gp-city-btn.world small {
+      color: #a8d4ff;
+    }
+
+    .gp-city-btn.world.hilly {
+      border-color: rgba(255, 196, 92, 0.38);
+    }
+
+    .gp-city-btn.world.hilly small {
+      color: #ffd88a;
+    }
+
+    .gp-city-btn.world.on {
+      background: rgba(67, 217, 200, 0.24);
+      border-color: #43d9c8;
+    }
+
     .gp-btn {
-      width: 100%; text-align: left; padding: 9px 11px; border-radius: 10px; cursor: pointer;
-      background: rgba(255, 255, 255, 0.07); border: 1px solid rgba(255, 255, 255, 0.16);
-      color: #f4f8ff; font-size: 12px; font-weight: 700; transition: background 0.14s, border-color 0.14s;
+      width: 100%;
+      text-align: left;
+      padding: 9px 11px;
+      border-radius: 10px;
+      cursor: pointer;
+      background: rgba(255, 255, 255, 0.07);
+      border: 1px solid rgba(255, 255, 255, 0.16);
+      color: #f4f8ff;
+      font-size: 12px;
+      font-weight: 700;
+      transition: background 0.14s, border-color 0.14s;
     }
-    .gp-btn:hover { background: rgba(67, 217, 200, 0.18); border-color: rgba(67, 217, 200, 0.65); }
-    .gp-btn.on { background: rgba(67, 217, 200, 0.24); border-color: #43d9c8; }
-    .gp-btn small { display: block; font-size: 10px; font-weight: 500; color: #b2cae8; margin-top: 2px; }
-    .gp-url-row { display: flex; gap: 6px; margin-top: 6px; }
+
+    .gp-btn:hover {
+      background: rgba(67, 217, 200, 0.18);
+      border-color: rgba(67, 217, 200, 0.65);
+    }
+
+    .gp-btn.on {
+      background: rgba(67, 217, 200, 0.24);
+      border-color: #43d9c8;
+    }
+
+    .gp-btn small {
+      display: block;
+      font-size: 10px;
+      font-weight: 500;
+      color: #b2cae8;
+      margin-top: 2px;
+    }
+
+    .gp-url-row {
+      display: flex;
+      gap: 6px;
+      margin-top: 6px;
+    }
+
     .gp-url-row input {
-      flex: 1; min-width: 0; padding: 7px 9px; border-radius: 8px; font-size: 11px;
-      background: rgba(255, 255, 255, 0.08); border: 1px solid rgba(255, 255, 255, 0.22); color: #fff;
+      flex: 1;
+      min-width: 0;
+      padding: 7px 9px;
+      border-radius: 8px;
+      font-size: 11px;
+      background: rgba(255, 255, 255, 0.08);
+      border: 1px solid rgba(255, 255, 255, 0.22);
+      color: #fff;
     }
-    .gp-url-row button, .gp-mini {
-      padding: 7px 10px; border-radius: 8px; font-size: 11px; font-weight: 700; cursor: pointer;
-      background: rgba(99, 164, 255, 0.28); border: 1px solid rgba(158, 196, 248, 0.45); color: #fff;
+
+    .gp-url-row button,
+    .gp-mini {
+      padding: 7px 10px;
+      border-radius: 8px;
+      font-size: 11px;
+      font-weight: 700;
+      cursor: pointer;
+      background: rgba(99, 164, 255, 0.28);
+      border: 1px solid rgba(158, 196, 248, 0.45);
+      color: #fff;
     }
-    .gp-url-row button:hover, .gp-mini:hover { background: rgba(99, 164, 255, 0.48); }
-    .gp-row { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-top: 7px; font-size: 11px; color: #c7dcf7; }
-    .gp-row input[type="range"] { flex: 1; accent-color: #43d9c8; }
-    #glb-status { font-size: 11px; color: #ffd166; margin-top: 8px; line-height: 1.5; min-height: 16px; }
-    .gp-credit { font-size: 10px; color: #8da9cd; margin-top: 8px; line-height: 1.5; }
+
+    .gp-url-row button:hover,
+    .gp-mini:hover {
+      background: rgba(99, 164, 255, 0.48);
+    }
+
+    .gp-row {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      margin-top: 7px;
+      font-size: 11px;
+      color: #c7dcf7;
+    }
+
+    .gp-row input[type="range"] {
+      flex: 1;
+      accent-color: #43d9c8;
+    }
+
+    #glb-status {
+      font-size: 11px;
+      color: #ffd166;
+      margin-top: 8px;
+      line-height: 1.5;
+      min-height: 16px;
+    }
+
+    .gp-credit {
+      font-size: 10px;
+      color: #8da9cd;
+      margin-top: 8px;
+      line-height: 1.5;
+    }
+
     #drop-overlay {
-      position: fixed; inset: 0; display: none; align-items: center; justify-content: center;
-      background: rgba(10, 30, 60, 0.72); border: 3px dashed #43d9c8; z-index: 30;
-      font-size: 20px; font-weight: 800; color: #fff; pointer-events: none;
+      position: fixed;
+      inset: 0;
+      display: none;
+      align-items: center;
+      justify-content: center;
+      background: rgba(10, 30, 60, 0.72);
+      border: 3px dashed #43d9c8;
+      z-index: 30;
+      font-size: 20px;
+      font-weight: 800;
+      color: #fff;
+      pointer-events: none;
     }
-    #drop-overlay.on { display: flex; }
+
+    #drop-overlay.on {
+      display: flex;
+    }
 
     /* Finish Overlay */
     #finish-modal {
-      position: fixed; inset: 0; display: none; align-items: center; justify-content: center;
-      background: rgba(6, 14, 28, 0.65); backdrop-filter: blur(8px); pointer-events: auto; z-index: 20;
+      position: fixed;
+      inset: 0;
+      display: none;
+      align-items: center;
+      justify-content: center;
+      background: rgba(6, 14, 28, 0.65);
+      backdrop-filter: blur(8px);
+      pointer-events: auto;
+      z-index: 20;
     }
-    #finish-modal.open { display: flex; }
+
+    #finish-modal.open {
+      display: flex;
+    }
+
     .finish-card {
-      width: min(420px, 90vw); padding: 26px 24px; border-radius: 18px; text-align: center;
-      background: rgba(12, 24, 46, 0.92); border: 1px solid rgba(158, 196, 248, 0.35);
+      width: min(420px, 90vw);
+      padding: 26px 24px;
+      border-radius: 18px;
+      text-align: center;
+      background: rgba(12, 24, 46, 0.92);
+      border: 1px solid rgba(158, 196, 248, 0.35);
       box-shadow: 0 20px 50px rgba(0, 0, 0, 0.5);
     }
-    .finish-card h2 { font-size: 24px; letter-spacing: 0.06em; margin-bottom: 6px; color: #7ce8ff; }
-    .finish-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin: 18px 0 22px; }
-    .f-stat { background: rgba(255, 255, 255, 0.06); border: 1px solid rgba(255, 255, 255, 0.1); border-radius: 12px; padding: 10px; }
-    .f-stat span { display: block; font-size: 11px; color: #9ec4f8; }
-    .f-stat b { font-size: 22px; font-weight: 800; color: #fff; font-variant-numeric: tabular-nums; }
+
+    .finish-card h2 {
+      font-size: 24px;
+      letter-spacing: 0.06em;
+      margin-bottom: 6px;
+      color: #7ce8ff;
+    }
+
+    .finish-grid {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 10px;
+      margin: 18px 0 22px;
+    }
+
+    .f-stat {
+      background: rgba(255, 255, 255, 0.06);
+      border: 1px solid rgba(255, 255, 255, 0.1);
+      border-radius: 12px;
+      padding: 10px;
+    }
+
+    .f-stat span {
+      display: block;
+      font-size: 11px;
+      color: #9ec4f8;
+    }
+
+    .f-stat b {
+      font-size: 22px;
+      font-weight: 800;
+      color: #fff;
+      font-variant-numeric: tabular-nums;
+    }
+
     .finish-btn {
-      width: 100%; padding: 13px; border: none; border-radius: 12px; font-size: 15px; font-weight: 800; cursor: pointer;
-      color: #061426; background: linear-gradient(135deg, #54e8d5, #7ab6ff);
+      width: 100%;
+      padding: 13px;
+      border: none;
+      border-radius: 12px;
+      font-size: 15px;
+      font-weight: 800;
+      cursor: pointer;
+      color: #061426;
+      background: linear-gradient(135deg, #54e8d5, #7ab6ff);
     }
 
     /* Mobile Touch Controls */
     #touch-pad {
-      position: fixed; left: 14px; right: 14px; bottom: 16px;
-      display: none; justify-content: space-between; align-items: flex-end; pointer-events: none; z-index: 10;
+      position: fixed;
+      left: 14px;
+      right: 14px;
+      bottom: 16px;
+      display: none;
+      justify-content: space-between;
+      align-items: flex-end;
+      pointer-events: none;
+      z-index: 10;
     }
-    .touch-group { display: flex; gap: 10px; pointer-events: auto; }
+
+    .touch-group {
+      display: flex;
+      gap: 10px;
+      pointer-events: auto;
+    }
+
     .touch-btn {
-      width: 58px; height: 58px; border-radius: 50%; border: 1px solid rgba(255,255,255,0.32);
-      background: rgba(10, 22, 42, 0.56); color: #fff; font-size: 18px; font-weight: 800;
-      backdrop-filter: blur(6px); touch-action: none;
+      width: 58px;
+      height: 58px;
+      border-radius: 50%;
+      border: 1px solid rgba(255, 255, 255, 0.32);
+      background: rgba(10, 22, 42, 0.56);
+      color: #fff;
+      font-size: 18px;
+      font-weight: 800;
+      backdrop-filter: blur(6px);
+      touch-action: none;
     }
-    .touch-btn.pressed { background: rgba(67, 217, 200, 0.48); border-color: #43d9c8; }
+
+    .touch-btn.pressed {
+      background: rgba(67, 217, 200, 0.48);
+      border-color: #43d9c8;
+    }
+
     @media (pointer: coarse) {
-      #touch-pad { display: flex; }
-      .controls-hint { display: none; }
-      #hud { padding-bottom: 88px; }
+      #touch-pad {
+        display: flex;
+      }
+
+      .controls-hint {
+        display: none;
+      }
+
+      #hud {
+        padding-bottom: 88px;
+      }
     }
+
     @media (max-width: 640px) {
-      #speed-val { font-size: 32px; }
-      .panel { padding: 10px 12px; }
-      .controls-hint { font-size: 11px; }
+      #speed-val {
+        font-size: 32px;
+      }
+
+      .panel {
+        padding: 10px 12px;
+      }
+
+      .controls-hint {
+        font-size: 11px;
+      }
     }
+
     #speed-fx {
-      position: fixed; inset: 0; width: 100%; height: 100%;
-      pointer-events: none; z-index: 6; mix-blend-mode: screen;
+      position: fixed;
+      inset: 0;
+      width: 100%;
+      height: 100%;
+      pointer-events: none;
+      z-index: 6;
+      mix-blend-mode: screen;
     }
   </style>
 </head>
+
 <body>
   <canvas id="speed-fx"></canvas>
   <div id="hud">
@@ -237,10 +724,12 @@ AIのアプローチ:
 
     <div class="bottom-row">
       <div class="panel controls-hint" id="hint-panel">
-        <div><span class="k">A</span><span class="k">D</span> / <span class="k">←</span><span class="k">→</span> カービングターン（空中スピン）</div>
+        <div><span class="k">A</span><span class="k">D</span> / <span class="k">←</span><span class="k">→</span>
+          カービングターン（空中スピン）</div>
         <div><span class="k">W</span> / <span class="k">↑</span> 前進スケーティング・クラウチング加速</div>
         <div><span class="k">S</span> / <span class="k">↓</span> ブレーキ（停止・低速時は後ろ漕ぎ）</div>
-        <div><span class="k">Space</span> / <span class="k">J</span> ジャンプ（車・建物・屋上への飛び乗り可）　<span class="k">B</span> スキー/スノボ　<span class="k">T</span> 時間帯　<span class="k">C</span> 視点　<span class="k">R</span> 復帰</div>
+        <div><span class="k">Space</span> / <span class="k">J</span> ジャンプ（車・建物・屋上への飛び乗り可）　<span class="k">B</span>
+          スキー/スノボ　<span class="k">T</span> 時間帯　<span class="k">C</span> 視点　<span class="k">R</span> 復帰</div>
       </div>
       <div class="toolbar">
         <button class="tbtn" id="gear-btn">GEAR: SKI</button>
@@ -266,9 +755,12 @@ AIのアプローチ:
       <span class="gp-lbl">スキー場＆3D坂の街ワールド</span>
       <div class="gp-presets">
         <button class="gp-btn on" id="preset-default">アルパイン大通り（標準ゲレンデ）<small>全長4,800mのスラローム＆キッカーコース</small></button>
-        <button class="gp-btn" id="preset-resort">アルパイン・スキーリゾート（CC0 GLB＋山岳＆リフト）<small>標高差225mの3D山岳ゲレンデ・稼働チェアリフト・雪ロッジ＆松林</small></button>
-        <button class="gp-btn" id="preset-slope-town">坂の港町・函館/小樽風（3D急坂シティ・標高差115m）<small>海へ一直線に下る3本の急坂大通り・段々屋上ジャンプ・坂道交通＆赤レンガ港湾</small></button>
-        <button class="gp-btn" id="preset-kenney">Kenney CC0 3Dシティ街区（平坦・街区モデル）<small>交差する通り・噴水広場・建物への飛び乗り＆屋上ドロップ</small></button>
+        <button class="gp-btn" id="preset-resort">アルパイン・スキーリゾート（CC0
+          GLB＋山岳＆リフト）<small>標高差225mの3D山岳ゲレンデ・稼働チェアリフト・雪ロッジ＆松林</small></button>
+        <button class="gp-btn"
+          id="preset-slope-town">坂の港町・函館/小樽風（3D急坂シティ・標高差115m）<small>海へ一直線に下る3本の急坂大通り・段々屋上ジャンプ・坂道交通＆赤レンガ港湾</small></button>
+        <button class="gp-btn" id="preset-kenney">Kenney CC0
+          3Dシティ街区（平坦・街区モデル）<small>交差する通り・噴水広場・建物への飛び乗り＆屋上ドロップ</small></button>
       </div>
     </div>
     <div class="gp-sec">
@@ -285,7 +777,8 @@ AIのアプローチ:
     </div>
     <div class="gp-sec">
       <span class="gp-lbl">任意のオープン .glb の中を滑る（Draco / Meshopt対応）</span>
-      <button class="gp-btn" id="load-btn">ローカル .glb / .gltf を選ぶ（ドラッグ＆ドロップ可）<small>自動で雪を積もらせ、メッシュ当たり判定で街の中を直接滑走</small></button>
+      <button class="gp-btn" id="load-btn">ローカル .glb / .gltf
+        を選ぶ（ドラッグ＆ドロップ可）<small>自動で雪を積もらせ、メッシュ当たり判定で街の中を直接滑走</small></button>
       <div class="gp-url-row">
         <input type="url" id="glb-url" placeholder="https://.../city.glb (CORS許可URL)">
         <button id="glb-url-btn">URL読込</button>
@@ -316,7 +809,8 @@ AIのアプローチ:
       </div>
     </div>
     <div id="glb-status"></div>
-    <div class="gp-credit">収録・オンデマンド: OpenStreetMap / OSM Buildings (ODbL) ・ AWS Terrain Tiles (Mapzen DEM) ・ MLIT Project PLATEAU 各自治体 (CC BY 4.0) ・ Kenney Kits (CC0 1.0)</div>
+    <div class="gp-credit">収録・オンデマンド: OpenStreetMap / OSM Buildings (ODbL) ・ AWS Terrain Tiles (Mapzen DEM) ・ MLIT
+      Project PLATEAU 各自治体 (CC BY 4.0) ・ Kenney Kits (CC0 1.0)</div>
   </div>
 
   <div id="drop-overlay">.glb / .gltf ファイルをドロップして都市を読み込む</div>
@@ -1125,12 +1619,12 @@ AIのアプローチ:
         const arx = a.x + sideX * wA, arz = a.z + sideZ * wA;
         const blx = b.x - sideX * wB, blz = b.z - sideZ * wB;
         const brx = b.x + sideX * wB, brz = b.z + sideZ * wB;
-        scarfPosArr[o] = alx; scarfPosArr[o+1] = a.y; scarfPosArr[o+2] = alz;
-        scarfPosArr[o+3] = arx; scarfPosArr[o+4] = a.y; scarfPosArr[o+5] = arz;
-        scarfPosArr[o+6] = brx; scarfPosArr[o+7] = b.y; scarfPosArr[o+8] = brz;
-        scarfPosArr[o+9] = alx; scarfPosArr[o+10] = a.y; scarfPosArr[o+11] = alz;
-        scarfPosArr[o+12] = brx; scarfPosArr[o+13] = b.y; scarfPosArr[o+14] = brz;
-        scarfPosArr[o+15] = blx; scarfPosArr[o+16] = b.y; scarfPosArr[o+17] = blz;
+        scarfPosArr[o] = alx; scarfPosArr[o + 1] = a.y; scarfPosArr[o + 2] = alz;
+        scarfPosArr[o + 3] = arx; scarfPosArr[o + 4] = a.y; scarfPosArr[o + 5] = arz;
+        scarfPosArr[o + 6] = brx; scarfPosArr[o + 7] = b.y; scarfPosArr[o + 8] = brz;
+        scarfPosArr[o + 9] = alx; scarfPosArr[o + 10] = a.y; scarfPosArr[o + 11] = alz;
+        scarfPosArr[o + 12] = brx; scarfPosArr[o + 13] = b.y; scarfPosArr[o + 14] = brz;
+        scarfPosArr[o + 15] = blx; scarfPosArr[o + 16] = b.y; scarfPosArr[o + 17] = blz;
       }
       scarfGeo.attributes.position.needsUpdate = true;
       scarfGeo.computeVertexNormals();
@@ -1274,7 +1768,7 @@ AIのアプローチ:
     const SNOWFALL_COUNT = 550;
     const snowfallPos = new Float32Array(SNOWFALL_COUNT * 3);
     for (let i = 0; i < SNOWFALL_COUNT; i++) {
-      snowfallPos[i * 3]     = (Math.random() - 0.5) * 90;
+      snowfallPos[i * 3] = (Math.random() - 0.5) * 90;
       snowfallPos[i * 3 + 1] = Math.random() * 34;
       snowfallPos[i * 3 + 2] = (Math.random() - 0.5) * 90;
     }
@@ -1306,7 +1800,7 @@ AIのアプローチ:
       for (let i = 0; i < count; i++) {
         const idx = sprayCursor;
         sprayCursor = (sprayCursor + 1) % SPRAY_MAX;
-        sprayPositions[idx * 3]     = x + (Math.random() - 0.5) * 0.45;
+        sprayPositions[idx * 3] = x + (Math.random() - 0.5) * 0.45;
         sprayPositions[idx * 3 + 1] = y + 0.08 + Math.random() * 0.22;
         sprayPositions[idx * 3 + 2] = z + (Math.random() - 0.5) * 0.45;
         sprayVel[idx].set(
@@ -1331,7 +1825,7 @@ AIのアプローチ:
         sprayVel[i].x *= drag;
         sprayVel[i].z *= drag;
         sprayVel[i].y -= 7.5 * dt;
-        sprayPositions[i * 3]     += sprayVel[i].x * dt;
+        sprayPositions[i * 3] += sprayVel[i].x * dt;
         sprayPositions[i * 3 + 1] = Math.max(0.05, sprayPositions[i * 3 + 1] + sprayVel[i].y * dt);
         sprayPositions[i * 3 + 2] += sprayVel[i].z * dt;
       }
@@ -1376,7 +1870,7 @@ AIのアプローチ:
         windGain.gain.value = 0;
         windSrc.connect(windFilter).connect(windGain).connect(audioCtx.destination);
         windSrc.start();
-      } catch (e) {}
+      } catch (e) { }
     }
 
     function playTone(freq, dur, vol = 0.08, type = 'triangle', freqEnd = freq) {
@@ -1595,7 +2089,7 @@ AIのアプローチ:
       renderer.setPixelRatio(Math.min(window.devicePixelRatio, enabled ? 2.5 : 1.25));
       const b = enabled ? 85 : 140;
       sun.shadow.camera.left = -b; sun.shadow.camera.right = b;
-      sun.shadow.camera.top = b;   sun.shadow.camera.bottom = -b;
+      sun.shadow.camera.top = b; sun.shadow.camera.bottom = -b;
       sun.shadow.camera.updateProjectionMatrix();
       scene.traverse(c => {
         if (!c.isMesh || !c.material) return;
@@ -1865,7 +2359,7 @@ AIのアプローチ:
           triData[off] = va.x; triData[off + 1] = va.y; triData[off + 2] = va.z;
           triData[off + 3] = vb.x; triData[off + 4] = vb.y; triData[off + 5] = vb.z;
           triData[off + 6] = vc.x; triData[off + 7] = vc.y; triData[off + 8] = vc.z;
-          triData[off + 9] = n.x;  triData[off + 10] = n.y; triData[off + 11] = n.z;
+          triData[off + 9] = n.x; triData[off + 10] = n.y; triData[off + 11] = n.z;
 
           let fl = 0;
           if (isGroundLayer) fl |= 1;
@@ -2262,25 +2756,25 @@ AIのアプローチ:
 
     const PLATEAU_CITIES = [
       // Verified steep real-terrain Japanese hilly cities (hilltop-downhill auto-spawn, natural 0-2° tilt!)
-      { id: 'yokohama-53391439', name: '横浜・野毛坂/野毛山',     sub: '急坂49m ・ DL 1.4MB', local: false, tilt: 0, hilly: true },
+      { id: 'yokohama-53391439', name: '横浜・野毛坂/野毛山', sub: '急坂49m ・ DL 1.4MB', local: false, tilt: 0, hilly: true },
       { id: 'yokohama-53391522', name: '横浜・山手/港の見える丘', sub: '急坂40m ・ DL 0.8MB', local: false, tilt: 0, hilly: true },
-      { id: 'yokohama-53391449', name: '横浜・紅葉坂/桜木町西',   sub: '急坂38m ・ DL 1.4MB', local: false, tilt: 0, hilly: true },
-      { id: 'sapporo-64414265',  name: '札幌・円山/大倉山麓',     sub: '標高差153m ・ DL 0.7MB', local: false, tilt: 0, hilly: true },
-      { id: 'tokyo-53393588',    name: '東京・麻布/けやき坂',     sub: '急坂31m・LOD2 ・ 1.4MB', local: false, tilt: 0, hilly: true },
-      { id: 'tokyo-53394620',    name: '東京・お茶の水/駿河台',   sub: '急坂34m・LOD2 ・ 0.6MB', local: false, tilt: 0, hilly: true },
-      { id: 'tokyo-53394549',    name: '東京・神楽坂/市ヶ谷',     sub: '急坂28m ・ DL 0.8MB', local: false, tilt: 0, hilly: true },
-      { id: 'tokyo-53393567',    name: '東京・目黒権之助坂',      sub: '急坂29m ・ DL 0.8MB', local: false, tilt: 0, hilly: true },
-      { id: 'tokyo-53393596',    name: '東京・渋谷〜表参道',      sub: '同梱・坂22m・LOD2',   local: true,  tilt: 2, hilly: true },
-      { id: 'tokyo-53393599',    name: '東京・六本木/東京タワー', sub: '坂23m・LOD2 ・ 3.0MB', local: false, tilt: 2, hilly: true },
+      { id: 'yokohama-53391449', name: '横浜・紅葉坂/桜木町西', sub: '急坂38m ・ DL 1.4MB', local: false, tilt: 0, hilly: true },
+      { id: 'sapporo-64414265', name: '札幌・円山/大倉山麓', sub: '標高差153m ・ DL 0.7MB', local: false, tilt: 0, hilly: true },
+      { id: 'tokyo-53393588', name: '東京・麻布/けやき坂', sub: '急坂31m・LOD2 ・ 1.4MB', local: false, tilt: 0, hilly: true },
+      { id: 'tokyo-53394620', name: '東京・お茶の水/駿河台', sub: '急坂34m・LOD2 ・ 0.6MB', local: false, tilt: 0, hilly: true },
+      { id: 'tokyo-53394549', name: '東京・神楽坂/市ヶ谷', sub: '急坂28m ・ DL 0.8MB', local: false, tilt: 0, hilly: true },
+      { id: 'tokyo-53393567', name: '東京・目黒権之助坂', sub: '急坂29m ・ DL 0.8MB', local: false, tilt: 0, hilly: true },
+      { id: 'tokyo-53393596', name: '東京・渋谷〜表参道', sub: '同梱・坂22m・LOD2', local: true, tilt: 2, hilly: true },
+      { id: 'tokyo-53393599', name: '東京・六本木/東京タワー', sub: '坂23m・LOD2 ・ 3.0MB', local: false, tilt: 2, hilly: true },
       // Major flat landmark districts
-      { id: 'sapporo-64414278',  name: '札幌・大通公園',          sub: '同梱 ・ 3.1MB', local: true,  tilt: 8 },
-      { id: 'tokyo-53394525',    name: '東京・西新宿（都庁）',    sub: 'DL ・ 3.1MB・高層', local: false, tilt: 8 },
-      { id: 'tokyo-53394611',    name: '東京・丸の内〜銀座',      sub: 'DL ・ 3.0MB', local: false, tilt: 8 },
-      { id: 'yokohama-53391540', name: '横浜・みなとみらい',      sub: 'DL ・ 1.5MB', local: false, tilt: 8 },
-      { id: 'osaka-52350349',    name: '大阪・梅田/大阪駅',       sub: 'DL ・ 0.6MB', local: false, tilt: 8 },
-      { id: 'osaka-52350400',    name: '大阪・難波/道頓堀',       sub: 'DL ・ 0.9MB', local: false, tilt: 8 },
-      { id: 'nagoya-52366700',   name: '名古屋・名駅',            sub: 'DL ・ 2.4MB', local: false, tilt: 8 },
-      { id: 'nagoya-52366702',   name: '名古屋・栄',              sub: 'DL ・ 2.2MB', local: false, tilt: 8 }
+      { id: 'sapporo-64414278', name: '札幌・大通公園', sub: '同梱 ・ 3.1MB', local: true, tilt: 8 },
+      { id: 'tokyo-53394525', name: '東京・西新宿（都庁）', sub: 'DL ・ 3.1MB・高層', local: false, tilt: 8 },
+      { id: 'tokyo-53394611', name: '東京・丸の内〜銀座', sub: 'DL ・ 3.0MB', local: false, tilt: 8 },
+      { id: 'yokohama-53391540', name: '横浜・みなとみらい', sub: 'DL ・ 1.5MB', local: false, tilt: 8 },
+      { id: 'osaka-52350349', name: '大阪・梅田/大阪駅', sub: 'DL ・ 0.6MB', local: false, tilt: 8 },
+      { id: 'osaka-52350400', name: '大阪・難波/道頓堀', sub: 'DL ・ 0.9MB', local: false, tilt: 8 },
+      { id: 'nagoya-52366700', name: '名古屋・名駅', sub: 'DL ・ 2.4MB', local: false, tilt: 8 },
+      { id: 'nagoya-52366702', name: '名古屋・栄', sub: 'DL ・ 2.2MB', local: false, tilt: 8 }
     ];
 
     const KENNEY_BUILDINGS = [
@@ -2298,16 +2792,16 @@ AIのアプローチ:
 
     const WORLD_CITIES = [
       // Major international cities: real OpenStreetMap 3D buildings + AWS Terrarium bare-earth DEM terrain!
-      { id: 'world-sf',        name: 'サンフランシスコ・ノブヒル', sub: '実地形急坂52m ・ 米国',   lon: -122.4140, lat:  37.7932, tilt: 0, hilly: true,  palette: [0xe6d7c3, 0xd9c2a7, 0xc7d2df, 0xdcb8a6, 0xb8c4cf] },
-      { id: 'world-nyc',       name: 'ニューヨーク・ミッドタウン', sub: '超高層366m ・ 米国',      lon:  -73.9855, lat:  40.7580, tilt: 8, hilly: false, palette: [0x9fb0c4, 0x8695a8, 0xb9b0a6, 0x6f7f91, 0xc8cfd8] },
-      { id: 'world-montmartre',name: 'パリ・モンマルトルの丘',     sub: '実地形急坂71m ・ 仏国',   lon:    2.3431, lat:  48.8867, tilt: 0, hilly: true,  palette: [0xe5dbc8, 0xdcd0ba, 0xcfc4b0, 0x9aa9b8, 0xe8e0cf] },
-      { id: 'world-paris',     name: 'パリ・エッフェル塔周辺',     sub: '塔330m＆大通り ・ 仏国',  lon:    2.2945, lat:  48.8584, tilt: 7, hilly: false, palette: [0xe6dcc9, 0xd8ccb6, 0xc7bba6, 0x8c7b6b, 0x9aa8b8] },
-      { id: 'world-london',    name: 'ロンドン・シティ',           sub: '歴史街区＋高層 ・ 英国',  lon:   -0.0880, lat:  51.5135, tilt: 8, hilly: false, palette: [0xd6ccb8, 0xb88b76, 0x95a8bc, 0xc8c0b4, 0x7e8f9e] },
-      { id: 'world-hk',        name: '香港・中環/ミッドレベルズ',  sub: '超急坂＆高層416m ・ 香港', lon:  114.1550, lat:  22.2795, tilt: 0, hilly: true,  palette: [0xa6bdd4, 0xc4d0dc, 0x8aa2ba, 0xd8dce2, 0x7d94a8] },
-      { id: 'world-lisbon',    name: 'リスボン・アルファマ急坂',   sub: '実地形急坂82m ・ 欧州',   lon:   -9.1335, lat:  38.7125, tilt: 0, hilly: true,  palette: [0xe8d5b7, 0xe3b896, 0xd99b7c, 0xf0e4cf, 0xc9d6c5] },
-      { id: 'world-seattle',   name: 'シアトル・ダウンタウン坂',   sub: '実地形急坂66m ・ 米国',   lon: -122.3360, lat:  47.6080, tilt: 0, hilly: true,  palette: [0x9eb2c4, 0xb88f7d, 0xc5ccd4, 0x7d92a6, 0xd2c9bc] },
-      { id: 'world-edinburgh', name: 'エディンバラ・旧市街の丘',   sub: '石造りの急坂43m ・ 英国', lon:   -3.1900, lat:  55.9495, tilt: 0, hilly: true,  palette: [0xc4b59d, 0xb3a28a, 0x9c8e7a, 0x7c8691, 0xd2c6b2] },
-      { id: 'world-sydney',    name: 'シドニー・ハーバー/CBD',     sub: '高層309m＋坂 ・ 豪州',    lon:  151.2093, lat: -33.8615, tilt: 2, hilly: true,  palette: [0xcbd8e6, 0xdfd3be, 0xa2b9cf, 0xd2c5ae, 0x8ea6bd] }
+      { id: 'world-sf', name: 'サンフランシスコ・ノブヒル', sub: '実地形急坂52m ・ 米国', lon: -122.4140, lat: 37.7932, tilt: 0, hilly: true, palette: [0xe6d7c3, 0xd9c2a7, 0xc7d2df, 0xdcb8a6, 0xb8c4cf] },
+      { id: 'world-nyc', name: 'ニューヨーク・ミッドタウン', sub: '超高層366m ・ 米国', lon: -73.9855, lat: 40.7580, tilt: 8, hilly: false, palette: [0x9fb0c4, 0x8695a8, 0xb9b0a6, 0x6f7f91, 0xc8cfd8] },
+      { id: 'world-montmartre', name: 'パリ・モンマルトルの丘', sub: '実地形急坂71m ・ 仏国', lon: 2.3431, lat: 48.8867, tilt: 0, hilly: true, palette: [0xe5dbc8, 0xdcd0ba, 0xcfc4b0, 0x9aa9b8, 0xe8e0cf] },
+      { id: 'world-paris', name: 'パリ・エッフェル塔周辺', sub: '塔330m＆大通り ・ 仏国', lon: 2.2945, lat: 48.8584, tilt: 7, hilly: false, palette: [0xe6dcc9, 0xd8ccb6, 0xc7bba6, 0x8c7b6b, 0x9aa8b8] },
+      { id: 'world-london', name: 'ロンドン・シティ', sub: '歴史街区＋高層 ・ 英国', lon: -0.0880, lat: 51.5135, tilt: 8, hilly: false, palette: [0xd6ccb8, 0xb88b76, 0x95a8bc, 0xc8c0b4, 0x7e8f9e] },
+      { id: 'world-hk', name: '香港・中環/ミッドレベルズ', sub: '超急坂＆高層416m ・ 香港', lon: 114.1550, lat: 22.2795, tilt: 0, hilly: true, palette: [0xa6bdd4, 0xc4d0dc, 0x8aa2ba, 0xd8dce2, 0x7d94a8] },
+      { id: 'world-lisbon', name: 'リスボン・アルファマ急坂', sub: '実地形急坂82m ・ 欧州', lon: -9.1335, lat: 38.7125, tilt: 0, hilly: true, palette: [0xe8d5b7, 0xe3b896, 0xd99b7c, 0xf0e4cf, 0xc9d6c5] },
+      { id: 'world-seattle', name: 'シアトル・ダウンタウン坂', sub: '実地形急坂66m ・ 米国', lon: -122.3360, lat: 47.6080, tilt: 0, hilly: true, palette: [0x9eb2c4, 0xb88f7d, 0xc5ccd4, 0x7d92a6, 0xd2c9bc] },
+      { id: 'world-edinburgh', name: 'エディンバラ・旧市街の丘', sub: '石造りの急坂43m ・ 英国', lon: -3.1900, lat: 55.9495, tilt: 0, hilly: true, palette: [0xc4b59d, 0xb3a28a, 0x9c8e7a, 0x7c8691, 0xd2c6b2] },
+      { id: 'world-sydney', name: 'シドニー・ハーバー/CBD', sub: '高層309m＋坂 ・ 豪州', lon: 151.2093, lat: -33.8615, tilt: 2, hilly: true, palette: [0xcbd8e6, 0xdfd3be, 0xa2b9cf, 0xd2c5ae, 0x8ea6bd] }
     ];
 
     const worldCityGrid = document.getElementById('world-city-grid');
@@ -2649,7 +3143,7 @@ AIのアプローチ:
         const dTrail = Math.abs(vx - trailCenter(vz));
         // Crisp bright groomed powder on the trail, subtle icy-blue tint on high valley ridges
         const isTrail = dTrail < 32;
-        colors[i * 3]     = isTrail ? 0.96 : 0.87;
+        colors[i * 3] = isTrail ? 0.96 : 0.87;
         colors[i * 3 + 1] = isTrail ? 0.98 : 0.92;
         colors[i * 3 + 2] = 1.00;
       }
@@ -2778,7 +3272,7 @@ AIのアプローチ:
           void cabRoof;
         }
         buildLodge(trailCenter(630) - 24, 630, 0.4, 5.2);   // Summit Chalet
-        buildLodge(trailCenter(40) + 34,   40, -0.8, 5.5);  // Mid-Mountain Rest House
+        buildLodge(trailCenter(40) + 34, 40, -0.8, 5.5);  // Mid-Mountain Rest House
         buildLodge(trailCenter(-600) - 28, -600, 0.3, 6.2); // Base Village Lodge
 
         // Scatter snow-covered alpine pine forests & mountain boulders flanking the groomed trail
@@ -2830,7 +3324,7 @@ AIのアプローチ:
       showCallout('ALPINE SKI RESORT');
       rebuildTraffic('resort', [
         { x: trailCenter(630) - 18, y: resortHeight(trailCenter(630) - 18, 630), z: 630 },
-        { x: trailCenter(40) + 26,  y: resortHeight(trailCenter(40) + 26, 40),   z: 40 },
+        { x: trailCenter(40) + 26, y: resortHeight(trailCenter(40) + 26, 40), z: 40 },
         { x: trailCenter(-600) - 20, y: resortHeight(trailCenter(-600) - 20, -600), z: -600 }
       ]);
     }
@@ -3473,7 +3967,7 @@ AIのアプローチ:
 
           // Decompose velocity into ski-forward (vLong) and ski-lateral (vLat)
           let vLong = player.vel.x * fwdX + player.vel.y * fwdZ;
-          let vLat  = player.vel.x * rightX + player.vel.y * rightZ;
+          let vLat = player.vel.x * rightX + player.vel.y * rightZ;
 
           // Gently resist unintended backwards slide ONLY when not actively reverse-skating
           if (vLong < 0 && !isReversing) vLong *= Math.exp(-2.8 * dt);
@@ -3633,7 +4127,7 @@ AIのアプローチ:
         if (!glbWorldBox.isEmpty()) {
           const pad = 45;
           if (player.pos.x < glbWorldBox.min.x - pad || player.pos.x > glbWorldBox.max.x + pad ||
-              player.pos.z < glbWorldBox.min.z - pad || player.pos.z > glbWorldBox.max.z + pad) {
+            player.pos.z < glbWorldBox.min.z - pad || player.pos.z > glbWorldBox.max.z + pad) {
             spawnInGlb(preferRoofSpawn);
             showCallout('RETURNED TO CITY');
           }
@@ -3718,7 +4212,7 @@ AIのアプローチ:
           } else {
             const sep = 0.21;
             const hw = 0.075 + player.brakeBlend * 0.08;
-            pushTrackSegment(leftTrack,  player.pos.x - trX * sep, gy, player.pos.z - trZ * sep, trX, trZ, hw);
+            pushTrackSegment(leftTrack, player.pos.x - trX * sep, gy, player.pos.z - trZ * sep, trX, trZ, hw);
             pushTrackSegment(rightTrack, player.pos.x + trX * sep, gy, player.pos.z + trZ * sep, trX, trZ, hw);
           }
         }
@@ -3762,11 +4256,11 @@ AIのアプローチ:
         snowboardGroup.rotation.z = skiRoll;
       } else {
         const skiHalfSep = 0.21 + player.wedgeAngle * 0.55;
-        leftSki.position.x  = -skiHalfSep;
-        rightSki.position.x =  skiHalfSep;
-        leftSki.rotation.y  = -player.wedgeAngle;
-        rightSki.rotation.y =  player.wedgeAngle;
-        leftSki.rotation.z  = skiRoll - player.wedgeAngle * 0.65;
+        leftSki.position.x = -skiHalfSep;
+        rightSki.position.x = skiHalfSep;
+        leftSki.rotation.y = -player.wedgeAngle;
+        rightSki.rotation.y = player.wedgeAngle;
+        leftSki.rotation.z = skiRoll - player.wedgeAngle * 0.65;
         rightSki.rotation.z = skiRoll + player.wedgeAngle * 0.65;
       }
 
@@ -3800,17 +4294,17 @@ AIのアプローチ:
 
         if (player.airborne) {
           // Stylish freestyle Indy/Mute board grab pose in midair!
-          leftArm.shoulder.rotation.x  =  0.75;
+          leftArm.shoulder.rotation.x = 0.75;
           rightArm.shoulder.rotation.x = -0.35;
-          leftArm.shoulder.rotation.z  = -0.25;
-          rightArm.shoulder.rotation.z =  1.05;
+          leftArm.shoulder.rotation.z = -0.25;
+          rightArm.shoulder.rotation.z = 1.05;
         } else {
           // Outstretched snowboarder balance arms (lead left arm forward, rear right arm wide)
           const pumpSwing = (isForwardPoling || isReversing) ? Math.sin(player.skatePhase) * 0.35 : 0;
-          leftArm.shoulder.rotation.x  =  0.18 + pumpSwing;
+          leftArm.shoulder.rotation.x = 0.18 + pumpSwing;
           rightArm.shoulder.rotation.x = -0.18 - pumpSwing;
-          leftArm.shoulder.rotation.z  = -0.78 - Math.abs(player.bankVisual) * 0.32 + player.tuckBlend * 0.42;
-          rightArm.shoulder.rotation.z =  0.78 + Math.abs(player.bankVisual) * 0.32 - player.tuckBlend * 0.42;
+          leftArm.shoulder.rotation.z = -0.78 - Math.abs(player.bankVisual) * 0.32 + player.tuckBlend * 0.42;
+          rightArm.shoulder.rotation.z = 0.78 + Math.abs(player.bankVisual) * 0.32 - player.tuckBlend * 0.42;
         }
       } else {
         // Counter-angulation: torso stays slightly more upright than legs & faces slightly downhill!
@@ -3861,12 +4355,12 @@ AIのアプローチ:
         }
 
         torsoPivot.rotation.x -= torsoPoleBow;
-        leftArm.shoulder.rotation.x  = armPitch;
+        leftArm.shoulder.rotation.x = armPitch;
         rightArm.shoulder.rotation.x = armPitch;
-        leftArm.poleGroup.rotation.x  = poleTilt;
+        leftArm.poleGroup.rotation.x = poleTilt;
         rightArm.poleGroup.rotation.x = poleTilt;
-        leftArm.shoulder.rotation.z  = -0.18 - Math.abs(player.bankVisual) * 0.25 + player.tuckBlend * 0.30;
-        rightArm.shoulder.rotation.z =  0.18 + Math.abs(player.bankVisual) * 0.25 - player.tuckBlend * 0.30;
+        leftArm.shoulder.rotation.z = -0.18 - Math.abs(player.bankVisual) * 0.25 + player.tuckBlend * 0.30;
+        rightArm.shoulder.rotation.z = 0.18 + Math.abs(player.bankVisual) * 0.25 - player.tuckBlend * 0.30;
       }
 
       // --- I. Camera Tracking (360° Free-Follow + Reverse-Safe + Wall-Avoidance in GLB Mode!) ---
@@ -4092,7 +4586,7 @@ AIのアプローチ:
       const coatMat = new THREE.MeshStandardMaterial({ color: coatColors[Math.floor(Math.random() * coatColors.length)], roughness: 0.65 });
 
       const wF = new THREE.Mesh(trBikeWheelGeo, trTireMat); wF.position.set(0, 0.34, -0.58);
-      const wR = new THREE.Mesh(trBikeWheelGeo, trTireMat); wR.position.set(0, 0.34,  0.54);
+      const wR = new THREE.Mesh(trBikeWheelGeo, trTireMat); wR.position.set(0, 0.34, 0.54);
       const bar = new THREE.Mesh(new THREE.BoxGeometry(0.06, 0.07, 1.05), frameMat); bar.position.set(0, 0.68, -0.02);
       const stem = new THREE.Mesh(new THREE.CylinderGeometry(0.03, 0.03, 0.65, 6), frameMat); stem.position.set(0, 0.72, -0.48); stem.rotation.x = 0.25;
       const handle = new THREE.Mesh(new THREE.BoxGeometry(0.56, 0.04, 0.04), trDarkMat); handle.position.set(0, 1.02, -0.44);
@@ -4110,7 +4604,7 @@ AIのアプローチ:
       const legL = new THREE.Mesh(new THREE.CylinderGeometry(0.055, 0.048, 0.54, 6), trDarkMat);
       legL.position.set(-0.14, 0.66, 0.08);
       const legR = new THREE.Mesh(new THREE.CylinderGeometry(0.055, 0.048, 0.54, 6), trDarkMat);
-      legR.position.set( 0.14, 0.66, 0.08);
+      legR.position.set(0.14, 0.66, 0.08);
       g.add(torso, head, hat, legL, legR);
       return { g, wheels: [wF, wR], legL, legR, halfW: 0.48, halfL: 0.95, roofY: 1.6 };
     }
@@ -4128,11 +4622,11 @@ AIのアプローチ:
       const legL = new THREE.Mesh(new THREE.CylinderGeometry(0.055, 0.048, 0.68, 6), trDarkMat);
       legL.position.set(-0.1, 0.36, 0);
       const legR = new THREE.Mesh(new THREE.CylinderGeometry(0.055, 0.048, 0.68, 6), trDarkMat);
-      legR.position.set( 0.1, 0.36, 0);
+      legR.position.set(0.1, 0.36, 0);
       const armL = new THREE.Mesh(new THREE.CylinderGeometry(0.045, 0.04, 0.52, 6), coatMat);
       armL.position.set(-0.24, 1.02, 0);
       const armR = new THREE.Mesh(new THREE.CylinderGeometry(0.045, 0.04, 0.52, 6), coatMat);
-      armR.position.set( 0.24, 1.02, 0);
+      armR.position.set(0.24, 1.02, 0);
       g.add(body, head, beanie, legL, legR, armL, armR);
 
       // ~30% carry winter umbrellas!
@@ -4382,7 +4876,7 @@ AIのアプローチ:
         const dpx = px - a.x, dpz = pz - a.z;
         const distP = Math.hypot(dpx, dpz);
         if (a.type === 'car' && a !== player.ridingCar && Math.abs(py - a.y) < a.roofY - 0.35 &&
-            distP < 12 && (dpx * fX + dpz * fZ) > 0 && Math.abs(dpx * cosA + dpz * sinA) < 2.2) {
+          distP < 12 && (dpx * fX + dpz * fZ) > 0 && Math.abs(dpx * cosA + dpz * sinA) < 2.2) {
           curSpeed *= 0.25;
         }
 
@@ -4471,7 +4965,7 @@ AIのアプローチ:
           a.legR.rotation.x = -Math.sin(a.phase) * 0.55;
         } else if (a.type === 'ped') {
           const sw = Math.sin(a.phase) * 0.55;
-          a.legL.rotation.x = sw;  a.legR.rotation.x = -sw;
+          a.legL.rotation.x = sw; a.legR.rotation.x = -sw;
           a.armL.rotation.x = -sw * 0.8; a.armR.rotation.x = sw * 0.8;
         }
       }
@@ -4512,4 +5006,5 @@ AIのアプローチ:
     animate();
   </script>
 </body>
+
 </html>
