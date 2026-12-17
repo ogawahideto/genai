@@ -3,8 +3,8 @@ param(
     [int]$MaxLines = 300
 )
 
-$dataDir = "C:\Users\hidet\git\genai\genai\santoka\data"
-$outDir = "C:\Users\hidet\git\genai\genai\santoka\extracted"
+$dataDir = Join-Path $PSScriptRoot "data"
+$outDir = Join-Path $PSScriptRoot "extracted"
 
 if (-not (Test-Path $outDir)) {
     New-Item -ItemType Directory -Path $outDir -Force | Out-Null

@@ -1,4 +1,4 @@
-$dataDir = "C:\Users\hidet\git\genai\genai\santoka\data"
+$dataDir = Join-Path $PSScriptRoot "data"
 $files = Get-ChildItem -Path $dataDir -Filter "*.html"
 
 foreach ($file in $files) {
