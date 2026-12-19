@@ -39,7 +39,7 @@ This repository contains a collection of small, self-contained web applications 
 #### [Gravity Game](gravity/) (2025-09-05)
 ゲームアプリケーション
 
-#### [羽子板市 墨入れ勝負 - 浅草の夜に羽根が舞う](hanetsuki-game/) (2026-12-17)
+#### [初春 羽根つき勝負 - 正月の庭で羽根を突く](hanetsuki-game/) (2026-12-19)
 ゲームアプリケーション
 
 #### [ハノイの塔 - 自動解答システム](hanoi-tower/) (2025-09-05)
