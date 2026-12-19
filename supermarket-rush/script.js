@@ -66,15 +66,20 @@
   const racks = [[-3,2],[3,2],[-9,-7],[9,2],[9,-7],[3,-7],[-9,2],[-3,-7]]
     .map(([x,z],i) => ({x,z,w:1.85,d:6,i}));
   const goods = [
-    ['りんご',0,158],['ポテトチップス',1,128],['カップ麺',2,178],['牛乳',4,218],['緑茶',5,98]
-  ].map(([name,id,price]) => ({name,id,price,rack:racks[id]}));
+    ['りんご',0,158],['ポテトチップス',1,128,{name:'ポテトスティック',price:138,color:'#b6420f'}],
+    ['カップ麺',2,178],['牛乳',4,218,{name:'乳飲料',price:198,color:'#2069a1'}],
+    ['緑茶',5,98,{name:'ほうじ茶',price:108,color:'#8b661c'}]
+  ].map(([name,id,price,similar]) => ({name,id,price,similar,rack:racks[id]}));
   const halfPrice=[goods[2],goods[3]];
   const tasting={x:racks[0].x,z:racks[0].z+3};
   const boostSeconds=5, dealSeconds=3;
   const bargainUV=[1260,1820,340,220], halfUV=[1610,1820,210,220], sampleUV=[1830,1820,210,220];
   const dealCount=()=>halfPrice.filter(item=>item.discounted).length;
-  const priceOf=item=>item.discounted?item.price/2:item.price;
-  const raceTime=()=>max(0,elapsed+fee-bonuses*2-dealCount()*dealSeconds);
+  const brakeCost=1, mistakeCost=4;
+  const actual=item=>item.wrong?item.similar:item;
+  const priceOf=item=>item.discounted?item.price/2:actual(item).price;
+  const penalties=()=>fee+stops*brakeCost+mistakes*mistakeCost;
+  const raceTime=()=>max(0,elapsed+penalties()-bonuses*2-dealCount()*dealSeconds);
   const lanes = [-5,0,5].map((x,i) => ({x,z:12.7,i}));
   const obstacles = [...racks, ...lanes.map(l => ({x:l.x+1.12,z:l.z,w:1.02,d:3.1}))];
   const people = [
@@ -128,14 +133,19 @@
     fill(490,1850,720,190,'#fcfaf3');
     print('青森県産  りんご',850,1916,60,670,'#151212');
     print('1個   158 円',850,2022,110,655,'#dc1d26');
-    const labels = [['牛乳','#1553af'],['緑茶','#0a7525'],['ポテト','#c9320b'],['ヌードル','#c81d12']];
+    const labels = [['牛乳','#1553af'],['緑茶','#0a7525'],['ポテトチップス','#c9320b'],['ヌードル','#c81d12']];
     labels.forEach(([name,color],i) => {
       const x=1250+i*200;
-      fill(x,1410,194,392,color);
-      fill(x,1490,194,214,i===2?'#ffdd45':'#fffceb');
-      print(name,x+97,1633,85,186,color);
-      print('RUSH',x+97,1461,34,180);
-      print('おいしさ満点',x+97,1764,36,185);
+      const other=goods.find(g=>g.name===name)?.similar;
+      [ {name,color}, other ].forEach((sku,j)=>{
+        if(!sku) return;
+        const y=1410+j*198;
+        fill(x,y,194,194,sku.color);
+        fill(x,y+40,194,108,i===2?'#ffdd45':'#fffceb');
+        print(sku.name,x+97,y+110,51,186,sku.color);
+        print('RUSH',x+97,y+29,26,180);
+        print('おいしさ満点',x+97,y+179,25,185);
+      });
     });
     fill(...bargainUV,'#ffde17');
     print('毎日がお買得！',1430,1987,116,322,'#cb171b');
@@ -504,7 +514,7 @@
       }
     });
     const sticker=mesh(()=>panel(0,0,.067,.125,.104,0,halfUV));
-    const packages=goods.map(({id})=>mesh(()=>{
+    const packageMesh=({id},similar=false)=>mesh(()=>{
       if(!id) {
         oval(0,.094,0,.103,.1,.103,red,16,12);
         rod([0,.185,0],[.014,.234,0],.009,'#6c3314');
@@ -513,12 +523,22 @@
       }
       const n={1:2,2:3,4:0,5:1}[id];
       const h=[.34,.305,.29,.18][n],w=[.139,.117,.207,.163][n];
-      const uv=[1250+n*200,1410,194,392];
+      const uv=[1250+n*200,similar?1608:1410,194,194];
       box(0,h/2,0,w,h,.127,['#cee8ff','#479c39','#f3b329','#fff5e0'][n]);
       for(const s of [-1,1]) panel(0,h/2,s*.064,w,h,s===1?0:PI,uv);
       if(n===1) oval(0,h,0,.04,.06,.04,'#237542');
       if(n===0) box(0,h+.018,0,w,.042,.022,white);
-    }));
+    });
+    const packages=goods.map(item=>packageMesh(item));
+    const lookalikes=goods.map(item=>item.similar&&packageMesh(item,true));
+    const displays=mesh(()=>{
+      for(const {rack:{x,z},similar} of goods) {
+        if(!similar) continue;
+        box(x,1.12,z-3.1,1.65,.08,.3,white);
+        box(x,1.06,z-3.24,1.65,.07,.025,similar.color);
+        for(const side of [-1,1]) box(x+side*1.02,1.12,z-2.27,.25,.08,1.34,white);
+      }
+    });
     return (cam,p,t)=>{
       gl.viewport(0,0,gl.canvas.width,gl.canvas.height);
       gl.clearColor(.86,.93,.99,1);
@@ -536,6 +556,14 @@
       ground();
       gl.disable(gl.BLEND);
       store();
+      displays();
+      goods.forEach(({rack:{x,z},taken},i)=>{
+        if(taken||!lookalikes[i]) return;
+        for(let j=-2;j<=2;j++) {
+          lookalikes[i](x+j*.28,1.16,z-3.13,PI);
+          for(const side of [-1,1]) lookalikes[i](x+side*1.02,1.16,z-2.27+j*.25,-side*PI/2);
+        }
+      });
       if(!p.sampled) slices(tasting.x,0,tasting.z);
       for(const item of halfPrice) {
         if(item.taken) continue;
@@ -565,10 +593,13 @@
       goods.forEach((item,i)=>{
         if(!item.taken) return;
         const dx=[-.12,.12,-.13,.12,-.04][i],dz=[-.263,-.269,-.038,-.048,.128][i];
-        const hop=max(0,1-(t-item.takenAt)*2.6);
-        const px=x+dx*cos(a)-dz*sin(a),pz=z+dx*sin(a)+dz*cos(a);
-        const py=.56+hop*.68,angle=a+.24*sin(i)+hop*5;
-        packages[i](px,py,pz,angle);
+        const hop=max(0,1-(t-item.takenAt)*2.35);
+        const lateral=dx+item.fromSide*hop*hop*.85;
+        const depth=dz-hop*.44;
+        const px=x+lateral*cos(a)-depth*sin(a),pz=z+lateral*sin(a)+depth*cos(a);
+        const py=.56+hop*.63+.37*sin(PI*hop),angle=a+.24*sin(i)+hop*tau;
+        const drawItem=item.wrong?lookalikes[i]:packages[i];
+        drawItem(px,py,pz,angle);
         if(item.discounted) sticker(px,py+.105,pz,angle);
       });
     };
@@ -580,6 +611,8 @@
   const keys=new Set(), bindings={KeyW:'ArrowUp',KeyS:'ArrowDown',KeyA:'ArrowLeft',KeyD:'ArrowRight'};
   let touch=false,portrait=false,leftInset=0,rightInset=0,topInset=0;
   let draw, mode='home', paused=false, p, elapsed, fee, bonuses, hits, count, message, lane, scan;
+  let stops, mistakes, scanned, lastScan;
+  const bursts=[];
   let w,h,scale,cam,last,movingTime=0,audio,sound=true,noise,volume,beat;
   const bestKey='supermarket-rush-best-v1';
   let best=Infinity;
@@ -671,14 +704,24 @@
   function note(text,color=yellow,duration=1.1) {
     message={text,color,until:elapsed+duration};
   }
+  function celebrate(kind,title,detail,color,side=0) {
+    bursts.push({kind,title,detail,color,side,start:elapsed});
+    if(bursts.length>5) bursts.shift();
+    const chord=kind==='spin'?[659,830,988,1318,1661]:kind==='turn'?[587,880,1175]:[880,1320,1760];
+    chord.forEach((f,i)=>beep(f,.25,i*.062,'triangle',f,.14));
+  }
   function reset() {
     p={x:0,z:9,a:0,v:0,turn:0,spin:0,spinAngle:0,cool:0,impact:0,lock:0,brake:0,skid:0};
-    elapsed=fee=bonuses=hits=count=scan=movingTime=0;
+    elapsed=fee=bonuses=hits=count=scan=movingTime=stops=mistakes=scanned=0;
+    bursts.length=0;
+    lastScan=null;
+    p.stopShock=0;
+    p.pivot=null;
     message=lane=null;
     beat=-1;
     p.sampled=false;
     p.boost=0;
-    goods.forEach(item=>{item.taken=false;item.discounted=false;});
+    goods.forEach(item=>{item.taken=false;item.discounted=false;item.wrong=false;});
     people.forEach((n,i)=>{n.phase=(.15+i*.215)%1.9;});
     lanes.forEach((l,i)=>{
       l.count=[2,3,1][i];
@@ -754,9 +797,11 @@
       try {localStorage.setItem(bestKey,String(best));} catch {}
     }
     const line=(a,b)=>'<div><span>'+a+'</span><span>'+b+'</span></div>';
-    $('details').innerHTML=goods.map(g=>line(g.name+(g.discounted?'　<b>半額</b>':''),'¥'+priceOf(g))).join('')+
+    $('details').innerHTML=goods.map(g=>line(g.wrong?'<em>'+g.name+' → '+actual(g).name+'</em>':g.name+(g.discounted?'　<b>半額</b>':''),'¥'+priceOf(g))).join('')+
       '<p>'+laneNumber(lane)+'　合計 ¥'+goods.reduce((s,g)=>s+priceOf(g),0)+'</p>'+
       line('経過時間',timeString(elapsed))+line('衝突 × '+hits,'＋'+fee+' 秒')+
+      (stops?line('急ブレーキ × '+stops,'＋'+stops*brakeCost+' 秒'):'')+
+      (mistakes?line('<em>取り違え × '+mistakes+'</em>','<em>＋'+mistakes*mistakeCost+' 秒</em>'):'')+
       line('スピン × '+bonuses,'−'+bonuses*2+' 秒')+
       (dealCount()?line('半額シール × '+dealCount(),'−'+dealCount()*dealSeconds+' 秒'):'')+
       '<strong>'+timeString(total)+'</strong><footer>'+(record?'自己ベスト更新！':'ベスト '+timeString(best))+'</footer>';
@@ -773,22 +818,23 @@
     .sort((a,b)=>distance(a.rack)-distance(b.rack))[0];
   const atEnd=(x,z)=>p.z>=z-.35&&hypot(p.x-x,p.z-z)<2.55;
   const onSale=item=>halfPrice.includes(item)&&atEnd(item.rack.x,item.rack.z+3);
+  // The rear section holds a similar product. The prompt and pickup use the same boundary.
+  const atSimilar=item=>!!item.similar&&p.z<item.rack.z-1.6;
+  const selection=item=>atSimilar(item)?item.similar:item;
   const canSample=()=>!p.sampled&&atEnd(tasting.x,tasting.z);
   const closeLane=()=>lanes.find(l=>abs(l.x-p.x)<1.62&&p.z>=7.65&&p.z<13.25);
   function interact() {
     if(mode!=='race'||p.spin>0) return;
     const item=nearby();
     if(item) {
+      item.wrong=atSimilar(item);
       item.discounted=onSale(item);
       item.taken=true;
       item.takenAt=elapsed;
+      item.fromSide=Math.sign((item.rack.x-p.x)*cos(p.a)+(item.rack.z-p.z)*sin(p.a));
       count++;
-      beep(880);beep(1320,.15,.085);
-      if(item.discounted) {
-        beep(1760,.3,.16);
-        note(item.name+' 半額！ ¥'+priceOf(item)+'　−'+dealSeconds+'秒',yellow,1.65);
-      } else if(count===goods.length) note('5品そろった！ レジへ','#79ffcc',2);
-      else note(item.name+'  GET！','#74ffbf');
+      const detail=item.discounted?'半額！  ¥'+priceOf(item)+'   −'+dealSeconds+'秒':count===goods.length?'5品そろった！ レジへ':count+' / 5   カートに追加';
+      celebrate('get',actual(item).name+' GET!',detail,item.discounted?yellow:'#56ffd0',item.fromSide);
     } else if(canSample()) {
       p.sampled=true;
       p.boost=boostSeconds;
@@ -801,6 +847,7 @@
       lane.left=lane.count?min(lane.left,1.7):0;
       p.v=p.turn=0;
       message=null;
+      bursts.length=0;
       controls.hidden=true;
       clearInput();
       size();
@@ -809,12 +856,25 @@
       note(count===goods.length?'レジの列に近づこう':'黄色い目印に近づこう');
     }
   }
+  function emergencyStop() {
+    if(abs(p.v)<.01) return;
+    const speed=abs(p.v);
+    p.v=p.turn=p.skid=p.spin=p.spinAngle=0;
+    p.pivot=null;
+    p.stopShock=.34;
+    stops++;
+    bursts.length=0;
+    note('急ブレーキ！  ＋'+brakeCost+'秒','#ffa849',1);
+    beep(540+speed*48,.24,0,'sawtooth',94,.08);
+    beep(93,.18,.06,'triangle',38,.18);
+  }
   function spin() {
     if(mode!=='race'||p.spin>0) return;
     if(bonuses===3) return note('スピンボーナス獲得済み');
     if(p.cool>0) return note('スピン準備中');
     if(p.v<12/3.6) return note('時速12km以上でスピン');
     p.spin=.94;
+    p.pivot=null;
     p.direction=p.turn<0?-1:1;
     beep(225,.57,0,'triangle',970);
   }
@@ -822,6 +882,7 @@
     if(keys.has(code)||paused||mode!=='race') return;
     keys.add(code);
     if(code==='Space') interact();
+    if(code==='KeyB') emergencyStop();
     if(code==='KeyF') spin();
     if(code==='KeyQ'||code==='KeyE') beep(590,.19,0,'triangle',95);
   }
@@ -838,7 +899,7 @@
       return;
     }
     const code=bindings[e.code]||e.code;
-    if(['ArrowLeft','ArrowRight','ArrowUp','ArrowDown','Space','KeyQ','KeyE','KeyF'].includes(code)) {
+    if(['ArrowLeft','ArrowRight','ArrowUp','ArrowDown','Space','KeyB','KeyQ','KeyE','KeyF'].includes(code)) {
       e.preventDefault();
       if(!e.repeat) press(code);
     }
@@ -924,6 +985,7 @@
     p.impact=.46;
     p.lock=1.15;
     p.spin=p.spinAngle=0;
+    p.pivot=null;
     fee+=cost; hits++;
     beep(143,.29,0,'sawtooth',35);
     note((person?'人と衝突':'接触')+'  ＋'+cost+'秒','#ff8075',1.15);
@@ -979,16 +1041,23 @@
     p.impact=max(0,p.impact-dt);
     p.cool=max(0,p.cool-dt);
     p.boost=max(0,p.boost-dt);
+    p.stopShock=max(0,p.stopShock-dt);
     if(mode==='queue') {
       p.x=mix(p.x,lane.x,dt*5);
       p.a+=Math.atan2(sin(PI-p.a),cos(PI-p.a))*dt*6;
       const target=lane.z-lane.count*.94-lane.slide-.58;
       p.z+=clamp(target-p.z,-3.5*dt,3.5*dt);
       if(!lane.count&&abs(p.z-target)<.09&&abs(p.x-lane.x)<.06) {
-        const done=floor(scan/.35);
         scan+=dt;
-        if(floor(scan/.35)>done) beep(1210,.1);
-        if(scan>=2.03) finish();
+        if(scanned<goods.length&&scan>=(scanned+1)*.45) {
+          lastScan=goods[scanned++];
+          if(lastScan.wrong) {
+            mistakes++;
+            beep(255,.17,0,'square',165,.06);
+            beep(195,.2,.16,'square',130,.06);
+          } else beep(1210,.1);
+        }
+        if(scan>=goods.length*.45+.6) finish();
       }
       return;
     }
@@ -996,6 +1065,9 @@
     const accel=axis('ArrowUp','ArrowDown'), lock=axis('KeyE','KeyQ');
     const steer=axis('ArrowRight','ArrowLeft');
     p.skid=max(0,p.skid-dt);
+    if(keys.has('KeyB')||p.stopShock>.16) return;
+    if(!lock||p.spin) p.pivot=null;
+    else if(p.pivot?.side!==lock) p.pivot={side:lock,start:p.a,fast:abs(p.v)>=3};
     if(p.spin>0) {
       p.spin=max(0,p.spin-dt);
       p.spinAngle=p.direction*tau*(1-p.spin/.94);
@@ -1022,19 +1094,23 @@
     p.x+=sin(p.a)*p.v*dt;p.z-=cos(p.a)*p.v*dt;
     movingTime+=abs(p.v)*dt;
     collide();
+    if(p.pivot?.fast&&(p.a-p.pivot.start)*p.pivot.side>=PI*.42) {
+      p.pivot.fast=false;
+      celebrate('turn','QUICK TURN!',lock<0?'左後輪ロック成功！':'右後輪ロック成功！','#ffda25',lock);
+    }
     if(!p.spin&&p.spinAngle) {
       p.spinAngle=0;
       p.cool=2.7;
       bonuses++;
-      note('ナイススピン！  −2秒','#70ffcc');
-      beep(790);beep(1180,.24,.09);
+      celebrate('spin','360° SPIN!','ナイススピン！  −2秒','#67edff',p.direction);
     }
   }
   function camera() {
     const speed=abs(p.v)/8.7;
     const spinLift=sin(p.spin/.94*PI);
     const a=p.a-p.turn*.023;
-    const eye=1.18+spinLift*.55;
+    const jolt=p.stopShock*sin((.34-p.stopShock)*31);
+    const eye=1.18+spinLift*.55-jolt*.36;
     const x=p.x-sin(a)*eye,z=p.z+cos(a)*eye;
     // Keep the viewpoint out of shelves when turning in tight spaces.
     let back=eye;
@@ -1049,7 +1125,7 @@
       y:1.55+spinLift*.44+speed*sin(movingTime*4)*.011+p.impact*.09*cos(elapsed*64),
       a,aspect:w/h,lens:portrait?min(1.49,(1.42-speed*.16)*w/h):min(1.49,1.62*w/h+.29)-speed*.19,
       roll:-p.turn*.023+p.impact*.11*sin(elapsed*71),
-      pitch:(portrait?-.16:-.223)-spinLift*.106+speed*.028};
+      pitch:(portrait?-.16:-.223)-spinLift*.106+speed*.028-jolt*.29};
   }
   function project(x,y,z) {
     const dx=x-cam.x,dz=z-cam.z,dy=y-cam.y;
@@ -1125,7 +1201,8 @@
       if(!q||q[0]<0||q[0]>w||q[1]<0||q[1]>h||d>14) continue;
       const [sx,sy]=q;
       const s=scale*clamp(7/d,.65,1.12);
-      const name=count===5?laneNumber(r)+'  '+r.count+'人待ち':goods.find(g=>g.rack===r).name;
+      const item=goods.find(g=>g.rack===r);
+      const name=item?selection(item).name:laneNumber(r)+'  '+r.count+'人待ち';
       const width=max(74,name.length*16+24);
       const margin=width*s/2+6;
       ctx.save();
@@ -1143,9 +1220,8 @@
     function marker(x,y,z,text,color) {
       if(hypot(x-p.x,z-p.z)>9||p.z<z-.35) return;
       const q=project(x,y,z);
-      if(!q) return;
+      if(!q||q[0]<0||q[0]>w) return;
       ctx.save();
-      if(q[0]<0||q[0]>w) return;
       ctx.translate(clamp(q[0],52*scale,w-52*scale),q[1]);
       ctx.scale(scale,scale);
       ctx.rotate(-.07);
@@ -1179,11 +1255,87 @@
       }
       ctx.restore();
     }
+    if(p.stopShock>0) {
+      const glow=ctx.createRadialGradient(w/2,h/2,h*.22,w/2,h/2,hypot(w,h)*.5);
+      glow.addColorStop(0,'transparent');
+      glow.addColorStop(1,'rgba(255,120,10,'+p.stopShock*2.3+')');
+      ctx.fillStyle=glow;ctx.fillRect(0,0,w,h);
+    }
+    if(p.spin||p.skid) {
+      ctx.save();
+      ctx.translate(w/2,h*.74);
+      ctx.scale(min(w*.48,h*.69),h*.24);
+      const rotation=p.spin?p.spinAngle:p.brake*(.42-p.skid)*6;
+      ctx.globalAlpha=p.spin?.83:p.skid*1.9;
+      for(let j=0;j<6;j++) {
+        const angle=rotation+j*PI/3;
+        ctx.beginPath();
+        ctx.arc(0,0,.7+j*.045,angle,angle+.71);
+        ctx.strokeStyle=j%2?'#fff':p.spin?'#32efff':'#ffc015';
+        ctx.lineWidth=.013;ctx.stroke();
+      }
+      ctx.restore();
+    }
+  }
+  function showBursts() {
+    while(bursts.length&&elapsed-bursts[0].start>1.08) bursts.shift();
+    for(const b of bursts) {
+      const age=elapsed-b.start, t=min(1,age/.85);
+      const pickup=b.kind==='get';
+      const color=b.color;
+      const s=min(scale,w/425,h/425);
+      ctx.save();
+      ctx.translate(w/2,h*(pickup?.63:.56));
+      ctx.scale(s,s);
+      ctx.globalAlpha=(1-t)*.98;
+      for(let i=0;i<(pickup?28:46);i++) {
+        const a=i*2.39996+b.side*t*.42;
+        const distance=18+(1-(1-t)**3)*(80+(i*83)%220);
+        ctx.save();
+        ctx.translate(cos(a)*distance,sin(a)*distance*.77+115*t*t-79*t);
+        ctx.rotate(a+t*3);
+        ctx.fillStyle=[color,'#fff7e7','#ffb900','#ff456c'][i%4];
+        if(i%3===0) {
+          ctx.beginPath();
+          for(let j=0;j<8;j++) {
+            const r=j%2?3:13;
+            ctx.lineTo(cos(j*PI/4)*r,sin(j*PI/4)*r);
+          }
+          ctx.fill();
+        } else ctx.fillRect(-3,-7,6,14);
+        ctx.restore();
+      }
+      ctx.restore();
+      if(b!==bursts[bursts.length-1]) continue;
+      ctx.save();
+      ctx.translate(w/2,h*(portrait?.465:.32)-age*13*s);
+      const pop=(1+.22*sin(age*24)*Math.exp(-age*6))*s;
+      ctx.scale(pop,pop);
+      ctx.rotate(-.06);
+      ctx.globalAlpha=clamp((1.08-age)*5,0,1);
+      ctx.transform(1,0,-.15,1,0,0);
+      for(let i=0;i<6;i++) {
+        rect(-159-i%3*16,-22+i*9,319+(i*17)%41,5,i%2?color:'#ed1a36',0);
+      }
+      ctx.font='1000 '+(pickup?41:52)+'px "Arial Black",Meiryo,sans-serif';
+      ctx.textAlign='center';ctx.textBaseline='middle';ctx.lineJoin='round';
+      ctx.lineWidth=13;ctx.strokeStyle=navy;ctx.strokeText(b.title,0,3,316);
+      ctx.lineWidth=8;ctx.strokeText(b.title,0,-2,316);
+      const ink=ctx.createLinearGradient(0,-21,0,19);
+      ink.addColorStop(0,'white');ink.addColorStop(.52,'#fff');ink.addColorStop(.53,color);ink.addColorStop(1,color);
+      ctx.fillStyle=ink;ctx.fillText(b.title,0,-2,316);
+      rect(-120,25,240,30,navy,4);
+      label(b.detail,0,41,17,color,'center');
+      ctx.restore();
+    }
   }
   function brakeFlash() {
-    const side=p.brake, s=scale*(w<670?.79:1);
+    const side=p.brake;
+    const landscape=touch&&!portrait;
+    const s=landscape?min(scale,w/1280,h/600):min(scale,w/515);
     ctx.save();
-    ctx.translate(w/2+side*min(w*.29,300*s),h*.665);
+    const offset=landscape?min(w*.159,225*s):min(w*.29,300*s);
+    ctx.translate(w/2+side*offset,h*(landscape?.54:.665));
     ctx.scale(s,s);
     ctx.globalAlpha=min(1,p.skid*7);
     ctx.rotate(-.07);
@@ -1228,6 +1380,7 @@
     const compact=portrait&&h<680;
     const s=touch?min(scale,portrait?min(w/445,h/620):min(.78,h/528)):scale;
     if(mode==='race') targets(topInset+(compact?207:323)*s);
+    if(mode==='race') showBursts();
     ctx.save();
     if(touch) ctx.translate(leftInset-14*s,topInset-14*s);
     ctx.scale(s,s);
@@ -1243,8 +1396,8 @@
       const y=compact?105+i*25:142+i*29, color=g.taken?'#9ceecb':'white';
       rect(26,y-12,26,22,g.taken?'#74ffc8':departments[g.id][2],4);
       label(g.taken?'✓':'0'+(g.id+1),39,y,15,g.taken?navy:'white','center','Arial');
-      label(g.name,61,y,16,color);
-      if(g.taken) rect(60,y-1,ctx.measureText(g.name).width,2,color,0);
+      label(g.taken?actual(g).name:g.name,61,y,16,color);
+      if(g.taken) rect(60,y-1,ctx.measureText(actual(g).name).width,2,color,0);
       if(halfPrice.includes(g)&&(!g.taken||g.discounted)) {
         rect(165,y-11,48,21,'#c21727',4);
         label(g.discounted?'−'+dealSeconds+'秒':'半額',189,y,14,'#fff36b','center');
@@ -1253,11 +1406,12 @@
     if(compact) ctx.translate(0,h/s-349);
     rect(14,301,212,36,glass);
     label(p.cool>0&&bonuses<3?'スピン  '+p.cool.toFixed(1)+'秒':'スピン  '+bonuses+'/3',26,321,15);
-    label('＋'+fee+' 秒',211,321,15,'#ff9585','right');
+    label('＋'+penalties()+' 秒',211,321,15,'#ff9585','right');
     ctx.restore();
     map();
     if(mode==='queue'||mode==='finish') {
-      banner(laneNumber(lane)+'　'+(lane.count?lane.count+'人待ち':scan>0?'会計中　'+min(5,floor(scan/.35))+'/5':'レジへ移動中'),h*.72);
+      banner(laneNumber(lane)+'　'+(lane.count?lane.count+'人待ち':scan>0?'会計中　'+scanned+'/5':'レジへ移動中'),h*.72);
+      if(lastScan) banner(lastScan.wrong?'取り違え！ '+actual(lastScan).name+' ＋'+mistakeCost+'秒':actual(lastScan).name+'  ¥'+priceOf(lastScan),h*.54,lastScan.wrong?'#ff9585':'#71ffcb');
       return;
     }
     ctx.save();
@@ -1284,13 +1438,13 @@
     }
     ctx.restore();
     const item=nearby(), line=closeLane(), sample=!item&&canSample();
-    const action=item?(onSale(item)?'半額の':'')+item.name+'を取る':
+    const action=item?(onSale(item)?'半額の':'')+selection(item).name+'を取る':
       sample?'りんごを試食する':count===5&&line?laneNumber(line)+'に並ぶ（'+line.count+'人待ち）':'';
     const verb=sample?'試食':count===5?'並ぶ':'取る';
     if(actionButton.textContent!==verb) actionButton.textContent=verb;
     actionButton.classList.toggle('ready',!!action&&!p.spin);
     const y=touch?h*(portrait?.66:.61):h*.78;
-    if(p.skid&&!p.spin) brakeFlash();
+    if(p.skid&&!p.spin&&!action) brakeFlash();
     if(p.spin) banner('手放しスピン！',y);
     else if(action) banner((touch?'': 'SPACE　')+action,y,navy,yellow);
     else if(count===5) banner('レジに向かおう',y);
@@ -1301,7 +1455,7 @@
       const k=min(s,(w-358*s)/665);
       ctx.scale(k,k);
       rect(-331,-21,662,42,glass);
-      label('↑ ↓ ← → 走行　　Q / E 急旋回　　F スピン　　Space 取る・並ぶ',0,2,17,'white','center');
+      label('↑ ↓ ← → 走行　 B 急停止　 Q / E 急旋回　 F スピン　 Space 取る・並ぶ',0,2,16,'white','center');
       ctx.restore();
     }
   }
