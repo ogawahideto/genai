@@ -150,6 +150,9 @@
   const raceTime=()=>max(0,elapsed+penalties()-bonuses*2-dealCount()*dealSeconds);
   const lanes = [-5,0,5].map((x,i) => ({x,z:12.7,i}));
   const obstacles = [...racks, ...lanes.map(l => ({x:l.x+1.12,z:l.z,w:1.02,d:3.1}))];
+  const cartLead=1.01, turnSeconds=1.9;
+  // Fixed routes keep the same traffic on every attempt. Leave space for U-turns.
+  const cartRoutes=new Set([0,2,7,9,12,14,18,20]);
   const routes = [
     [-11,7.1,11,7.1,1.05], [11,-2.5,-11,-2.5,1.1],
     [6,5,6,-12,1.25], [-6,-12,-6,5,1.06], [-10,-12,11,-12,.95],
@@ -159,7 +162,10 @@
     [-6.94,5,-6.94,-12,1.05], [6.96,-11,6.96,5,1.22], [-11,7.94,11,7.94,1.26], [11,-1.79,-11,-1.79,.99],
     [-11.15,5,-11.15,-12,1.35], [11.2,-12,11.2,5,1.18],
     [0,-12,0,5,1.32], [-10.9,-11.12,11,-11.12,1.22]
-  ].map(([x,z,u,v,s],i) => ({x,z,u,v,s,i,length:hypot(u-x,v-z)}));
+  ].map(([x,z,u,v,s],i) => {
+    const cart=cartRoutes.has(i), travel=hypot(u-x,v-z)/s;
+    return {x,z,u,v,s,i,cart,heading:Math.atan2(u-x,z-v),travel,period:travel+(cart?turnSeconds:0)};
+  });
 
   // Eight 416px shelf fronts and a separate set of labels for the 3D products.
   const aisleUV=i=>[i%3*416+2,floor(i/3)*416+2,412,412];
@@ -643,7 +649,11 @@
     const ground=mesh(()=>quad([-14,0,-16],[14,0,-16],[14,0,16],[-14,0,16],tile,1,[-6144,0,0,0]));
     const shade=mesh(()=>quad([-.65,.01,-.6],[.65,.01,-.6],[.65,.01,.6],[-.65,.01,.6],navy,1,[-5120,-1024,2048,2048]));
     const skin='#f3bd94';
-    const bodies=['#ef7a56','#71b0dd','#ffd457','#426383','#ca82a1','#168773'].map((col,i)=>mesh(()=>{
+    const shirts=['#ef7a56','#71b0dd','#ffd457','#426383','#ca82a1','#168773'];
+    function body(col,i,pushing) {
+      return mesh(()=>buildBody(col,i,pushing));
+    }
+    function buildBody(col,i,pushing) {
       const hair=i%2?'#34262a':'#543326';
       oval(0,1.1,0,.238,.385,.167,col);
       oval(0,1.33,0,.254,.13,.156,col);
@@ -654,45 +664,51 @@
       for(const s of [-1,1]) {
         oval(s*.15,1.61,0,.03,.04,.03,skin);
         oval(s*.055,1.615,-.145,.012,.021,.012,dark,6,4);
-        rod([s*.204,1.34,0],[s*.285,1.04,-.044],.077,col);
-        rod([s*.285,1.04,-.044],[s*.305,.87,-.23],.052,skin);
-        oval(s*.305,.87,-.228,.057,.075,.054,skin);
+        const elbow=pushing?[s*.274,1.074,-.15]:[s*.285,1.04,-.044];
+        const hand=pushing?[s*.246,1.047,.564-cartLead]:[s*.305,.87,-.23];
+        rod([s*.204,1.34,0],elbow,.077,col);
+        rod(elbow,hand,.052,skin);
+        oval(...hand,.057,.075,.054,skin);
       }
       oval(0,1.571,-.153,.023,.028,.021,skin,6,4);
       if(i===5) {
         box(0,1.21,-.16,.34,.44,.035,white);
         box(0,1.82,0,.33,.08,.33,col);
         panel(0,1.26,-.179,.31,.072,0,[490,1690,720,150]);
-      } else {
+      } else if(!pushing) {
         box(.34,.626,-.22,.29,.224,.42,'#c7323a');
         box(.34,.73,-.22,.32,.033,.446,red);
         for(const s of [-1,1]) rod([.34,.73,-.22+s*.2],[.3,.87,-.22],.012,dark);
       }
-    }));
+    }
+    const bodies=shirts.map((col,i)=>body(col,i,false));
+    const pushers=shirts.slice(0,5).map((col,i)=>body(col,i,true));
     const leg=mesh(()=>{
       rod([0,.88,0],[0,.13,0],.096,'#293751');
       oval(0,.12,-.032,.1,.09,.155,'#372f36',8,4);
       box(0,.056,-.036,.18,.05,.279,white);
     });
-    function person(x,z,a,i,step=0) {
+    function person(x,z,a,i,step=0,pushing=false) {
       shade(x,0,z);
-      bodies[i](x,abs(step)*.12,z,a);
+      if(pushing) pushers[i](x,0,z,a);
+      else bodies[i](x,abs(step)*.12,z,a);
       for(const s of [-1,1]) leg(x+s*(.106*cos(a)-step*sin(a)),0,z+s*(.106*sin(a)+step*cos(a)),a);
     }
 
-    const cart=mesh(()=>{
-      const chrome=(p,q,r=.008)=>rod(p,q,r,steel,8,true);
+    function buildCart(simple) {
+      const stride=simple?2:1;
+      const chrome=(p,q,r=.008)=>rod(p,q,simple?max(r,.011):r,steel,simple?4:8,true);
       for(const s of [-1,1]) {
-        for(let j=0;j<=6;j++) {
+        for(let j=0;j<=6;j+=stride) {
           const y=.55+j*.072;
           chrome([s*(.286+j*.006),y,.4],[s*(.236+j*.006),y,-.42],j===6?.016:.006);
           chrome([-(.261+j*.006),y,s*.41],[.261+j*.006,y,s*.41],j===6?.016:.006);
         }
-        for(let i=0;i<=16;i++) {
+        for(let i=0;i<=16;i+=stride) {
           const z=.4-i*.05,x=.29-i*.003;
           chrome([x*s,.55,z],[(x+.034)*s,.992,z],.005);
         }
-        for(let i=-5;i<=5;i++) {
+        for(let i=-5;i<=5;i+=stride) {
           chrome([i*.046,.55,s*.41],[i*.05,.99,s*.41],.005);
         }
         chrome([s*.29,.16,.4],[s*.32,1.02,.56],.021);
@@ -703,12 +719,14 @@
           oval(s*.26,.112,t*.37,.052,.104,.104,dark);
         }
       }
-      for(let i=-6;i<=6;i++) chrome([i*.038,.55,-.41],[i*.045,.55,.41],.006);
+      for(let i=-6;i<=6;i+=stride) chrome([i*.038,.55,-.41],[i*.045,.55,.41],.006);
       rod([-.38,1.03,.564],[.38,1.03,.564],.037,'#ff2531',24);
       rod([-.37,1.062,.582],[.37,1.062,.582],.003,'#ff8177');
       for(const s of [-1,1]) oval(s*.38,1.03,.564,.026,.038,.038,dark);
       panel(0,1.031,.602,.251,.052,0,[490,1690,720,150]);
-    });
+    }
+    const cart=mesh(()=>buildCart(false));
+    const shopperCart=mesh(()=>buildCart(true));
     const gloves=[-1,1].map(s=>mesh(()=>{
       const rubber='#151729', fabric='#19346b';
       const arm=(x,y,z)=>[x*s,y,z];
@@ -883,7 +901,17 @@
         }
       }
       gl.enable(gl.BLEND);
-      for(const n of people) person(n.px,n.pz,n.a,n.i%5,.117*sin(t*n.s*6+n.i));
+      for(const n of people) {
+        person(n.px,n.pz,n.a,n.i%5,.117*sin(t*n.s*6+n.i),n.cart);
+        if(!n.cart) continue;
+        const {cartX:x,cartZ:z,a}=n;
+        shade(x,0,z);
+        shopperCart(x,0,z,a);
+        for(let j=0;j<3;j++) {
+          const dx=j===1?.12:-.09, dz=(j-1)*.24;
+          packages[(n.i+j)%packages.length](x+dx*cos(a)-dz*sin(a),.56,z+dx*sin(a)+dz*cos(a),a+j*.53);
+        }
+      }
       for(const l of lanes) {
         person(l.x+1.98,l.z,-PI/2,5);
         for(let j=0;j<l.count;j++) person(l.x,l.z-.94*j-l.slide,PI,(j+l.i)%5);
@@ -933,7 +961,7 @@
   let draw, mode='home', paused=false, p, elapsed, fee, bonuses, hits, count, message, lane, scan;
   let stops, mistakes, scanned, lastScan;
   const bursts=[];
-  let w,h,scale,cam,last,movingTime=0,audio,sound=true,noise,volume,beat;
+  let w,h,scale,cam,last,movingTime=0,audio,sound=true,noise,volume;
   // The original course keeps its previous best time.
   const bestKey=i=>i===0?'supermarket-rush-best-v1':'supermarket-rush-stage-'+(i+1)+'-best-v1';
   const bests=stages.map((_,i)=>{
@@ -1041,24 +1069,167 @@
     osc.connect(gain).connect(audio.destination);
     osc.start(t);osc.stop(t+len);
   }
-  // A light store jingle beneath the rolling wheels and checkout scanner.
-  const melody=[
-    76,79,81,0,79,76,74,0,72,0,76,0,79,0,0,0,
-    74,77,79,0,77,74,72,0,71,0,74,0,67,0,0,0,
-    69,72,76,0,81,0,79,76,74,0,72,0,69,0,0,0,
-    71,74,77,0,76,74,71,0,72,0,79,0,72,0,0,0
-  ];
-  function music() {
-    const i=floor(elapsed*4.8);
-    if(beat===i||mode==='finish') return;
-    beat=i;
-    const note=melody[i%melody.length], bass=[48,45,50,43,45,41,43,48][floor(i/8)%8];
-    const hz=n=>440*2**((n-69)/12);
-    if(note) beep(hz(note),.29,0,'sine',hz(note),.023);
-    if(i%2===0) {
-      const low=hz(bass+(i%4?7:0));
-      beep(low,.34,0,'triangle',low,.034);
+  // 「本日もお買い得」 — 32 bars in F, with a lightly swung organ and brass section.
+  const musicRate=22050;
+  function makeStoreMusic() {
+    const eighth=30/134, rate=musicRate;
+    // Bass, alternate bass, three notes for the offbeat chord.
+    const chords={
+      F:[41,48,57,60,62], Bb:[34,41,53,58,62], Gm:[43,38,53,58,62],
+      C7:[36,43,52,58,62], Am:[45,40,55,60,64], D7:[38,45,54,60,64],
+      Dm:[38,45,53,57,60], G7:[43,38,53,59,62],
+      Bbm:[34,41,53,58,61], F7:[41,48,57,60,63]
+    };
+    // One slot per eighth note. Zero ties, -1 rests. Horn replies sit in the gaps.
+    const hook=[
+      ['F',  [69,0,72,74,72,0,69,67]],
+      ['F',  [65,0,0,-1,-1,-1,-1,-1], [4,72,5,74,6,72]],
+      ['Gm', [70,0,74,76,74,0,70,69]],
+      ['C7', [67,0,0,-1,-1,-1,72,70], [3,64,4,67]],
+      ['Am', [69,0,72,0,76,0,74,72]],
+      ['D7', [74,0,69,0,66,69,74,0]]
+    ];
+    const answer=['Gm C7',[70,0,69,67,72,0,76,0]];
+    const song=[
+      ...hook,answer,
+      ['F C7',[77,0,0,-1,-1,-1,-1,67],[3,69,4,67,5,64]],
+      ...hook.slice(0,4),
+      ['Am', [69,72,76,0,79,0,76,72]],
+      ['D7', [78,0,0,76,74,0,69,0]],
+      ['Gm C7',[70,0,69,67,64,0,67,0]],
+      ['F F7',[65,0,0,-1,69,72,75,0]],
+      ['Bb', [74,0,0,72,70,0,74,0]],
+      ['C7', [76,0,74,72,67,0,-1,-1],[6,67,7,70]],
+      ['Am', [72,0,0,70,69,0,72,0]],
+      ['Dm', [77,0,76,74,69,0,-1,-1],[6,69,7,72]],
+      ['Gm', [70,0,67,0,74,0,0,72]],
+      ['G7', [71,0,69,67,74,0,76,0]],
+      ['Gm', [77,0,74,0,70,0,67,0]],
+      ['C7', [72,0,0,-1,67,69,70,67]],
+      ...hook.slice(0,4),
+      ['Bb Bbm',[74,0,77,0,75,0,73,0]],
+      ['F D7',[72,0,69,0,66,69,74,0]],
+      answer,
+      ['F C7',[77,0,0,-1,-1,-1,-1,-1],[3,72,4,70,5,67,6,64]]
+    ];
+    const mixdown=new Float32Array(round(song.length*8*eighth*rate));
+    const samples=new Map();
+    let seed=37;
+    function sample(voice,key) {
+      const id=voice+key;
+      if(samples.has(id)) return samples.get(id);
+      const hz=440*2**((key-69)/12);
+      const drum=voice==='kick'||voice==='snare'||voice==='hat';
+      const wave=new Float32Array(round(rate*(drum ? .32 : .88)));
+      let phase=0, lastNoise=0;
+      for(let i=0;i<wave.length;i++) {
+        const t=i/rate;
+        if(drum) {
+          seed=(Math.imul(1664525,seed)+1013904223)>>>0;
+          const noise=seed/2147483648-1, high=noise-lastNoise;
+          lastNoise=noise;
+          if(voice==='kick') wave[i]=sin(tau*(66*t+1.4*(1-Math.exp(-t*55))))*Math.exp(-18*t);
+          if(voice==='snare') wave[i]=(.52*noise+.27*high+.55*sin(1190*t))*Math.exp(-26*t);
+          if(voice==='hat') wave[i]=high*Math.exp(-52*t);
+          continue;
+        }
+        const vibrato=.004*sin(tau*5.6*t)*min(1,t*5);
+        const horn=voice==='horn';
+        phase+=tau*hz/rate*(1+vibrato-(horn ? .028*Math.exp(-75*t):0));
+        const a=sin(phase), b=sin(phase*2), c=sin(phase*3);
+        if(voice==='organ') wave[i]=(.61*a+.28*b+.21*c+.13*sin(phase*4)+.14*sin(phase*.5)+.12*sin(phase*2.009))*(.75+.25*Math.exp(-9*t));
+        if(horn) wave[i]=(.42*a+.52*b+.45*c+.3*sin(phase*4)+.19*sin(phase*5)+.14*sin(phase*6)+.085*sin(phase*7))*(.66+.34*Math.exp(-8*t));
+        if(voice==='strings') wave[i]=(.53*sin(phase*1.005)+.4*sin(phase*.994)+.22*b+.13*sin(phase*3.014))*min(1,t*8);
+        if(voice==='bass') wave[i]=(a+.46*b+.27*c+.18*sin(4*phase)*Math.exp(-15*t))*Math.exp(-4*t);
+        if(voice==='keys') wave[i]=(a+.35*b+.32*c*Math.exp(-21*t))*Math.exp(-9*t);
+        if(voice==='bell') wave[i]=(a+.26*sin(phase*2.76)*Math.exp(-11*t))*Math.exp(-6*t);
+        wave[i]*=min(1,t/(horn ? .024 : .006));
+      }
+      samples.set(id,wave);
+      return wave;
     }
+    function play(voice,key,slot,length,level) {
+      const start=round((slot+(slot%2 ? .1 : 0))*eighth*rate);
+      const wave=sample(voice,key);
+      const count=min(wave.length,round(length*eighth*rate));
+      const release=min(count,round(.045*rate));
+      for(let i=0;i<count;i++) {
+        mixdown[(start+i)%mixdown.length]+=wave[i]*level*min(1,(count-i)/release);
+      }
+    }
+    song.forEach(([harmony,line,reply=[]],bar)=>{
+      const start=bar*8, bridge=bar>=16&&bar<24;
+      const [first,second=first]=harmony.split(' ');
+      for(let j=0;j<8;j++) {
+        const at=start+j, key=line[j], chord=chords[j<4?first:second];
+        if(key>0) {
+          let length=1;
+          while(line[j+length]===0) length++;
+          play(bridge?'horn':'organ',key,at,length-.13,bridge ? .104 : .14);
+          if(!bridge&&j%2===0) play('bell',key+12,at,1.65,bar>=24 ? .045 : .026);
+          if(bar>=8&&bar<16&&length>1) play('organ',key-12,at,length-.23,.048);
+        }
+        if((bridge||bar>=24)&&j%4===0) {
+          for(const k of chord.slice(2)) play('strings',k,at,4,.027);
+        }
+        if(j%2) {
+          for(const k of chord.slice(2)) play('keys',k,at,.66,.05);
+        } else {
+          const root=chord[0], fifth=chord[1];
+          const bass=j%4===0?root:bar%2===0?fifth:chord[2]-12;
+          play('bass',bass,at,1.63,.168);
+          if(j%4===0) play('kick',0,at,1,.13);
+          else play('snare',0,at,1,.074);
+        }
+        play('hat',0,at,.7,j%2 ? .038 : .019);
+      }
+      for(let i=0;i<reply.length;i+=2) {
+        const at=start+reply[i], key=reply[i+1];
+        play(bridge?'organ':'horn',key,at,.8,.115);
+        if(!bridge) play('horn',key-12,at,.75,.047);
+        play('keys',key-12,at,.85,.064);
+      }
+      if(bar%8===7) {
+        play('snare',0,start+5,.6,.045);
+        play('snare',0,start+7,.8,.069);
+      }
+    });
+    // Short reflections from the store's PA, wrapping across the loop boundary.
+    const dry=mixdown.slice();
+    for(const [delay,level] of [[.043,.12],[.087,.087],[.146,.059]]) {
+      const n=round(rate*delay);
+      for(let i=0;i<dry.length;i++) mixdown[i]+=dry[(i+dry.length-n)%dry.length]*level;
+    }
+    return mixdown;
+  }
+  let musicBuffer, musicPlayer, musicOffset=0;
+  function syncMusic(restart=false) {
+    if(restart) musicOffset=0;
+    if(!audio) return;
+    const playing=sound&&!paused&&(mode==='race'||mode==='queue');
+    if(musicPlayer&&(!playing||restart)) {
+      const {source,gain,start}=musicPlayer, now=audio.currentTime;
+      if(!restart) musicOffset=(musicOffset+max(0,now-start))%musicBuffer.duration;
+      gain.gain.setTargetAtTime(0,now,.009);
+      source.stop(now+.05);
+      musicPlayer=null;
+    }
+    if(!playing||musicPlayer) return;
+    // Synthesize just once. The audio clock keeps the beat even on slow frames.
+    if(!musicBuffer) {
+      const pcm=makeStoreMusic();
+      musicBuffer=audio.createBuffer(1,pcm.length,musicRate);
+      musicBuffer.getChannelData(0).set(pcm);
+    }
+    const source=audio.createBufferSource(), gain=audio.createGain();
+    source.buffer=musicBuffer;
+    source.loop=true;
+    source.connect(gain).connect(audio.destination);
+    const start=audio.currentTime+(restart ? .32 : 0);
+    gain.gain.value=0;
+    gain.gain.setTargetAtTime(.3,start,.012);
+    source.start(start,musicOffset);
+    musicPlayer={source,gain,start};
   }
   function wheels() {
     if(!audio) return;
@@ -1083,12 +1254,12 @@
     p.stopShock=0;
     p.pivot=null;
     message=lane=null;
-    beat=-1;
     p.sampled=false;
     p.boost=0;
     goods.forEach(item=>{item.taken=false;item.discounted=false;item.wrong=false;});
     people.forEach((n,i)=>{
-      n.phase=(.15+i*.215)%1.9;
+      // The first cart crosses the entrance, already clear of a straight start.
+      n.phase=i===0?.545:(.15+i*.215)%1.9;
       positionShopper(n);
     });
     lanes.forEach((l,i)=>{
@@ -1106,6 +1277,7 @@
     size();
     note('STAGE '+(stage+1)+'　'+stages[stage].name+'　'+goods.length+'品',yellow,1.45);
     message.intro=true;
+    syncMusic(true);
     beep(662);beep(988,.32,.12);
     last=performance.now();
     requestAnimationFrame(frame);
@@ -1142,7 +1314,7 @@
   function openMenu() {
     if(mode==='finish'||mode==='loading') return;
     paused=true;
-    clearInput();wheels();
+    clearInput();wheels();syncMusic();
     $('heading').textContent=mode==='home'?'遊び方':'一時停止';
     $('retry').hidden=true;
     $('guide').hidden=false;
@@ -1158,12 +1330,13 @@
     }
     if(audio&&sound) audio.resume();
     paused=false;
+    syncMusic();
     $('panel').close();
     last=performance.now();
   }
   function finish() {
     mode='finish';
-    clearInput();wheels();
+    clearInput();wheels();syncMusic();
     $('pause').hidden=$('controls').hidden=true;
     const total=raceTime();
     const record=total<bests[stage];
@@ -1392,12 +1565,12 @@
   $('audio').onclick=()=>{
     sound=!sound;
     $('audio').firstElementChild.firstElementChild.setAttribute('href',sound?'#sound':'#mute');
-    initAudio();wheels();beep(780);
+    initAudio();wheels();syncMusic();beep(780);
   };
   if(!document.fullscreenEnabled) $('fullscreen').hidden=true;
   $('fullscreen').onclick=()=>document.fullscreenElement?document.exitFullscreen():document.documentElement.requestFullscreen();
 
-  function bump(person,force) {
+  function bump(person,force,cart=false) {
     if(p.lock>0||force<.9) return;
     const cost=person?5:2;
     p.v*=-.19;
@@ -1407,21 +1580,30 @@
     p.pivot=null;
     fee+=cost; hits++;
     beep(143,.29,0,'sawtooth',35);
-    note((person?'人と衝突':'接触')+'  ＋'+cost+'秒','#ff8075',1.15);
+    note((cart?'カートと衝突':person?'人と衝突':'接触')+'  ＋'+cost+'秒','#ff8075',1.15);
   }
   function collide() {
     const vx=p.v*sin(p.a), vz=-p.v*cos(p.a);
-    function push(dx,dz,r,human=false) {
+    function push(dx,dz,r,human=false,cart=false) {
       const d=hypot(dx,dz);
       if(d>=r||!d) return;
       const nx=dx/d,nz=dz/d;
       const force=-(vx*nx+vz*nz);
       if(human&&(force<=0||p.lock>0)) return;
       p.x+=nx*(r-d);p.z+=nz*(r-d);
-      bump(human,force);
+      bump(human,force,cart);
       if(force>1&&p.lock>.05) p.v=clamp(p.v,-1.4,1.4);
     }
-    for(const n of people) push(p.x-n.px,p.z-n.pz,.74,true);
+    for(const n of people) {
+      const dx=p.x-n.px,dz=p.z-n.pz;
+      if(!n.cart) {
+        push(dx,dz,.74,true);
+        continue;
+      }
+      // One capsule covers the shopper and cart, including the front wheels.
+      const along=clamp(dx*n.fx+dz*n.fz,0,cartLead+.1);
+      push(dx-along*n.fx,dz-along*n.fz,.74,true,along>cartLead/2);
+    }
     for(const l of lanes) {
       for(let j=0;j<l.count;j++) push(p.x-l.x,p.z-l.z+j*.94+l.slide,.73,true);
       push(p.x-l.x-1.98,p.z-l.z,.73,true);
@@ -1437,14 +1619,24 @@
     }
   }
   function positionShopper(n) {
-    const u=1-abs(1-n.phase);
+    const returning=n.phase>=1;
+    const time=(n.phase%1)*n.period;
+    const progress=min(1,time/n.travel);
+    const u=returning?1-progress:progress;
     n.px=mix(n.x,n.u,u);n.pz=mix(n.z,n.v,u);
-    n.a=Math.atan2(n.u-n.x,n.z-n.v)+(n.phase>=1?PI:0);
+    n.a=n.heading+(returning?PI:0);
+    if(!n.cart) return;
+    // Pivot around the handle, keeping the shopper's hands on it through the turn.
+    const turn=max(0,(time-n.travel)/turnSeconds);
+    n.a+=PI*turn*turn*(3-2*turn);
+    n.fx=sin(n.a);n.fz=-cos(n.a);
+    n.px-=n.fx*cartLead/2;n.pz-=n.fz*cartLead/2;
+    n.cartX=n.px+n.fx*cartLead;n.cartZ=n.pz+n.fz*cartLead;
   }
   function advance(dt) {
     elapsed+=dt;
     for(const n of people) {
-      n.phase=(n.phase+dt*n.s/n.length)%2;
+      n.phase=(n.phase+dt/n.period)%2;
       positionShopper(n);
     }
     for(const l of lanes) {
@@ -1611,7 +1803,10 @@
       rect(l.x-1.88,11,3.76,3.5,count===goods.length?yellow:'#3bd9b7',.4);
       label(l.count,l.x,12.96,2.3,navy,'center','Arial');
     }
-    for(const n of people) rect(n.px-.43,n.pz-.43,.86,.86,'#ff6855',.42);
+    for(const n of people) {
+      if(n.cart) rect(n.cartX-.39,n.cartZ-.39,.78,.78,'#ffad78',.12);
+      rect(n.px-.43,n.pz-.43,.86,.86,'#ff6855',.42);
+    }
     ctx.translate(p.x,p.z);
     ctx.rotate(p.a);
     ctx.beginPath();
@@ -1922,7 +2117,6 @@
         advance(step);dt-=step;
       }
       renderScene();
-      music();
       wheels();
     }
     if(mode!=='finish') requestAnimationFrame(frame);
