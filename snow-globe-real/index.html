@@ -33,6 +33,7 @@ Implementation Intent: 物理ベースの光学（厚肉ガラスの屈折・反
       border-radius:999px;padding:8px 16px;cursor:pointer;white-space:nowrap}
   #ui button:hover{background:rgba(255,255,255,.18)}
   #ui button:active{transform:translateY(1px)}
+  #ui button.rec{background:rgba(220,40,40,.55);border-color:rgba(255,120,120,.6)}
   #hint{position:fixed;left:50%;top:calc(16px + env(safe-area-inset-top));transform:translateX(-50%);font-size:13px;letter-spacing:.02em;
       color:rgba(255,245,235,.85);background:rgba(20,16,14,.35);padding:7px 14px;border-radius:999px;backdrop-filter:blur(8px);
       -webkit-backdrop-filter:blur(8px);transition:opacity 1.2s;pointer-events:none;text-align:center}
@@ -48,6 +49,7 @@ Implementation Intent: 物理ベースの光学（厚肉ガラスの屈折・反
   <button id="bShake">振る</button>
   <button id="bTwist">ひねる</button>
   <button id="bFlip">ひっくり返す</button>
+  <button id="bRec" title="キャンバスを動画として録画（R）">● 録画</button>
 </div>
 <div id="stat"></div>
 <div id="err"></div>
@@ -1230,6 +1232,38 @@ document.getElementById('bTwist').onclick = ()=>{
     return {p:[0, 0.12*ease(t/0.15)*ease((1.2-t)/0.25), 0], yaw: y0 + 2.4*ease(t/0.35) };
   }};
 };
+// ---- recording (MediaRecorder on the canvas; UI overlays are not captured)
+let recorder = null, recChunks = [], recT0 = 0;
+const bRec = document.getElementById('bRec');
+function pickMime(){
+  const c = ['video/mp4;codecs=avc1.640028','video/mp4','video/webm;codecs=vp9','video/webm;codecs=vp8','video/webm'];
+  return c.find(m => window.MediaRecorder && MediaRecorder.isTypeSupported(m)) || '';
+}
+bRec.onclick = ()=>{
+  if (recorder){ recorder.stop(); return; }
+  if (!window.MediaRecorder || !canvas.captureStream){ alert('このブラウザは録画（MediaRecorder）に対応していません'); return; }
+  const mime = pickMime();
+  const stream = canvas.captureStream(60);
+  recorder = new MediaRecorder(stream, mime ? {mimeType: mime, videoBitsPerSecond: 16e6} : {videoBitsPerSecond: 16e6});
+  recChunks = [];
+  recorder.ondataavailable = e => { if (e.data && e.data.size) recChunks.push(e.data); };
+  recorder.onstop = ()=>{
+    const type = recorder.mimeType || 'video/webm';
+    const blob = new Blob(recChunks, {type});
+    const d = new Date(), z = n=>String(n).padStart(2,'0');
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(blob);
+    a.download = `snow-globe-${d.getFullYear()}${z(d.getMonth()+1)}${z(d.getDate())}-${z(d.getHours())}${z(d.getMinutes())}${z(d.getSeconds())}.${type.includes('mp4') ? 'mp4' : 'webm'}`;
+    document.body.appendChild(a); a.click(); a.remove();
+    setTimeout(()=>URL.revokeObjectURL(a.href), 10000);
+    recorder = null; bRec.classList.remove('rec'); bRec.textContent = '● 録画';
+  };
+  recorder.start(250);
+  recT0 = performance.now();
+  bRec.classList.add('rec');
+};
+setInterval(()=>{ if (recorder){ const s = Math.floor((performance.now()-recT0)/1000); bRec.textContent = `■ 停止 ${Math.floor(s/60)}:${String(s%60).padStart(2,'0')}`; } }, 250);
+
 document.getElementById('bFlip').onclick = ()=>{
   script = {t0: performance.now(), fn: t=>{
     if (t > 6.2) return null;
@@ -1314,6 +1348,7 @@ addEventListener('keydown', e=>{
   if (e.key === ' ' ) document.getElementById('bShake').click();
   if (e.key === 'f' || e.key === 'F') document.getElementById('bFlip').click();
   if (e.key === 't' || e.key === 'T') document.getElementById('bTwist').click();
+  if (e.key === 'r' || e.key === 'R') document.getElementById('bRec').click();
 });
 let hintHidden = false;
 function hideHint(){ if (hintHidden) return; hintHidden = true; setTimeout(()=>document.getElementById('hint').style.opacity = 0, 2500); }
@@ -1415,7 +1450,8 @@ function frame(now){
   if (rawDt < 0.25){ frameAcc += rawDt; frameN++; }
   if (frameAcc > 1.2){
     const ms = frameAcc/frameN*1000;
-    if (ms > 24 && renderScale > 0.4){ renderScale = Math.max(0.4, renderScale*0.85); resize(); }
+    if (recorder){ /* keep the resolution fixed while recording */ }
+    else if (ms > 24 && renderScale > 0.4){ renderScale = Math.max(0.4, renderScale*0.85); resize(); }
     else if (ms < 18 && renderScale < 1.0){ renderScale = Math.min(1.0, renderScale*1.08); resize(); }
     statEl.textContent = `${(1000/ms).toFixed(0)} fps · ${canvas.width}×${canvas.height} · flakes ${NP} (settled ${settledCount}) · flow ${Math.sqrt(fluidEnergy).toFixed(2)}`;
     frameAcc = 0; frameN = 0;
