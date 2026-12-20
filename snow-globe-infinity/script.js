@@ -140,6 +140,22 @@
         float span=13.55+max(0.,eye.z-4.15)*1.38;
         vec2 bg=vec2(.5+wall.x/span,.34+(wall.y+1.085)*1.778/span);
         vec3 col=photo(clamp(bg,vec2(.003,.342),vec2(.997)),0.)*.97;
+        if(size.y>size.x && bg.y>.71){
+          // The tall view extends above the photographed set. Fade the top
+          // edge into the wall and continue the defocused Christmas lights.
+          col=mix(col,vec3(.021,.039,.074),smoothstep(.887,1.,bg.y));
+          vec2 q=vec2((bg.x-.5)*1.778,bg.y);
+          float k=floor(q.x/.086);
+          for(int j=-1;j<=1;j++){
+            float i=k+float(j);
+            float seed=hash(vec2(i,56.));
+            float x=(i+.23+.41*seed)*.086;
+            float y=.89+1.75*(x+.042)*(x+.042)+.026*seed;
+            float d=length(q-vec2(x,y))/(.012+.014*seed);
+            vec3 bulb=mix(vec3(.93,.34,.074),vec3(1.,.69,.29),seed);
+            col+=bulb*(.29+.46*seed)*(.71*(1.-smoothstep(.68,1.22,d))+.36*exp(-.32*d*d));
+          }
+        }
         float edgeWall=smoothstep(.46,.54,abs(bg.x-.5));
         vec3 shade=vec3(.05,.026,.019)+vec3(.035,.02,.015)*noise(wall*vec2(2.,16.));
         col=mix(col,shade,max(edgeWall,1.-smoothstep(.284,.342,bg.y)));
@@ -1642,7 +1658,14 @@
   }
   let mesh,decor,bulbs,flakes,staticFlakes;
   const {width:w,height:h}=canvas;
-  const focal=h/.68;
+  const reachPan=t=>smooth(-1,.15,t)*(1-smooth(2.25,4.3,t));
+  function lens(t){
+    if(w>=h)return h/.68;
+    // Keep both casements in frame and carry the same lens into the next room.
+    const windowView=smooth(6.5,9.32,t)*(1-smooth(9.65,11.95,t));
+    const roomView=smooth(9.8,12.1,t)*(1-smooth(12.4,17,t));
+    return w*(1.49-.21*reachPan(t)-.34*windowView+.32*roomView);
+  }
   const msaa=gl.createFramebuffer(), resolve=gl.createFramebuffer();
   const film=gl.createTexture(), nested=gl.createTexture();
   function setup(){
@@ -1671,6 +1694,7 @@
   let live;
   function makeBurst(view,t,x,y,world){
     const {eye,aim}=view;
+    const focal=lens(t);
     const forward=unit(sub(aim,eye)),right=unit(cross(forward,[0,1,0])),up=cross(right,forward);
     const close=!view.still && t>5;
     const distance=hypot(...sub(eye,aim));
@@ -1748,6 +1772,7 @@
   }
   function render(view,t,target){
     const {eye,aim}=view;
+    const focal=lens(t);
     const forwardV=unit(sub(aim,eye)),rightV=unit(cross(forwardV,[0,1,0])),upV=cross(rightV,forwardV);
     const {roll,shift,axis}=motion(view.still?0:t);
     const open=1-smooth(-.33,.48,t)+smooth(2.14,2.72,t);
@@ -1813,6 +1838,10 @@
     const t=time-1;
     const shot=cameraPath(max(0,t));
     if(t<=0)shot.still=false;
+    if(w<h){
+      // Pan toward the reaching hand, then recenter on the glass.
+      shot.aim=plus(shot.aim,[.245*reachPan(t),-.06*(1-smooth(2.3,4.5,t)+smooth(13,17,t)),0]);
+    }
     if(live)direct(shot,t);
     if(shot.portal>0){
       render(shot.child,t,nested);

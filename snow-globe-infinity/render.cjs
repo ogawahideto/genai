@@ -1,10 +1,12 @@
-// Run with Node 22+. Chrome renders fixed time steps, FFmpeg encodes the loop.
+// Node 22+. Use --portrait for a separate 9:16 movie, --preview for test shots.
 'use strict';
 const fs=require('node:fs'), path=require('node:path'), os=require('node:os');
 const http=require('node:http'), {spawn}=require('node:child_process');
 const test=process.argv.includes('--preview');
+const portrait=process.argv.includes('--portrait');
+const [width,height]=portrait?[1080,1920]:[1920,1080];
 const temp=fs.mkdtempSync(path.join(os.tmpdir(),'snow-loop-'));
-const target=test?path.join(temp,'preview.mp4'):path.join(__dirname,'snow-globe-reflection.mp4');
+const target=test?path.join(temp,'preview.mp4'):path.join(__dirname,portrait?'snow-globe-portrait.mp4':'snow-globe-reflection.mp4');
 const movie=path.join(temp,'film.mp4');
 const ffmpeg=process.env.FFMPEG || 'C:/Program Files/Shotcut/ffmpeg.exe';
 const chrome=process.env.CHROME || 'C:/Program Files/Google/Chrome/Application/chrome.exe';
@@ -14,7 +16,8 @@ const portPath='/'+require('node:crypto').randomUUID()+'/';
 const pages=new Map();
 const read=name=>fs.readFileSync(path.join(__dirname,name),'utf8');
 async function capture(paint,gl,duration,samples){
-  const pixels=new Uint8Array(1920*1080*4);
+  const {drawingBufferWidth:w,drawingBufferHeight:h}=gl;
+  const pixels=new Uint8Array(w*h*4);
   const n=samples?samples.length:duration*30+1;
   let first;
   for(let i=0;i<n;i++){
@@ -24,7 +27,7 @@ async function capture(paint,gl,duration,samples){
     const accum=shutter?new Uint16Array(pixels.length):null;
     for(const dt of shutter?[-1/120,-1/360,1/360,1/120]:[0]){
       paint(t+dt);
-      gl.readPixels(0,0,1920,1080,gl.RGBA,gl.UNSIGNED_BYTE,pixels);
+      gl.readPixels(0,0,w,h,gl.RGBA,gl.UNSIGNED_BYTE,pixels);
       if(shutter)for(let j=0;j<pixels.length;j++)accum[j]+=pixels[j];
     }
     if(shutter)for(let j=0;j<pixels.length;j++)pixels[j]=(accum[j]+2)>>2;
@@ -49,10 +52,13 @@ window.fault=message=>fetch('problem',{method:'POST',body:String(message)});
 window.onerror=(msg,url,line)=>fault(msg+' at '+line);
 window.recordFrames=(paint,gl,duration)=>(${capture})(paint,gl,duration,${test?JSON.stringify(shots):'null'});
 </script>`;
-pages.set('',read('scene.html').replace('<script src="room.js">',boot+'<script src="room.js">'));
+pages.set('',read('scene.html')
+  .replace('width="1920" height="1080"',`width="${width}" height="${height}"`)
+  .replace('<script src="room.js">',boot+'<script src="room.js">'));
 for(const name of ['room.js','observer.js','script.js'])pages.set(name,read(name));
 const start=Date.now();
-const ff=spawn(ffmpeg,['-hide_banner','-loglevel','error','-f','rawvideo','-pix_fmt','rgba','-s','1920x1080','-framerate','30','-i','pipe:0','-vf','vflip,scale=out_color_matrix=bt709:out_range=tv,format=yuv420p','-c:v','libx264','-threads','4','-qp','17','-force_key_frames','expr:eq(n,540)','-preset','medium','-colorspace','bt709','-color_primaries','bt709','-color_trc','bt709','-movflags','+faststart','-an',movie],{stdio:['pipe','ignore','inherit'],windowsHide:true});
+const quality=portrait?['-crf','17','-maxrate','16M','-bufsize','24M']:['-qp','17'];
+const ff=spawn(ffmpeg,['-hide_banner','-loglevel','error','-f','rawvideo','-pix_fmt','rgba','-s',`${width}x${height}`,'-framerate','30','-i','pipe:0','-vf','vflip,scale=out_color_matrix=bt709:out_range=tv,format=yuv420p','-c:v','libx264','-threads','4',...quality,'-force_key_frames','expr:eq(n,540)','-preset','medium','-colorspace','bt709','-color_primaries','bt709','-color_trc','bt709','-movflags','+faststart','-an',movie],{stdio:['pipe','ignore','inherit'],windowsHide:true});
 let chromeApp,timer,finished=0,done=false;
 
 function stop(msg){
@@ -74,7 +80,7 @@ const server=http.createServer((req,res)=>{
     req.on('data',d=>console.log(String(d)));
     req.on('end',()=>{res.end();if(p==='problem')stop('Browser error')});return;
   }
-  if(p!=='frame/'+finished || req.method!=='POST'||+req.headers['content-length']!==8294400){res.writeHead(404);res.end();return}
+  if(p!=='frame/'+finished || req.method!=='POST'||+req.headers['content-length']!==width*height*4){res.writeHead(404);res.end();return}
   reset();
   const data=[];
   req.on('data',d=>data.push(d));
