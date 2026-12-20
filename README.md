@@ -448,7 +448,7 @@ AI・チャットアプリケーション
 #### [Freestyle Ski: Slopestyle 3D](ski-freestyle/) (2026-02-11)
 実験的アプリケーション
 
-#### [Snow Globe — Physically Based](snow-globe-real/) (2026-12-20)
+#### [Snow Globe — Physically Based](snow-globe-claude/) (2026-12-20)
 実験的アプリケーション
 
 #### [ソフトウェアづくりの知恵袋 - インタラクティブ版](softwareeng/) (2025-09-20)
