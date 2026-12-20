@@ -4,12 +4,12 @@ const fs=require('node:fs'), path=require('node:path'), os=require('node:os');
 const http=require('node:http'), {spawn}=require('node:child_process');
 const test=process.argv.includes('--preview');
 const temp=fs.mkdtempSync(path.join(os.tmpdir(),'snow-loop-'));
-const target=test?path.join(temp,'preview.mp4'):path.join(__dirname,'snow-globe-infinity.mp4');
+const target=test?path.join(temp,'preview.mp4'):path.join(__dirname,'snow-globe-reflection.mp4');
 const movie=path.join(temp,'film.mp4');
 const ffmpeg=process.env.FFMPEG || 'C:/Program Files/Shotcut/ffmpeg.exe';
 const chrome=process.env.CHROME || 'C:/Program Files/Google/Chrome/Application/chrome.exe';
-const shots=[0,1.16,2.5,4.6,5.6,6.1,6.5,7.3,8.5,9.35,10.2,10.9,11.76,11.8,12.9,14.3,16,17];
-const frames=test?shots.length:511;
+const shots=[0,.55,.79,1,1.46,1.83,2.25,2.68,3.23,3.86,4.1,5,5.52,6.3,7.3,7.8,8.5,9.1,9.7,10.3,11.2,12.8,15,18];
+const frames=test?shots.length:541;
 const portPath='/'+require('node:crypto').randomUUID()+'/';
 const pages=new Map();
 const read=name=>fs.readFileSync(path.join(__dirname,name),'utf8');
@@ -19,8 +19,8 @@ async function capture(paint,gl,duration,samples){
   let first;
   for(let i=0;i<n;i++){
     const t=samples?samples[i]:i/30;
-    // Half-frame shutter during the fast movement of the base.
-    const shutter=!samples && t>.57 && t<2.1;
+    // Half-frame shutter while the hand moves and lifts the globe.
+    const shutter=!samples && t>.2 && t<4.4;
     const accum=shutter?new Uint16Array(pixels.length):null;
     for(const dt of shutter?[-1/120,-1/360,1/360,1/120]:[0]){
       paint(t+dt);
@@ -50,9 +50,9 @@ window.onerror=(msg,url,line)=>fault(msg+' at '+line);
 window.recordFrames=(paint,gl,duration)=>(${capture})(paint,gl,duration,${test?JSON.stringify(shots):'null'});
 </script>`;
 pages.set('',read('scene.html').replace('<script src="room.js">',boot+'<script src="room.js">'));
-for(const name of ['room.js','script.js'])pages.set(name,read(name));
+for(const name of ['room.js','observer.js','script.js'])pages.set(name,read(name));
 const start=Date.now();
-const ff=spawn(ffmpeg,['-hide_banner','-loglevel','error','-f','rawvideo','-pix_fmt','rgba','-s','1920x1080','-framerate','30','-i','pipe:0','-vf','vflip,scale=out_color_matrix=bt709:out_range=tv,format=yuv420p','-c:v','libx264','-threads','4','-qp','17','-force_key_frames','expr:eq(n,510)','-preset','medium','-colorspace','bt709','-color_primaries','bt709','-color_trc','bt709','-movflags','+faststart','-an',movie],{stdio:['pipe','ignore','inherit'],windowsHide:true});
+const ff=spawn(ffmpeg,['-hide_banner','-loglevel','error','-f','rawvideo','-pix_fmt','rgba','-s','1920x1080','-framerate','30','-i','pipe:0','-vf','vflip,scale=out_color_matrix=bt709:out_range=tv,format=yuv420p','-c:v','libx264','-threads','4','-qp','17','-force_key_frames','expr:eq(n,540)','-preset','medium','-colorspace','bt709','-color_primaries','bt709','-color_trc','bt709','-movflags','+faststart','-an',movie],{stdio:['pipe','ignore','inherit'],windowsHide:true});
 let chromeApp,timer,finished=0,done=false;
 
 function stop(msg){

@@ -1,15 +1,57 @@
 <!doctype html>
 <html lang="ja">
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>窓の向こうのスノードーム ｜ WebGL</title>
 <style>
-  body{margin:0;background:#050910;display:grid;place-items:center;height:100dvh;color:white}
-  canvas{width:min(100vw,177.77778dvh);height:auto}
+  body{margin:0;background:#050910;display:grid;place-items:center;height:100dvh;color:#fff;
+    font-family:system-ui,"Yu Gothic",sans-serif;overflow:hidden}
+  canvas{width:min(100vw,177.77778dvh);height:auto;touch-action:none;cursor:grab}
+  canvas:active{cursor:grabbing}
+  #controls{position:fixed;bottom:max(14px,env(safe-area-inset-bottom));left:50%;transform:translateX(-50%);
+    text-align:center;white-space:nowrap;transition:opacity .45s;user-select:none;pointer-events:none}
+  #controls.quiet:not(:focus-within){opacity:0}
+  #controls p{display:table;margin:0 auto 8px;font-size:12px;letter-spacing:.04em;
+    padding:4px 12px;border-radius:18px;text-shadow:0 1px 5px #000;background:#071421ad}
+  .bar{display:flex;align-items:center;justify-content:center;gap:3px;padding:5px;border:1px solid #ffe1b344;
+    border-radius:32px;box-shadow:0 6px 30px #0006;background:#0b1726d9;backdrop-filter:blur(16px)}
+  #controls:not(.quiet) .bar,#controls:focus-within .bar{pointer-events:auto}
+  button{position:relative;overflow:hidden;padding:0 14px;height:44px;border:none;border-radius:25px;
+    background:transparent;color:#fff6e8;display:flex;gap:8px;align-items:center;justify-content:center;
+    font:600 14px system-ui,"Yu Gothic",sans-serif;cursor:pointer;touch-action:manipulation;transition:background .2s}
+  button:hover{background:#ffffff1c}
+  button:focus-visible{outline:2px solid #ffda98;outline-offset:1px}
+  button[data-active]{background:#365371;color:#fff}
+  button[data-active]::after{content:"";position:absolute;inset:auto 0 0;height:2px;
+    background:#fed294;transform-origin:left;transform:scaleX(var(--left))}
+  svg{width:20px;height:20px;fill:none;stroke:#ffda98;stroke-width:1.6;stroke-linecap:round;stroke-linejoin:round}
+  kbd{color:#c4cfdb;font:12px system-ui;border:1px solid #ffffff45;border-radius:5px;padding:0 4px}
+  @media(max-width:580px),(pointer:coarse){kbd{display:none}button{font-size:13px;gap:5px;padding:0 10px}}
+  @media(max-width:360px){button{font-size:12px;padding:0 6px}svg{width:16px}}
+  @media(max-height:410px){#controls{bottom:5px}#controls p{margin-bottom:3px}}
 </style>
-<canvas id="scene" width="1920" height="1080"></canvas>
+<canvas id="scene" width="1920" height="1080" aria-label="窓の向こうのスノードーム" aria-describedby="hint"></canvas>
+<nav id="controls" hidden aria-label="リアルタイム操作">
+  <p id="hint">タップで雪を舞わせる　·　ドラッグで見回す</p>
+  <div class="bar">
+    <button id="snow" type="button" aria-keyshortcuts="1" title="雪をひと吹き舞わせます">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2v20m-3-17 3 3 3-3m-6 14 3-3 3 3M3.34 7l17.32 10M4.45 11l4.09-1-1.09-4M16.55 18l-1.09-4 4.09-1M3.34 17 20.66 7M7.45 18l1.09-4-4.09-1M19.55 11l-4.09-1 1.09-4"/></svg>
+      雪を舞わせる<kbd>1</kbd>
+    </button>
+    <button id="moon" type="button" aria-keyshortcuts="2" aria-pressed="false" title="5秒間、月明かりに切り替えます。もう一度押すと戻ります">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20.7 14.1A9 9 0 0 1 9.9 3.3a9 9 0 1 0 10.8 10.8ZM17 2v6m-3-3h6"/></svg>
+      月明かり<kbd>2</kbd>
+    </button>
+    <button id="slow" type="button" aria-keyshortcuts="3" aria-pressed="false" title="4秒間、動きをゆっくりにします。もう一度押すと戻ります">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3a9 9 0 1 1-9 9M4 8l.2-.4M7 4.5l.35-.2M12 7v5l4 2"/></svg>
+      スロー<kbd>3</kbd>
+    </button>
+  </div>
+</nav>
+<img hidden id="observer" alt="">
 <img hidden id="room" alt="">
 <p hidden id="error">WebGL 2 での描画に失敗しました。<a href="index.html">動画を再生</a></p>
 <script src="room.js"></script>
+<script src="observer.js"></script>
 <script src="script.js"></script>
 </html>
