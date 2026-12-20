@@ -224,6 +224,9 @@ AI・チャットアプリケーション
 #### [Claud0 - ゼロ出力AIアシスタント](nongenai/) (2025-09-05)
 AI・チャットアプリケーション
 
+#### [Snow Globe — Physically Based](snow-globe-claude/) (2026-12-20)
+AI・チャットアプリケーション
+
 ### 🎨 ビジュアル・アート (Visual & Art)
 
 #### [ラーメンとんかつアートバトル](art_food_battle/) (2025-09-05)
@@ -446,9 +449,6 @@ AI・チャットアプリケーション
 実験的アプリケーション
 
 #### [Freestyle Ski: Slopestyle 3D](ski-freestyle/) (2026-02-11)
-実験的アプリケーション
-
-#### [Snow Globe — Physically Based](snow-globe-claude/) (2026-12-20)
 実験的アプリケーション
 
 #### [ソフトウェアづくりの知恵袋 - インタラクティブ版](softwareeng/) (2025-09-20)
