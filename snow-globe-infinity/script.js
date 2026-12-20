@@ -233,13 +233,13 @@
     }`);
 
   // Signed distances in the moving globe's coordinate system. The thumb
-  // opposes four individually flexing fingers. The forearm compensates for
-  // the globe's roll, so it can pivot at the wrist rather than at the glass.
+  // opposes four individually flexing fingers. The wrist and forearm axis
+  // are shared with the fixed-elbow motion calculation below.
   const hand=program(screenQuad,common+`
     out vec4 color;
-    uniform vec3 reachOffset;
+    uniform vec3 reachOffset,wrist,axis;
     uniform float opening;
-    vec3 wrist,axis,thumb,ip,tip;
+    vec3 thumb,ip,tip;
     mat3 nailFrame;
     float merge(float a,float b,float k) {
       float d=max(k-abs(a-b),0.);
@@ -332,7 +332,7 @@
     float bracelet(vec3 p){
       vec3 q=p-wrist;
       float l=dot(axis,q);
-      float bend=dot(q,vec3(-.037,.092,.04));
+      float bend=dot(vec3(rot(roll)*q.xy,q.z),vec3(-.037,.092,.04));
       float ring=length(q-l*axis);
       vec2 band=vec2(ring-.157,abs(l-.166+bend)-.013);
       return length(band)-.0057;
@@ -370,8 +370,6 @@
       float t=max(.01,max(max(lo.x,lo.y),lo.z));
       stop=min(stop,min(min(hi.x,hi.y),hi.z));
       if(t>=stop)discard;
-      wrist=vec3(1.084,-.342,.965);
-      axis=normalize(vec3(.657,-.344-roll*.69,.797));
       // The thumb turns around the right flank of the globe. The distal
       // segment curls into contact instead of reaching across the front.
       thumb=vec3(.817,-.217,.728)+opening*vec3(.006,.012,.058);
@@ -418,7 +416,7 @@
       }else if(sleeve(p)<.005){
         vec3 q=p-wrist;
         float l=dot(q,axis);
-        vec3 U=normalize(cross(axis,vec3(0.,1.,0.)));
+        vec3 U=normalize(cross(axis,vec3(sin(roll),cos(roll),0.)));
         float a=atan(dot(q,U),dot(q,cross(axis,U)));
         float thread=a*36.+.51*sin(l*24.);
         float rib=pow(.5+.5*cos(thread),.38);
@@ -1532,12 +1530,28 @@
       [0,centre,still],[4.5,[.022,-.118,.16],[0,-.034,.05]],
       [6.6,[.004,-.161,.23],[-.022,.02,0]],[join,entry,still]
     ]);
+    // Leave headroom for the raised globe without following each wrist turn.
+    aim[1]+=.078*smooth(.22,1.1,t)*(1-smooth(1.62,2.42,t));
     return {eye,aim,portal:smooth(7.92,10.9,t),child:{eye:childEye,aim:childAim,still:true}};
   }
+  const wrist=[1.084,-.342,.965],restAxis=unit([.657,-.344,.797]);
+  const forearmLength=2.25,elbow=plus(wrist,mul(restAxis,forearmLength));
   function motion(t) {
-    const a=clamp((t-.58)/1.5,0,1), wave=sin(a*PI)**1.4;
-    return {shift:[.21*wave*sin(a*tau*3),wave*(.191+.063*sin(a*tau*4)),0],
-      roll:.212*wave*sin(a*tau*3+.41)};
+    if(t<=.58 || t>=2.08)return {shift:still,roll:0,axis:restAxis};
+    const a=(t-.58)/1.5;
+    const lift=smooth(0,.245,a)*(1-smooth(.755,1,a));
+    const swing=lift*sin(PI*a)**1.4*sin(a*tau*3+.41);
+    const roll=.11*swing,c=cos(roll),s=sin(roll);
+    // Lift once, then rock the glass at the wrist. Solve for depth on the
+    // sphere around the stationary elbow so the forearm keeps its length.
+    const x=wrist[0]+.037*lift-.027*swing;
+    const y=wrist[1]+.183*lift+.024*swing;
+    const z=elbow[2]-sqrt(forearmLength**2-(elbow[0]-x)**2-(elbow[1]-y)**2);
+    const [u,v,w]=unit(sub(elbow,[x,y,z]));
+    const axis=[c*u+s*v,c*v-s*u,w];
+    // Keep the palm registered on the glass as the globe tilts.
+    const shift=sub([x,y,z],[c*wrist[0]-s*wrist[1],s*wrist[0]+c*wrist[1],wrist[2]]);
+    return {shift,roll,axis};
   }
   let tick=0,rest,randomStart;
   function rewind(){
@@ -1668,7 +1682,7 @@
   function render(view,t,target){
     const {eye,aim}=view;
     const forwardV=unit(sub(aim,eye)),rightV=unit(cross(forwardV,[0,1,0])),upV=cross(rightV,forwardV);
-    const {roll,shift}=motion(view.still?0:t);
+    const {roll,shift,axis}=motion(view.still?0:t);
     const open=1-smooth(-.33,.48,t)+smooth(2.14,2.72,t);
     const retreat=1-smooth(-.89,.27,t)+smooth(2.35,3.55,t);
     const offset=[1.24*retreat+.082*open,-.62*retreat+.18*sin(PI*retreat),1.53*retreat+.021*open];
@@ -1709,6 +1723,8 @@
     if(!view.still && retreat<1){
       gl.enable(gl.BLEND);gl.blendFunc(gl.SRC_ALPHA,gl.ONE_MINUS_SRC_ALPHA);
       const hu=use(hand);
+      gl.uniform3fv(hu('wrist'),wrist);
+      gl.uniform3fv(hu('axis'),axis);
       gl.uniform3fv(hu('reachOffset'),offset);
       gl.uniform1f(hu('opening'),open);
       gl.drawArrays(gl.TRIANGLES,0,3);
