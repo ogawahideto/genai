@@ -254,7 +254,7 @@
   const hand=program(screenQuad,common+`
     out vec4 color;
     uniform vec3 reachOffset,wrist,axis;
-    uniform float opening;
+    uniform float opening, gathered;
     vec3 thumb,ip,tip;
     mat3 nailFrame;
     float merge(float a,float b,float k) {
@@ -271,22 +271,30 @@
       return length(u)*(length(u)-1.)/max(.0001,length(u/size));
     }
     vec3 knuckle(float k){
-      float y=.052-.177*k;
-      return vec3(sqrt(1.079*1.079-y*y),y+opening*(.052-k*.033),-.033+.041*k);
+      float y=mix(.052-.177*k,.008-.157*k+.004*k*k,gathered);
+      return vec3(sqrt(1.079*1.079-y*y),y+opening*(1.-gathered)*(.025-k*.016),-.033+.041*k);
     }
     float finger(vec3 p,int j,vec3 mcp){
       float k=float(j);
       float x=mcp.x;
       float radius=.078-.0045*k;
       float arc=(j==0?1.06:j==1?1.16:j==2?1.07:.92);
-      float spread=opening*(.052-k*.033);
+      float spread=opening*(1.-gathered)*(.025-k*.016);
       float span=(j==0?.95:j==1?1.:j==2?.94:.79);
-      float a=arc*(.39-.27*opening);
-      vec3 pip=vec3(x*cos(a),mcp.y+.04+.65*spread,-x*sin(a));
-      float mid=arc*.62-opening*(.565-.026*k);
-      float last=arc*.93-opening*(.74-.052*k);
-      vec3 dip=pip+vec3(-sin(mid)*.31*span,.011+spread*.48,-cos(mid)*.31*span);
-      vec3 end=dip+vec3(-sin(last)*.26*span,-.012+spread*.18,-cos(last)*.26*span);
+      // Rotate the first phalanx about the knuckle without shortening it.
+      // The fingertips converge a little more than the wider knuckles.
+      float a=arc*.39;
+      vec2 first=rot(opening*(.115-.09*gathered))*vec2(x*(cos(a)-1.),-x*sin(a)-mcp.z);
+      vec3 pip=mcp+vec3(first.x,mix(.04+.65*spread,.012+.021*k,gathered),first.y);
+      float mid=mix(arc*.62-opening*(.565-.026*k),.28+.027*k,gathered);
+      float last=mix(arc*.93-opening*(.74-.052*k),.41+.031*k,gathered);
+      vec3 dip=pip+vec3(-sin(mid)*.31*span,mix(.011+spread*.48,-.011+.014*k,gathered),-cos(mid)*.31*span);
+      vec3 end=dip+vec3(-sin(last)*.26*span,mix(-.012+spread*.18,-.015+.009*k,gathered),-cos(last)*.26*span);
+      // Let the shorter little finger rest against the ring finger.
+      if(j==3){
+        dip.y+=.008*gathered;
+        end.y+=.019*gathered;
+      }
       float d=bone(p,mcp,pip,radius*1.035,radius*.89);
       d=merge(d,bone(p,pip,dip,radius*.912,radius*.765),.018);
       return merge(d,bone(p,dip,end,radius*.792,radius*.698),.019);
@@ -391,7 +399,12 @@
       thumb=vec3(.817,-.217,.728)+opening*vec3(.006,.012,.058);
       ip=vec3(.671,-.107,.842)+opening*vec3(.019,.003,.128);
       tip=vec3(.502,-.057,.928)+opening*vec3(.035,.018,.167);
+      // Draw the thumb in once it has cleared the glass.
+      float tuck=1.32*smoothstep(.07,.57,reachOffset.x);
+      ip.xz=thumb.xz+rot(tuck)*(ip.xz-thumb.xz);
+      tip.xz=thumb.xz+rot(tuck)*(tip.xz-thumb.xz);
       vec3 nd=normalize(tip-ip),nn=normalize(vec3(.43,.28,.88));
+      nn.xz=rot(tuck)*nn.xz;
       vec3 side=normalize(cross(nn,nd));
       nailFrame=mat3(nd,side,cross(nd,side));
       vec3 p;
@@ -1777,6 +1790,8 @@
     const {roll,shift,axis}=motion(view.still?0:t);
     const open=1-smooth(-.33,.48,t)+smooth(2.14,2.72,t);
     const retreat=1-smooth(-.89,.27,t)+smooth(2.35,3.55,t);
+    // Let go before bringing the fingers together. Reverse the gesture on reach.
+    const gathered=1-smooth(-.29,.13,t)+smooth(2.34,2.72,t);
     const offset=[1.24*retreat+.082*open,-.62*retreat+.18*sin(PI*retreat),1.53*retreat+.021*open];
     const wetLens=smooth(1.04,2.94,hypot(...sub(eye,shift)));
     function use(prog){
@@ -1826,6 +1841,7 @@
       gl.uniform3fv(hu('axis'),axis);
       gl.uniform3fv(hu('reachOffset'),offset);
       gl.uniform1f(hu('opening'),open);
+      gl.uniform1f(hu('gathered'),gathered);
       gl.drawArrays(gl.TRIANGLES,0,3);
       gl.disable(gl.BLEND);
     }
