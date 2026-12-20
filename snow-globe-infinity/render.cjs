@@ -8,7 +8,7 @@ const target=test?path.join(temp,'preview.mp4'):path.join(__dirname,'snow-globe-
 const movie=path.join(temp,'film.mp4');
 const ffmpeg=process.env.FFMPEG || 'C:/Program Files/Shotcut/ffmpeg.exe';
 const chrome=process.env.CHROME || 'C:/Program Files/Google/Chrome/Application/chrome.exe';
-const shots=[0,.55,.79,1,1.46,1.83,2.25,2.68,3.23,3.86,4.1,5,5.52,6.3,7.3,7.8,8.5,9.1,9.7,10.3,11.2,12.8,15,18];
+const shots=[0,.55,.79,1,1.46,1.83,2.25,2.68,3.23,3.86,4.1,5,5.52,6.3,7.3,7.8,8.5,9.1,9.7,10.1,10.5,10.9,11.2,11.8,12.8,15,18];
 const frames=test?shots.length:541;
 const portPath='/'+require('node:crypto').randomUUID()+'/';
 const pages=new Map();
@@ -19,8 +19,8 @@ async function capture(paint,gl,duration,samples){
   let first;
   for(let i=0;i<n;i++){
     const t=samples?samples[i]:i/30;
-    // Half-frame shutter while the hand moves and lifts the globe.
-    const shutter=!samples && t>.2 && t<4.4;
+    // Half-frame shutter for the moving hand and the swinging window frames.
+    const shutter=!samples && ((t>.2 && t<4.4) || (t>9.2 && t<11.7));
     const accum=shutter?new Uint16Array(pixels.length):null;
     for(const dt of shutter?[-1/120,-1/360,1/360,1/120]:[0]){
       paint(t+dt);

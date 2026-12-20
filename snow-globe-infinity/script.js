@@ -455,12 +455,19 @@
     layout(location=1) in vec3 normal;
     layout(location=2) in vec3 paint;
     layout(location=3) in float material;
+    uniform vec3 hinge; // world XZ pivot and signed opening angle
     out vec3 N, P, C, V;
     flat out int mat;
     void main() {
       mat=int(material);
       P=pos; N=normal; C=paint;
-      V=mat>=8?camera(pos):view(pos);
+      vec3 moved=pos;
+      if(hinge.z!=0.){
+        mat2 swing=rot(hinge.z);
+        moved.xz=hinge.xy+swing*(pos.xz-hinge.xy);
+        N.xz=swing*normal.xz;
+      }
+      V=mat>=8?camera(moved):view(moved);
       gl_Position=project(V,mat<5||mat==7);
     }`, common + `
     in vec3 N, P, C, V;
@@ -514,15 +521,23 @@
     vec3 windowLight(vec2 pane,vec3 ray,bool attic){
       vec2 st=gl_FragCoord.xy/size;
       float open=attic?portal:0.;
+      float reveal=smoothstep(.08,.56,open);
       vec2 glass=pane*vec2(1.4,1.);
       float mist=noise(glass*21.)*.42+noise(glass*57.)*.24+
                  noise(glass*163.)*.19+noise(glass*425.)*.15;
       vec2 e=abs(pane);
+      if(mat==-8)e.x=abs(e.x*2.-.5);
       float edge=max(e.x,e.y);
       float ice=smoothstep(.367,.556,edge+.154*(mist-.5)+.13*e.x*e.y);
       float rim=1.-smoothstep(.435,.504,edge);
       vec2 parallax=rot(-.32)*ray.xz;
       vec2 uv=pane+vec2(parallax.x,ray.y)*.091;
+      // Trace the view back to the curtain plane, independent of the sash.
+      if(mat==-8 && open>0.){
+        vec3 origin=chaletSpace(eye);
+        float depth=(.22-origin.z)/min(-.001,parallax.y);
+        uv=(origin.xy+depth*vec2(parallax.x,ray.y)-vec2(0.,.47))/vec2(.098,.096);
+      }
       float x=abs(uv.x),y=uv.y;
       // Two gathered velvet curtains, lit from inside. Keep the centre clear.
       float gathering=smoothstep(-.16,.51,y);
@@ -536,7 +551,7 @@
       vec3 light=mix(vec3(.83,.372,.092),vec3(.314,.218,.192),smoothstep(-.19,.42,y))
                  *(.83+.17*mist+.095*cos(y*5.));
       light+=vec3(.248,.256,.178)*exp(-19.*dot(uv-vec2(.10,-.12),uv-vec2(.10,-.12)));
-      light=mix(light,curtain,cloth);
+      light=mix(light,curtain,cloth*(1.-reveal));
       // Soft amber points of light behind the pane.
       for(int i=0;i<13;i++){
         float k=float(i);
@@ -546,6 +561,7 @@
       light*=(.55+.45*rim)*mix(vec3(1.),vec3(.44,.52,.71),moon);
       vec2 bend=vec2(mist-.5,noise(glass*16.)-.5);
       float clear=smoothstep(.0,.98,open);
+      if(mat==-8)clear=.77*reveal;
       vec3 roomBehind=textureLod(nextRoom,st+.018*bend*(1.-clear),4.8*(1.-clear)).rgb;
       vec3 c=mix(light,roomBehind,clear);
       c+=vec3(.93,.45,.13)*clear*(1.-clear)*.34;
@@ -553,6 +569,13 @@
       vec2 refl=vec2(.46,.34)+vec2(-uv.x,uv.y)*.57+vec2(parallax.x,ray.y)*.36+.025*bend;
       vec3 env=textureLod(room,refl,1.35).rgb;
       c+=env*vec3(.205,.316,.437)*(1.-clear);
+      if(mat==-8){
+        vec3 reflection=reflect(ray,normalize(N));
+        vec2 sky=vec2(.5,.45)+.43*reflection.xy+.032*bend;
+        vec3 reflected=textureLod(room,sky,2.).rgb*vec3(.67,.83,1.04);
+        float facing=-dot(ray,normalize(N));
+        c=mix(c,reflected+.055,.13+.81*(1.-smoothstep(.12,.87,facing)));
+      }
       float glint=abs(pane.x+.31*pane.y-.286+.005*bend.x);
       c+=vec3(.19,.23,.25)*exp(-glint*29.)*(1.-clear);
       float crystals=fern(glass*14.)+.7*fern(glass*28.+.273);
@@ -564,10 +587,18 @@
       vec3 ray=normalize(V.x*rightV+V.y*upV+V.z*forwardV);
       float r=length(cross(eye-shift,ray))*wetLens;
       vec3 local=chaletSpace(P);
-      if(mat==7||mat==-5){
+      if(mat==7||mat==-5||mat==-8){
+        // The central opening has no glass of its own. The side lights stay put.
+        if(mat==7 && abs(local.x)<.05 && portal>0.){
+          float focus=smoothstep(.24,.68,portal);
+          vec3 interior=textureLod(nextRoom,gl_FragCoord.xy/size,3.8*(1.-focus)).rgb;
+          color=vec4(interior+vec3(.22,.095,.026)*(1.-focus)*(1.-.7*moon),1.);
+          return;
+        }
         vec2 pane=(local.xy-vec2(0.,.47))/vec2(.14,.1);
+        if(mat==-8)pane=(local.xy-vec2(0.,.47))/vec2(.098,.096);
         if(mat==-5) pane=(local.xy-C.xy)/vec2(C.z,C.z<.07?.061:.123);
-        color=vec4(windowLight(pane,ray,mat==7),1.);return;
+        color=vec4(windowLight(pane,ray,mat!=-5),1.);return;
       }
       vec3 n=normalize(N);
       vec3 l=normalize(vec3(-.68,.86,.48));
@@ -1130,7 +1161,41 @@
     }
   }
 
-  // A recessed attic window. The pane shows a second rendering of this room.
+  // Bake the two casements separately so their wood grain and frost stay in
+  // closed-window coordinates while their positions and normals rotate.
+  const casements=[];
+  function casement(s,y,z){
+    const pivot=world([s*.049,y,z+.015]);
+    const first=vertices.length;
+    const oak=[.44,.177,.069],brass=[.98,.65,.27];
+    const x=s*.0245,front=z+.012;
+    quad([x-.0225,y-.046,front],[x+.0225,y-.046,front],
+      [x+.0225,y+.046,front],[x-.0225,y+.046,front],warm,-8);
+    for(const edge of [-1,1]){
+      const upright=x+edge*.0225;
+      box([upright,y,front],.004,.096,.007,oak,-2);
+      box([upright-edge*.0016,y,front+.0035],.0009,.09,.001,honey,-2);
+      box([x,y+edge*.046,front],.042,.004,.007,oak,-7);
+      box([x,y+edge*.0441,front+.0034],.042,.0009,.001,honey,-7);
+    }
+    box([x,y+.021,front],.042,.0027,.004,trim,-7);
+    box([x,y+.021,front+.002],.042,.0013,.001,honey,-7);
+    // Brass backplate and arched pull by the meeting stile.
+    const grip=s*.0024;
+    box([grip,y-.005,front+.0037],.0036,.016,.0009,brass,-4);
+    for(const dy of [-.01,0]){
+      rod([grip,y+dy,front+.004],[grip,y+dy,front+.007],.00076,brass,-4);
+      ball([grip,y+dy,front+.007],.0011,.0011,.0011,brass,-4);
+    }
+    rod([grip,y-.01,front+.007],[grip,y,front+.007],.0008,brass,-4);
+    casements.push({s,pivot,mesh:buffers(vertices.splice(first),10,[3,3,3,1])});
+    for(const h of [-.032,.032]){
+      const pin=[s*.049,y+h,z+.015];
+      rod(plus(pin,[0,-.006,0]),plus(pin,[0,.006,0]),.0015,brass,-4,.0015,12);
+      for(const dy of [-.006,.006])ball(plus(pin,[0,dy,0]),.0017,.0017,.0017,brass,-4);
+    }
+  }
+  // A recessed attic window with a second rendering of this room behind it.
   const paneY=.47, paneZ=.232, paneScale=.021;
   function attic(){
     const y=paneY, z=paneZ;
@@ -1155,6 +1220,7 @@
       box([s*.0514,y,z+.008],.00047,.101,.001,amber,-4);
       box([s*.06,y,z+.003],.017,.0038,.007,trim,-7);
       box([s*.06,y,z+.0067],.017,.0015,.002,honey,-7);
+      casement(s,y,z);
       for(const h of [-.042,.042]){
         box([s*.076,y+h,z+.013],.008,.008,.001,trim,-7,PI/4);
         ball([s*.076,y+h,z+.014],.0014,.0014,.001,amber,-4,14);
@@ -1532,7 +1598,8 @@
     ]);
     // Leave headroom for the raised globe without following each wrist turn.
     aim[1]+=.078*smooth(.22,1.1,t)*(1-smooth(1.62,2.42,t));
-    return {eye,aim,portal:smooth(7.92,10.9,t),child:{eye:childEye,aim:childAim,still:true}};
+    return {eye,aim,portal:smooth(7.92,10.9,t),swing:smooth(8.22,10.68,t),
+      child:{eye:childEye,aim:childAim,still:true}};
   }
   const wrist=[1.084,-.342,.965],restAxis=unit([.657,-.344,.797]);
   const forearmLength=2.25,elbow=plus(wrist,mul(restAxis,forearmLength));
@@ -1702,8 +1769,15 @@
     gl.uniform1i(use(plate)('front'),0);
     gl.drawArrays(gl.TRIANGLES,0,3);
     gl.enable(gl.DEPTH_TEST);
-    use(solid);draw(mesh);
+    const hinge=use(solid)('hinge');
+    gl.uniform3f(hinge,0,0,0);
+    draw(mesh);
     if(hypot(...eye)>1.02)draw(decor);
+    for(const leaf of casements){
+      const {s,pivot}=leaf;
+      gl.uniform3f(hinge,pivot[0],pivot[2],-s*(view.swing||0)*1.93);
+      draw(leaf.mesh);
+    }
     gl.depthMask(false);gl.enable(gl.BLEND);
     gl.blendFunc(gl.SRC_ALPHA,gl.ONE_MINUS_SRC_ALPHA);
     const u=use(dots);
