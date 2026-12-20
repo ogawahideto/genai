@@ -1,0 +1,4011 @@
+<!--
+AIモデル: Gemini (Antigravity)
+Gemini CLIバージョン: Antigravity
+作成日時: 2026年12月20日 10:55 JST
+ユーザープロンプト: 限界までリアルなスノードームシミュレーターを作ってください。ドーム内の流体と雪の動き、ドームの厚みの屈折、透明感、外光の反射
+AIのアプローチ: 単一HTMLファイル＋純粋WebGL2（GLSL 300 es）＋Vanilla ES6+＋Web Audio API（外部ライブラリ不使用）。
+  1) ドーム内3D流体力学：球形容器内20×20×20格子の非圧縮性3D Stable Fluids（セミラグランジュ移流・圧力投影・渦度閉じ込め・ジオラマ障害物マスク・壁面ノースリップ境界条件）に、シェイク・回転時のオイラー力・コリオリ力・慣性せん断渦・グリセリン粘度連動を組み込み、スピンダウン時の二次流れ（ティーカップ効果）まで再現。
+  2) 8,500粒子の雪・粉雪・ホログラムラメ物理＋頂点気泡物理：各粒子が3D流体場からストークス抵抗・フラッタリング揚力・重力/浮力を受け、ジオラマSDF（屋根・木・地面・雪だるま）への堆積と傾き/シェイクによる雪崩・再巻き上げをシミュレート。頂点の空気泡は内壁に沿って浮力で移動し、強シェイクでマイクロ気泡へ分裂・再合体する。
+  3) 厚肉ガラス球の厳密物理光学レンダリング：空気(n=1.00)→光学ガラス(n=1.52, 分散あり)→グリセリン水溶液(n=1.33〜1.41)の二重球面界面を厳密にレイトレース。エッジのガラス肉厚リング（全反射・色収差・Beer-Lambert吸収）、外壁＋内壁の二重フレネル反射、背景の凸レンズ倒立透過像、テーブルへのリアルタイム集光コースティクス、プロシージャルHDR環境マップ（4シーン）を描画。さらに全8,500雪粒子を頂点シェーダー内のブゲ不変量＋ニュートン法で厳密に二重屈折投影し、ジオラマ光路長マップによるピクセル単位の前後遮蔽を実現。
+実装の意図: ブラウザだけで「本物のガラス製スノードームを手に取って揺らし、透かして眺める」光学的・物理的リアリティの極限を体感できるインタラクティブシミュレーターを目指した。
+-->
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+  <title>CRYSTAL GLOBE ― 極限物理・光学スノードームシミュレーター</title>
+  <style>
+    :root {
+      --bg: #070a10;
+      --panel: rgba(12, 16, 25, 0.72);
+      --panel-hover: rgba(20, 27, 42, 0.85);
+      --border: rgba(255, 255, 255, 0.13);
+      --border-strong: rgba(255, 255, 255, 0.26);
+      --text: #eef3fa;
+      --muted: #98a6bc;
+      --accent: #7dd3fc;
+      --warm: #fbbf24;
+      --shadow: 0 12px 36px rgba(0, 0, 0, 0.5);
+    }
+
+    * {
+      box-sizing: border-box;
+      -webkit-tap-highlight-color: transparent;
+      user-select: none;
+    }
+
+    html, body {
+      margin: 0;
+      padding: 0;
+      width: 100%;
+      height: 100%;
+      overflow: hidden;
+      background: var(--bg);
+      color: var(--text);
+      font-family: "Hiragino Kaku Gothic ProN", "Yu Gothic", "Meiryo", system-ui, -apple-system, sans-serif;
+    }
+
+    #glCanvas {
+      position: fixed;
+      inset: 0;
+      width: 100vw;
+      height: 100dvh;
+      display: block;
+      cursor: grab;
+      touch-action: none;
+    }
+
+    #glCanvas.dragging {
+      cursor: grabbing;
+    }
+
+    /* Glassmorphic HUD */
+    .hud-top-left {
+      position: fixed;
+      top: 16px;
+      left: 16px;
+      z-index: 10;
+      pointer-events: none;
+      max-width: min(360px, calc(100vw - 84px));
+    }
+
+    .title-card {
+      background: var(--panel);
+      backdrop-filter: blur(14px);
+      -webkit-backdrop-filter: blur(14px);
+      border: 1px solid var(--border);
+      border-radius: 14px;
+      padding: 11px 15px;
+      box-shadow: var(--shadow);
+      pointer-events: auto;
+    }
+
+    .title-row {
+      display: flex;
+      align-items: center;
+      gap: 9px;
+    }
+
+    .title-badge {
+      font-size: 10px;
+      letter-spacing: 0.12em;
+      text-transform: uppercase;
+      color: var(--accent);
+      background: rgba(125, 211, 252, 0.12);
+      border: 1px solid rgba(125, 211, 252, 0.3);
+      padding: 2px 7px;
+      border-radius: 999px;
+      font-weight: 600;
+    }
+
+    .title-card h1 {
+      margin: 0;
+      font-size: 15px;
+      font-weight: 700;
+      letter-spacing: 0.08em;
+      color: #fff;
+    }
+
+    .title-sub {
+      margin: 5px 0 0;
+      font-size: 11px;
+      line-height: 1.45;
+      color: var(--muted);
+    }
+
+    .telemetry {
+      margin-top: 7px;
+      padding-top: 7px;
+      border-top: 1px solid rgba(255, 255, 255, 0.08);
+      display: flex;
+      flex-wrap: wrap;
+      gap: 6px 12px;
+      font-size: 10.5px;
+      color: #cbd5e1;
+      font-variant-numeric: tabular-nums;
+    }
+
+    .telemetry span b {
+      color: var(--accent);
+      font-weight: 600;
+    }
+
+    /* Top right toggle & lab drawer */
+    .hud-top-right {
+      position: fixed;
+      top: 16px;
+      right: 16px;
+      z-index: 20;
+      display: flex;
+      flex-direction: column;
+      align-items: flex-end;
+      gap: 10px;
+    }
+
+    .icon-bar {
+      display: flex;
+      gap: 8px;
+    }
+
+    .pill-btn {
+      background: var(--panel);
+      backdrop-filter: blur(14px);
+      -webkit-backdrop-filter: blur(14px);
+      border: 1px solid var(--border);
+      color: var(--text);
+      border-radius: 999px;
+      padding: 8px 13px;
+      font-size: 12px;
+      font-weight: 600;
+      cursor: pointer;
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      box-shadow: var(--shadow);
+      transition: background 0.18s, border-color 0.18s, transform 0.12s;
+    }
+
+    .pill-btn:hover {
+      background: var(--panel-hover);
+      border-color: var(--border-strong);
+    }
+
+    .pill-btn:active {
+      transform: scale(0.96);
+    }
+
+    .pill-btn.active {
+      border-color: rgba(125, 211, 252, 0.6);
+      background: rgba(18, 40, 62, 0.85);
+      color: #e0f2fe;
+    }
+
+    .pill-btn.warm-active {
+      border-color: rgba(251, 191, 36, 0.65);
+      background: rgba(58, 40, 14, 0.85);
+      color: #fef3c7;
+    }
+
+    .lab-panel {
+      width: min(296px, calc(100vw - 32px));
+      max-height: calc(100dvh - 140px);
+      overflow-y: auto;
+      background: var(--panel);
+      backdrop-filter: blur(18px);
+      -webkit-backdrop-filter: blur(18px);
+      border: 1px solid var(--border);
+      border-radius: 16px;
+      padding: 11px 13px;
+      box-shadow: var(--shadow);
+      transition: opacity 0.22s ease, transform 0.22s ease;
+    }
+
+    .lab-panel.collapsed {
+      opacity: 0;
+      pointer-events: none;
+      transform: translateY(-8px) scale(0.98);
+      display: none;
+    }
+
+    .lab-panel::-webkit-scrollbar {
+      width: 5px;
+    }
+
+    .lab-panel::-webkit-scrollbar-thumb {
+      background: rgba(255, 255, 255, 0.18);
+      border-radius: 99px;
+    }
+
+    .section-title {
+      font-size: 10px;
+      letter-spacing: 0.1em;
+      text-transform: uppercase;
+      color: var(--accent);
+      margin: 8px 0 5px;
+      font-weight: 700;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+    }
+
+    .section-title:first-child {
+      margin-top: 0;
+    }
+
+    .chip-grid {
+      display: grid;
+      grid-template-columns: repeat(2, 1fr);
+      gap: 6px;
+    }
+
+    .chip-grid.three {
+      grid-template-columns: repeat(3, 1fr);
+    }
+
+    .chip {
+      background: rgba(255, 255, 255, 0.05);
+      border: 1px solid rgba(255, 255, 255, 0.1);
+      color: #cbd5e1;
+      border-radius: 9px;
+      padding: 7px 8px;
+      font-size: 11px;
+      font-weight: 600;
+      cursor: pointer;
+      text-align: center;
+      transition: all 0.15s;
+    }
+
+    .chip:hover {
+      background: rgba(255, 255, 255, 0.11);
+      color: #fff;
+    }
+
+    .chip.selected {
+      background: rgba(125, 211, 252, 0.18);
+      border-color: rgba(125, 211, 252, 0.6);
+      color: #fff;
+    }
+
+    .slider-row {
+      margin: 6px 0;
+    }
+
+    .slider-label {
+      display: flex;
+      justify-content: space-between;
+      align-items: baseline;
+      font-size: 11.5px;
+      color: #dbe6f5;
+      margin-bottom: 4px;
+    }
+
+    .slider-val {
+      font-size: 11px;
+      color: var(--accent);
+      font-variant-numeric: tabular-nums;
+      font-weight: 600;
+    }
+
+    input[type="range"] {
+      width: 100%;
+      appearance: none;
+      -webkit-appearance: none;
+      height: 5px;
+      border-radius: 99px;
+      background: rgba(255, 255, 255, 0.14);
+      outline: none;
+      cursor: pointer;
+    }
+
+    input[type="range"]::-webkit-slider-thumb {
+      -webkit-appearance: none;
+      width: 14px;
+      height: 14px;
+      border-radius: 50%;
+      background: #e0f2fe;
+      border: 2px solid #38bdf8;
+      box-shadow: 0 0 8px rgba(56, 189, 248, 0.6);
+    }
+
+    .toggle-row {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      font-size: 11.5px;
+      padding: 5px 0;
+      color: #dbe6f5;
+    }
+
+    .switch {
+      position: relative;
+      width: 36px;
+      height: 20px;
+      border-radius: 999px;
+      background: rgba(255, 255, 255, 0.16);
+      border: 1px solid rgba(255, 255, 255, 0.18);
+      cursor: pointer;
+      transition: background 0.2s;
+    }
+
+    .switch::after {
+      content: "";
+      position: absolute;
+      top: 2px;
+      left: 2px;
+      width: 14px;
+      height: 14px;
+      border-radius: 50%;
+      background: #fff;
+      transition: transform 0.2s;
+    }
+
+    .switch.on {
+      background: rgba(56, 189, 248, 0.72);
+      border-color: rgba(125, 211, 252, 0.8);
+    }
+
+    .switch.on::after {
+      transform: translateX(16px);
+    }
+
+    /* Bottom action dock */
+    .hud-bottom {
+      position: fixed;
+      bottom: 16px;
+      left: 50%;
+      transform: translateX(-50%);
+      z-index: 15;
+      display: flex;
+      flex-wrap: wrap;
+      justify-content: center;
+      align-items: center;
+      gap: 8px;
+      max-width: calc(100vw - 24px);
+    }
+
+    .dock-group {
+      display: flex;
+      align-items: center;
+      gap: 5px;
+      background: var(--panel);
+      backdrop-filter: blur(16px);
+      -webkit-backdrop-filter: blur(16px);
+      border: 1px solid var(--border);
+      border-radius: 999px;
+      padding: 5px;
+      box-shadow: var(--shadow);
+    }
+
+    .dock-btn {
+      background: transparent;
+      border: 1px solid transparent;
+      color: #cbd5e1;
+      border-radius: 999px;
+      padding: 7px 12px;
+      font-size: 11.5px;
+      font-weight: 600;
+      cursor: pointer;
+      white-space: nowrap;
+      transition: all 0.15s;
+    }
+
+    .dock-btn:hover {
+      background: rgba(255, 255, 255, 0.09);
+      color: #fff;
+    }
+
+    .dock-btn.active {
+      background: rgba(125, 211, 252, 0.2);
+      border-color: rgba(125, 211, 252, 0.52);
+      color: #fff;
+    }
+
+    .dock-btn.action {
+      background: rgba(255, 255, 255, 0.06);
+      border-color: rgba(255, 255, 255, 0.1);
+      color: #f1f5f9;
+    }
+
+    .dock-btn.action:hover {
+      background: rgba(125, 211, 252, 0.18);
+      border-color: rgba(125, 211, 252, 0.45);
+    }
+
+    .dock-btn.action:active {
+      transform: scale(0.95);
+    }
+
+    .fallback-msg {
+      position: fixed;
+      inset: 0;
+      display: none;
+      align-items: center;
+      justify-content: center;
+      background: #0b101b;
+      color: #e2e8f0;
+      padding: 24px;
+      text-align: center;
+      z-index: 100;
+    }
+
+    #loadingOverlay {
+      position: fixed;
+      inset: 0;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      background: radial-gradient(circle at 50% 45%, #162033 0%, #070a10 72%);
+      z-index: 50;
+      transition: opacity 0.35s ease;
+      pointer-events: none;
+    }
+
+    #loadingOverlay.hidden {
+      opacity: 0;
+    }
+
+    .loading-card {
+      background: var(--panel);
+      border: 1px solid var(--border);
+      border-radius: 16px;
+      padding: 18px 26px;
+      text-align: center;
+      box-shadow: var(--shadow);
+    }
+
+    .loading-card .spin {
+      width: 26px;
+      height: 26px;
+      margin: 0 auto 10px;
+      border: 2.5px solid rgba(125, 211, 252, 0.25);
+      border-top-color: #7dd3fc;
+      border-radius: 50%;
+      animation: spin 0.9s linear infinite;
+    }
+
+    @keyframes spin { to { transform: rotate(360deg); } }
+
+    @media (max-width: 680px) {
+      .title-sub { display: none; }
+      .dock-btn { padding: 6px 9px; font-size: 11px; }
+      .hud-bottom { bottom: 10px; gap: 6px; }
+    }
+  </style>
+</head>
+<body>
+  <canvas id="glCanvas"></canvas>
+
+  <div id="loadingOverlay">
+    <div class="loading-card">
+      <div class="spin"></div>
+      <div style="font-size:13px;font-weight:700;letter-spacing:.08em;">CRYSTAL GLOBE</div>
+      <div style="font-size:11px;color:#98a6bc;margin-top:4px;">光学シェーダー＆3D流体を準備しています…</div>
+    </div>
+  </div>
+
+  <div id="fallback" class="fallback-msg">
+    <div>
+      <h2>WebGL2 が必要です</h2>
+      <p>このスノードームシミュレーターは厚肉ガラス屈折と3D流体レンダリングに WebGL2 を使用します。最新の Chrome / Edge / Firefox / Safari で開いてください。</p>
+    </div>
+  </div>
+
+  <div class="hud-top-left">
+    <div class="title-card">
+      <div class="title-row">
+        <h1>CRYSTAL GLOBE</h1>
+        <span class="title-badge">OPTICAL + 3D CFD</span>
+      </div>
+      <p class="title-sub" id="modeHint">ドームをドラッグして揺らす・振る / 右ドラッグまたはホイールで視点回転・ズーム</p>
+      <div class="telemetry">
+        <span>浮遊雪 <b id="statAirborne">0%</b></span>
+        <span>渦速 <b id="statFlow">0.0</b></span>
+        <span>屈折率 n<sub>w</sub>=<b id="statIor">1.372</b></span>
+        <span>FPS <b id="statFps">60</b></span>
+      </div>
+    </div>
+  </div>
+
+  <div class="hud-top-right">
+    <div class="icon-bar">
+      <button class="pill-btn warm-active" id="btnLamp" title="キャビン・街灯の内部LED">✦ 暖光LED</button>
+      <button class="pill-btn" id="btnSound" title="物理サウンドON/OFF">♪ 音 OFF</button>
+      <button class="pill-btn active" id="btnLab" title="光学・流体設定を開く">⚙ 光学・流体ラボ</button>
+    </div>
+
+    <div class="lab-panel" id="labPanel">
+      <div class="section-title">外光・環境シーン</div>
+      <div class="chip-grid" id="envChips">
+        <button class="chip selected" data-env="0">冬の窓辺</button>
+        <button class="chip" data-env="1">暖炉の夜</button>
+        <button class="chip" data-env="2">月夜の書斎</button>
+        <button class="chip" data-env="3">光学スタジオ</button>
+      </div>
+
+      <div class="section-title">台座の質感</div>
+      <div class="chip-grid three" id="baseChips">
+        <button class="chip selected" data-base="0">胡桃木</button>
+        <button class="chip" data-base="1">漆黒漆</button>
+        <button class="chip" data-base="2">白大理石</button>
+      </div>
+
+      <div class="section-title">ドーム光学・ガラス物性</div>
+      <div class="slider-row">
+        <div class="slider-label"><span>ガラスの厚み (肉厚屈折)</span><span class="slider-val" id="valThick">6.5%</span></div>
+        <input type="range" id="slThick" min="0.02" max="0.12" step="0.002" value="0.065">
+      </div>
+      <div class="slider-row">
+        <div class="slider-label"><span>色収差・プリズム分散</span><span class="slider-val" id="valDisp">1.0x</span></div>
+        <input type="range" id="slDisp" min="0.0" max="2.5" step="0.05" value="1.0">
+      </div>
+      <div class="slider-row">
+        <div class="slider-label"><span>外光の反射強度</span><span class="slider-val" id="valRefl">1.05x</span></div>
+        <input type="range" id="slRefl" min="0.2" max="2.0" step="0.05" value="1.05">
+      </div>
+      <div class="slider-row">
+        <div class="slider-label"><span>外光の方位角</span><span class="slider-val" id="valLightAz">38°</span></div>
+        <input type="range" id="slLightAz" min="-180" max="180" step="1" value="38">
+      </div>
+      <div class="slider-row">
+        <div class="slider-label"><span>外光の仰角</span><span class="slider-val" id="valLightEl">42°</span></div>
+        <input type="range" id="slLightEl" min="12" max="80" step="1" value="42">
+      </div>
+
+      <div class="section-title">内部流体・雪・気泡</div>
+      <div class="slider-row">
+        <div class="slider-label"><span>グリセリン濃度 (粘度・屈折率)</span><span class="slider-val" id="valVisc">35%</span></div>
+        <input type="range" id="slVisc" min="0.0" max="1.0" step="0.01" value="0.35">
+      </div>
+      <div class="slider-row">
+        <div class="slider-label"><span>頂点の空気泡サイズ</span><span class="slider-val" id="valBubble">標準</span></div>
+        <input type="range" id="slBubble" min="0.0" max="0.13" step="0.005" value="0.075">
+      </div>
+      <div class="slider-row">
+        <div class="slider-label"><span>描画品質 (解像度スケール)</span><span class="slider-val" id="valQuality">標準</span></div>
+        <input type="range" id="slQuality" min="0.55" max="1.4" step="0.05" value="0.95">
+      </div>
+
+      <div class="toggle-row">
+        <span>テーブル集光コースティクス</span>
+        <div class="switch on" id="swCaustics"></div>
+      </div>
+      <div class="toggle-row">
+        <span>ラメの虹色グリッター</span>
+        <div class="switch on" id="swGlitter"></div>
+      </div>
+      <div class="toggle-row">
+        <span>ガラスの結露・微細指紋</span>
+        <div class="switch" id="swFrost"></div>
+      </div>
+    </div>
+  </div>
+
+  <div class="hud-bottom">
+    <div class="dock-group" id="modeGroup">
+      <button class="dock-btn active" data-mode="shake">✋ 掴んで振る</button>
+      <button class="dock-btn" data-mode="orbit">🎥 視点回転</button>
+      <button class="dock-btn" data-mode="tilt">⚖ 傾ける</button>
+    </div>
+    <div class="dock-group">
+      <button class="dock-btn action" id="actGentle">❄ 軽く揺らす</button>
+      <button class="dock-btn action" id="actShake">🌨 全力シェイク</button>
+      <button class="dock-btn action" id="actSwirl">🌀 渦を作る</button>
+      <button class="dock-btn action" id="actFlip">🙃 逆さにして戻す</button>
+    </div>
+  </div>
+
+<script>
+(() => {
+  'use strict';
+
+  // =========================================================================
+  // 1. CONSTANTS & SHARED DIORAMA GEOMETRY (Synced between CPU Physics & GLSL)
+  // =========================================================================
+  const BASE_CENTER_Y = 1.24;
+  const R_OUT = 1.0;
+
+  // Deterministic ground height function inside dome local coordinates
+  // Must match GLSL groundHeight(vec2 xz) exactly!
+  function groundHeight(x, z) {
+    const r2 = x * x + z * z;
+    // Gentle snow mound: higher at back-left, slight valley toward front path
+    const h = -0.49
+      + 0.065 * Math.sin(x * 2.5 + 0.6) * Math.cos(z * 2.2 - 0.3)
+      + 0.045 * Math.exp(-((x + 0.25) * (x + 0.25) + (z + 0.22) * (z + 0.22)) * 3.5)
+      - 0.028 * Math.exp(-((x - 0.14) * (x - 0.14) + (z - 0.32) * (z - 0.32)) * 9.0)
+      - 0.06 * r2;
+    return h;
+  }
+
+  // Exact analytical SDF helpers for CPU collision & obstacle mask (fast inline sqrt)
+  function sdBox(px, py, pz, bx, by, bz) {
+    const dx = Math.abs(px) - bx;
+    const dy = Math.abs(py) - by;
+    const dz = Math.abs(pz) - bz;
+    const ox = dx > 0 ? dx : 0, oy = dy > 0 ? dy : 0, oz = dz > 0 ? dz : 0;
+    const m = dx > dy ? (dx > dz ? dx : dz) : (dy > dz ? dy : dz);
+    return Math.sqrt(ox * ox + oy * oy + oz * oz) + (m < 0 ? m : 0);
+  }
+
+  function sdConeTier(px, py, pz, cx, cy, cz, radius, height) {
+    const dx = px - cx;
+    const dz = pz - cz;
+    const dy = py - cy;
+    const r = Math.sqrt(dx * dx + dz * dz);
+    const t = dy < 0 ? 0 : (dy > height ? 1 : dy / height);
+    const targetR = radius * (1.0 - t);
+    if (dy < 0) {
+      const dr = r > radius ? r - radius : 0;
+      return Math.sqrt(dr * dr + dy * dy);
+    }
+    if (dy > height) {
+      const dh = dy - height;
+      return Math.sqrt(r * r + dh * dh);
+    }
+    return (r - targetR) * 0.85;
+  }
+
+  function sdTree(px, py, pz, cx, cy, cz, sc) {
+    const dx = px - cx, dz = pz - cz;
+    const r2 = dx * dx + dz * dz;
+    // Fast bounding cylinder rejection
+    const maxR = 0.25 * sc;
+    if (r2 > maxR * maxR && py > cy + 0.05) {
+      return Math.sqrt(r2) - maxR;
+    }
+    const r = Math.sqrt(r2);
+    const tr = r - 0.032 * sc;
+    const ty = Math.abs(py - (cy + 0.09 * sc)) - 0.10 * sc;
+    let d = tr > ty ? tr : ty;
+    d = Math.min(d, sdConeTier(px, py, pz, cx, cy + 0.10 * sc, cz, 0.21 * sc, 0.22 * sc));
+    d = Math.min(d, sdConeTier(px, py, pz, cx, cy + 0.24 * sc, cz, 0.175 * sc, 0.21 * sc));
+    d = Math.min(d, sdConeTier(px, py, pz, cx, cy + 0.37 * sc, cz, 0.135 * sc, 0.19 * sc));
+    d = Math.min(d, sdConeTier(px, py, pz, cx, cy + 0.49 * sc, cz, 0.088 * sc, 0.16 * sc));
+    return d;
+  }
+
+  function sdCabin(px, py, pz) {
+    const cx = -0.16, cy = -0.455, cz = -0.12;
+    const dx = px - cx, dy = py - cy, dz = pz - cz;
+    // Fast bounding sphere rejection
+    const dist2 = dx * dx + (dy - 0.22) * (dy - 0.22) + dz * dz;
+    if (dist2 > 0.22) return Math.sqrt(dist2) - 0.42;
+
+    const ca = 0.96126, sa = 0.27564;
+    const rx = dx * ca + dz * sa;
+    const ry = dy;
+    const rz = -dx * sa + dz * ca;
+
+    let d = sdBox(rx, ry - 0.13, rz, 0.20, 0.145, 0.165);
+    const roofY = ry - 0.285;
+    const roofD1 = (Math.abs(rx) * 0.72 + roofY * 0.694) - 0.178;
+    const roofD2 = -roofY - 0.045;
+    const roofD3 = Math.abs(rz) - 0.205;
+    const roofD = Math.max(Math.max(roofD1, roofD2), roofD3) - 0.014;
+    if (roofD < d) d = roofD;
+    const chim = sdBox(rx - 0.11, ry - 0.43, rz + 0.05, 0.036, 0.10, 0.036);
+    if (chim < d) d = chim;
+    return d;
+  }
+
+  function sdSnowman(px, py, pz) {
+    const sx = 0.24, sy = -0.485, sz = 0.23;
+    const dx = px - sx, dz = pz - sz;
+    const xz2 = dx * dx + dz * dz;
+    if (xz2 > 0.04) return Math.sqrt(xz2) - 0.08;
+    let dy = py - (sy + 0.065);
+    let d = Math.sqrt(xz2 + dy * dy) - 0.072;
+    dy = py - (sy + 0.162);
+    d = Math.min(d, Math.sqrt(xz2 + dy * dy) - 0.052);
+    dy = py - (sy + 0.236);
+    d = Math.min(d, Math.sqrt(xz2 + dy * dy) - 0.036);
+    return d;
+  }
+
+  function sdLampPost(px, py, pz) {
+    const lx = 0.16, ly = -0.49, lz = 0.03;
+    const dx = px - lx, dz = pz - lz;
+    const r = Math.sqrt(dx * dx + dz * dz);
+    if (r > 0.12) return r - 0.06;
+    const post = Math.max(r - 0.014, Math.abs(py - (ly + 0.21)) - 0.22);
+    const hx = px - (lx - 0.025), hy = py - (ly + 0.43), hz = pz - (lz + 0.02);
+    const head = Math.sqrt(hx * hx + hy * hy + hz * hz) - 0.042;
+    return post < head ? post : head;
+  }
+
+  function sdDioramaCPU(px, py, pz) {
+    const gh = groundHeight(px, pz);
+    let d = py - gh;
+    d = Math.min(d, sdCabin(px, py, pz));
+    d = Math.min(d, sdTree(px, py, pz, 0.36, -0.50, -0.22, 0.92));
+    d = Math.min(d, sdTree(px, py, pz, -0.48, -0.50, 0.08, 0.72));
+    d = Math.min(d, sdTree(px, py, pz, 0.08, -0.50, -0.47, 0.68));
+    d = Math.min(d, sdSnowman(px, py, pz));
+    d = Math.min(d, sdLampPost(px, py, pz));
+    return d;
+  }
+
+  function dioramaNormalCPU(px, py, pz, out) {
+    const e = 0.004;
+    const dx = sdDioramaCPU(px + e, py, pz) - sdDioramaCPU(px - e, py, pz);
+    const dy = sdDioramaCPU(px, py + e, pz) - sdDioramaCPU(px, py - e, pz);
+    const dz = sdDioramaCPU(px, py, pz + e) - sdDioramaCPU(px, py, pz - e);
+    const len = Math.hypot(dx, dy, dz) || 1;
+    out[0] = dx / len;
+    out[1] = dy / len;
+    out[2] = dz / len;
+  }
+
+  // =========================================================================
+  // 2. 3D MATH UTILITIES (Vec3 / Mat3 / Quat)
+  // =========================================================================
+  function quatNormalize(q) {
+    const l = Math.hypot(q[0], q[1], q[2], q[3]) || 1;
+    q[0] /= l; q[1] /= l; q[2] /= l; q[3] /= l;
+    return q;
+  }
+
+  function quatFromAxisAngle(ax, ay, az, ang, out) {
+    const s = Math.sin(ang * 0.5);
+    out[0] = ax * s;
+    out[1] = ay * s;
+    out[2] = az * s;
+    out[3] = Math.cos(ang * 0.5);
+    return out;
+  }
+
+  function quatMul(a, b, out) {
+    const ax = a[0], ay = a[1], az = a[2], aw = a[3];
+    const bx = b[0], by = b[1], bz = b[2], bw = b[3];
+    out[0] = aw * bx + ax * bw + ay * bz - az * by;
+    out[1] = aw * by - ax * bz + ay * bw + az * bx;
+    out[2] = aw * bz + ax * by - ay * bx + az * bw;
+    out[3] = aw * bw - ax * bx - ay * by - az * bz;
+    return out;
+  }
+
+  function quatToMat3(q, m) {
+    // Column-major 3x3 rotation matrix
+    const x = q[0], y = q[1], z = q[2], w = q[3];
+    const x2 = x + x, y2 = y + y, z2 = z + z;
+    const xx = x * x2, xy = x * y2, xz = x * z2;
+    const yy = y * y2, yz = y * z2, zz = z * z2;
+    const wx = w * x2, wy = w * y2, wz = w * z2;
+    m[0] = 1 - (yy + zz); m[3] = xy - wz;       m[6] = xz + wy;
+    m[1] = xy + wz;       m[4] = 1 - (xx + zz); m[7] = yz - wx;
+    m[2] = xz - wy;       m[5] = yz + wx;       m[8] = 1 - (xx + yy);
+    return m;
+  }
+
+  function mat3MulVec(m, x, y, z, out) {
+    out[0] = m[0] * x + m[3] * y + m[6] * z;
+    out[1] = m[1] * x + m[4] * y + m[7] * z;
+    out[2] = m[2] * x + m[5] * y + m[8] * z;
+    return out;
+  }
+
+  function mat3TransMulVec(m, x, y, z, out) {
+    out[0] = m[0] * x + m[1] * y + m[2] * z;
+    out[1] = m[3] * x + m[4] * y + m[5] * z;
+    out[2] = m[6] * x + m[7] * y + m[8] * z;
+    return out;
+  }
+
+  // =========================================================================
+  // 3. 3D SPHERICAL FLUID SOLVER (20x20x20 Stable Fluids + Rigid-Body Forces)
+  // =========================================================================
+  class SphericalFluid3D {
+    constructor(N = 20) {
+      this.N = N;
+      this.size = N * N * N;
+      this.u = new Float32Array(this.size);
+      this.v = new Float32Array(this.size);
+      this.w = new Float32Array(this.size);
+      this.u0 = new Float32Array(this.size);
+      this.v0 = new Float32Array(this.size);
+      this.w0 = new Float32Array(this.size);
+      this.p = new Float32Array(this.size);
+      this.div = new Float32Array(this.size);
+      this.curlX = new Float32Array(this.size);
+      this.curlY = new Float32Array(this.size);
+      this.curlZ = new Float32Array(this.size);
+      this.curlMag = new Float32Array(this.size);
+
+      // 0 = solid (outside inner sphere or inside diorama), 1 = fluid
+      this.fluidMask = new Uint8Array(this.size);
+      this.cellPosX = new Float32Array(this.size);
+      this.cellPosY = new Float32Array(this.size);
+      this.cellPosZ = new Float32Array(this.size);
+      this.rIn = 0.935;
+      this.avgSpeed = 0;
+
+      this.rebuildMask(0.935);
+    }
+
+    idx(i, j, k) {
+      return i + this.N * (j + this.N * k);
+    }
+
+    rebuildMask(rIn) {
+      this.rIn = rIn;
+      const N = this.N;
+      for (let k = 0; k < N; k++) {
+        const z = ((k + 0.5) / N) * 2.0 - 1.0;
+        for (let j = 0; j < N; j++) {
+          const y = ((j + 0.5) / N) * 2.0 - 1.0;
+          for (let i = 0; i < N; i++) {
+            const x = ((i + 0.5) / N) * 2.0 - 1.0;
+            const id = this.idx(i, j, k);
+            this.cellPosX[id] = x;
+            this.cellPosY[id] = y;
+            this.cellPosZ[id] = z;
+            const r = Math.hypot(x, y, z);
+            const insideSphere = (i > 0 && i < N - 1 && j > 0 && j < N - 1 && k > 0 && k < N - 1) && (r < rIn - 0.02);
+            const aboveDiorama = sdDioramaCPU(x, y, z) > 0.012;
+            this.fluidMask[id] = (insideSphere && aboveDiorama) ? 1 : 0;
+            if (!this.fluidMask[id]) {
+              this.u[id] = 0; this.v[id] = 0; this.w[id] = 0;
+            }
+          }
+        }
+      }
+    }
+
+    // Apply rigid-body frame forces:
+    // accLocal: linear acceleration of container in local coords
+    // omegaLocal: angular velocity of container in local coords
+    // alphaLocal: angular acceleration of container in local coords
+    applyForces(dt, accLocal, omegaLocal, alphaLocal, viscosity) {
+      const N = this.N;
+      const mask = this.fluidMask;
+      const u = this.u, v = this.v, w = this.w;
+      const px = this.cellPosX, py = this.cellPosY, pz = this.cellPosZ;
+
+      const ax = accLocal[0], ay = accLocal[1], az = accLocal[2];
+      const ox = omegaLocal[0], oy = omegaLocal[1], oz = omegaLocal[2];
+      const alx = alphaLocal[0], aly = alphaLocal[1], alz = alphaLocal[2];
+      const accMag = Math.hypot(ax, ay, az);
+      const omegaMag = Math.hypot(ox, oy, oz);
+
+      // Viscosity damping factor: authentic snow globe swirl lingers gracefully for 6-14 seconds
+      const linDrag = Math.exp(-dt * (0.06 + viscosity * 0.24));
+
+      for (let id = 0; id < this.size; id++) {
+        if (!mask[id]) continue;
+        const x = px[id], y = py[id], z = pz[id];
+        let ux = u[id], uy = v[id], uz = w[id];
+
+        // 1. Euler force (-alpha x r): spinning the globe leaves fluid behind; stopping keeps it swirling!
+        const ex = -(aly * z - alz * y);
+        const ey = -(alz * x - alx * z);
+        const ez = -(alx * y - aly * x);
+
+        // 2. Coriolis force (-2 omega x u): creates genuine Ekman secondary flow (tea-leaf inward spiral!)
+        const cx = -2.0 * (oy * uz - oz * uy);
+        const cy = -2.0 * (oz * ux - ox * uz);
+        const cz = -2.0 * (ox * uy - oy * ux);
+
+        // 3. Shear/baroclinic wake & sloshing from linear shake acceleration
+        // In a real filled snow globe, linear shake induces strong vortex shedding around the diorama,
+        // the curved walls, and the dense snow bed (baroclinic torque proportional to a x grad(rho)).
+        let sx = 0, sy = 0, sz = 0;
+        if (accMag > 0.05) {
+          // Dipole/vortex circulation around the sphere & diorama when shaken
+          const r2 = x * x + y * y + z * z;
+          const radialDot = x * ax + y * ay + z * az;
+          // Solenoidal slosh + bottom-bed shear rollup
+          const bedWeight = Math.exp(-(y + 0.42) * (y + 0.42) * 5.0);
+          sx = (-ax * (0.45 + 0.85 * bedWeight) + x * radialDot * 0.65) * 0.52;
+          sy = (-ay * (0.45 + 0.65 * bedWeight) + y * radialDot * 0.65 + (x * ax + z * az) * 0.9 * bedWeight) * 0.52;
+          sz = (-az * (0.45 + 0.85 * bedWeight) + z * radialDot * 0.65) * 0.52;
+        }
+
+        // 4. Ekman boundary layer pumping when spinning
+        if (omegaMag > 0.02) {
+          const nearBottom = Math.exp(-(y + 0.45) * (y + 0.45) * 14.0);
+          sx -= x * omegaMag * nearBottom * 0.18;
+          sz -= z * omegaMag * nearBottom * 0.18;
+          sy += (0.28 - (x * x + z * z)) * omegaMag * nearBottom * 0.18;
+        }
+
+        ux = (ux + dt * (ex * 1.18 + cx * 0.75 + sx)) * linDrag;
+        uy = (uy + dt * (ey * 1.18 + cy * 0.75 + sy)) * linDrag;
+        uz = (uz + dt * (ez * 1.18 + cz * 0.75 + sz)) * linDrag;
+
+        // Clamp extreme velocities for stability
+        const sp2 = ux * ux + uy * uy + uz * uz;
+        if (sp2 > 42.25) {
+          const s = 6.5 / Math.sqrt(sp2);
+          ux *= s; uy *= s; uz *= s;
+        }
+        u[id] = ux; v[id] = uy; w[id] = uz;
+      }
+    }
+
+    addSwirlImpulse(strength = 3.2) {
+      const mask = this.fluidMask;
+      for (let id = 0; id < this.size; id++) {
+        if (!mask[id]) continue;
+        const x = this.cellPosX[id], y = this.cellPosY[id], z = this.cellPosZ[id];
+        const r = Math.hypot(x, z);
+        const profile = Math.sin(Math.min(1, r / 0.85) * Math.PI * 0.85);
+        this.u[id] += -z * strength * (0.5 + 0.7 * profile);
+        this.w[id] +=  x * strength * (0.5 + 0.7 * profile);
+        // Upward spiral near center, downward near wall
+        this.v[id] += (0.24 - r * r) * strength * 0.65 * Math.exp(-y * y * 1.8);
+      }
+    }
+
+    addTurbulentBurst(intensity = 2.6, dirX = 0, dirY = 1, dirZ = 0) {
+      const mask = this.fluidMask;
+      const phase = performance.now() * 0.003;
+      for (let id = 0; id < this.size; id++) {
+        if (!mask[id]) continue;
+        const x = this.cellPosX[id], y = this.cellPosY[id], z = this.cellPosZ[id];
+        // Divergence-free-ish curl noise burst
+        const cx = Math.sin(y * 5.2 + phase) * Math.cos(z * 4.7 - phase * 0.7);
+        const cy = Math.sin(z * 5.1 - phase * 0.8) * Math.cos(x * 4.9 + phase * 0.5);
+        const cz = Math.sin(x * 4.8 + phase * 0.9) * Math.cos(y * 5.3 + phase * 0.4);
+        const bedBoost = 1.0 + 1.2 * Math.exp(-(y + 0.44) * (y + 0.44) * 6.0);
+        this.u[id] += (cx * intensity + dirX * intensity * 0.4) * bedBoost;
+        this.v[id] += (cy * intensity + dirY * intensity * 0.55) * bedBoost;
+        this.w[id] += (cz * intensity + dirZ * intensity * 0.4) * bedBoost;
+      }
+    }
+
+    vorticityConfinement(dt, strength) {
+      if (strength <= 0.001) return;
+      const N = this.N, N2 = N * N;
+      const mask = this.fluidMask;
+      const u = this.u, v = this.v, w = this.w;
+      const cx = this.curlX, cy = this.curlY, cz = this.curlZ, cm = this.curlMag;
+      const inv2h = 0.5 * N * 0.5;
+
+      for (let k = 1; k < N - 1; k++) {
+        for (let j = 1; j < N - 1; j++) {
+          let id = 1 + N * (j + N * k);
+          for (let i = 1; i < N - 1; i++, id++) {
+            if (!mask[id]) {
+              cx[id] = 0; cy[id] = 0; cz[id] = 0; cm[id] = 0;
+              continue;
+            }
+            const dwdy = (w[id + N] - w[id - N]) * inv2h;
+            const dvdz = (v[id + N2] - v[id - N2]) * inv2h;
+            const dudz = (u[id + N2] - u[id - N2]) * inv2h;
+            const dwdx = (w[id + 1] - w[id - 1]) * inv2h;
+            const dvdx = (v[id + 1] - v[id - 1]) * inv2h;
+            const dudy = (u[id + N] - u[id - N]) * inv2h;
+            const ox = dwdy - dvdz;
+            const oy = dudz - dwdx;
+            const oz = dvdx - dudy;
+            cx[id] = ox; cy[id] = oy; cz[id] = oz;
+            cm[id] = Math.sqrt(ox * ox + oy * oy + oz * oz);
+          }
+        }
+      }
+
+      const eps = dt * strength * (2.0 / N);
+      for (let k = 1; k < N - 1; k++) {
+        for (let j = 1; j < N - 1; j++) {
+          let id = 1 + N * (j + N * k);
+          for (let i = 1; i < N - 1; i++, id++) {
+            if (!mask[id]) continue;
+            let gx = cm[id + 1] - cm[id - 1];
+            let gy = cm[id + N] - cm[id - N];
+            let gz = cm[id + N2] - cm[id - N2];
+            const gl = Math.sqrt(gx * gx + gy * gy + gz * gz) + 1e-5;
+            gx /= gl; gy /= gl; gz /= gl;
+            u[id] += eps * (gy * cz[id] - gz * cy[id]);
+            v[id] += eps * (gz * cx[id] - gx * cz[id]);
+            w[id] += eps * (gx * cy[id] - gy * cx[id]);
+          }
+        }
+      }
+    }
+
+    diffuse(dt, viscosity) {
+      const N = this.N, N2 = N * N;
+      const a = dt * (0.00035 + viscosity * 0.0055) * N * N * 0.25;
+      if (a < 1e-5) return;
+      const mask = this.fluidMask;
+      const u = this.u, v = this.v, w = this.w;
+      const u0 = this.u0, v0 = this.v0, w0 = this.w0;
+      u0.set(u); v0.set(v); w0.set(w);
+      const inv = 1.0 / (1.0 + 6.0 * a);
+
+      for (let iter = 0; iter < 3; iter++) {
+        for (let k = 1; k < N - 1; k++) {
+          for (let j = 1; j < N - 1; j++) {
+            let id = 1 + N * (j + N * k);
+            for (let i = 1; i < N - 1; i++, id++) {
+              if (!mask[id]) continue;
+              u[id] = (u0[id] + a * (u[id - 1] + u[id + 1] + u[id - N] + u[id + N] + u[id - N2] + u[id + N2])) * inv;
+              v[id] = (v0[id] + a * (v[id - 1] + v[id + 1] + v[id - N] + v[id + N] + v[id - N2] + v[id + N2])) * inv;
+              w[id] = (w0[id] + a * (w[id - 1] + w[id + 1] + w[id - N] + w[id + N] + w[id - N2] + w[id + N2])) * inv;
+            }
+          }
+        }
+      }
+    }
+
+    advect(dt) {
+      const N = this.N, N2 = N * N;
+      const mask = this.fluidMask;
+      const u = this.u, v = this.v, w = this.w;
+      const u0 = this.u0, v0 = this.v0, w0 = this.w0;
+      u0.set(u); v0.set(v); w0.set(w);
+
+      const scale = dt * N * 0.5;
+      const maxC = N - 1.001;
+
+      for (let k = 1; k < N - 1; k++) {
+        for (let j = 1; j < N - 1; j++) {
+          let id = 1 + N * (j + N * k);
+          for (let i = 1; i < N - 1; i++, id++) {
+            if (!mask[id]) {
+              u[id] = 0; v[id] = 0; w[id] = 0;
+              continue;
+            }
+            let x = i - scale * u0[id];
+            let y = j - scale * v0[id];
+            let z = k - scale * w0[id];
+            if (x < 0.5) x = 0.5; else if (x > maxC) x = maxC;
+            if (y < 0.5) y = 0.5; else if (y > maxC) y = maxC;
+            if (z < 0.5) z = 0.5; else if (z > maxC) z = maxC;
+
+            const i0 = x | 0, j0 = y | 0, k0 = z | 0;
+            const s1 = x - i0, s0 = 1.0 - s1;
+            const t1 = y - j0, t0 = 1.0 - t1;
+            const r1 = z - k0, r0 = 1.0 - r1;
+
+            const base = i0 + N * (j0 + N * k0);
+            const b000 = base;
+            const b100 = base + 1;
+            const b010 = base + N;
+            const b110 = base + N + 1;
+            const b001 = base + N2;
+            const b101 = base + N2 + 1;
+            const b011 = base + N2 + N;
+            const b111 = base + N2 + N + 1;
+
+            u[id] =
+              r0 * (t0 * (s0 * u0[b000] + s1 * u0[b100]) + t1 * (s0 * u0[b010] + s1 * u0[b110])) +
+              r1 * (t0 * (s0 * u0[b001] + s1 * u0[b101]) + t1 * (s0 * u0[b011] + s1 * u0[b111]));
+            v[id] =
+              r0 * (t0 * (s0 * v0[b000] + s1 * v0[b100]) + t1 * (s0 * v0[b010] + s1 * v0[b110])) +
+              r1 * (t0 * (s0 * v0[b001] + s1 * v0[b101]) + t1 * (s0 * v0[b011] + s1 * v0[b111]));
+            w[id] =
+              r0 * (t0 * (s0 * w0[b000] + s1 * w0[b100]) + t1 * (s0 * w0[b010] + s1 * w0[b110])) +
+              r1 * (t0 * (s0 * w0[b001] + s1 * w0[b101]) + t1 * (s0 * w0[b011] + s1 * w0[b111]));
+          }
+        }
+      }
+    }
+
+    project(iters = 10) {
+      const N = this.N, N2 = N * N;
+      const mask = this.fluidMask;
+      const u = this.u, v = this.v, w = this.w;
+      const p = this.p, div = this.div;
+      const h = 2.0 / N;
+      const halfH = 0.5 * h;
+      const inv2H = 0.5 / h;
+
+      for (let k = 1; k < N - 1; k++) {
+        for (let j = 1; j < N - 1; j++) {
+          let id = 1 + N * (j + N * k);
+          for (let i = 1; i < N - 1; i++, id++) {
+            if (!mask[id]) {
+              div[id] = 0; p[id] = 0;
+              continue;
+            }
+            div[id] = -halfH * (
+              (u[id + 1] - u[id - 1]) +
+              (v[id + N] - v[id - N]) +
+              (w[id + N2] - w[id - N2])
+            );
+            p[id] *= 0.85; // warm-start pressure for faster convergence
+          }
+        }
+      }
+
+      // Gauss-Seidel pressure Poisson solve with Neumann boundary on solid walls
+      for (let iter = 0; iter < iters; iter++) {
+        for (let k = 1; k < N - 1; k++) {
+          for (let j = 1; j < N - 1; j++) {
+            let id = 1 + N * (j + N * k);
+            for (let i = 1; i < N - 1; i++, id++) {
+              if (!mask[id]) continue;
+              let sum = div[id];
+              let cnt = 0;
+              if (mask[id - 1])  { sum += p[id - 1];  cnt++; }
+              if (mask[id + 1])  { sum += p[id + 1];  cnt++; }
+              if (mask[id - N])  { sum += p[id - N];  cnt++; }
+              if (mask[id + N])  { sum += p[id + N];  cnt++; }
+              if (mask[id - N2]) { sum += p[id - N2]; cnt++; }
+              if (mask[id + N2]) { sum += p[id + N2]; cnt++; }
+              if (cnt > 0) p[id] = sum / cnt;
+            }
+          }
+        }
+      }
+
+      let speedSum = 0, fluidCount = 0;
+      for (let k = 1; k < N - 1; k++) {
+        for (let j = 1; j < N - 1; j++) {
+          let id = 1 + N * (j + N * k);
+          for (let i = 1; i < N - 1; i++, id++) {
+            if (!mask[id]) {
+              u[id] = 0; v[id] = 0; w[id] = 0;
+              continue;
+            }
+            const pc = p[id];
+            const pxP = mask[id + 1] ? p[id + 1] : pc;
+            const pxM = mask[id - 1] ? p[id - 1] : pc;
+            const pyP = mask[id + N] ? p[id + N] : pc;
+            const pyM = mask[id - N] ? p[id - N] : pc;
+            const pzP = mask[id + N2] ? p[id + N2] : pc;
+            const pzM = mask[id - N2] ? p[id - N2] : pc;
+
+            u[id] -= inv2H * (pxP - pxM);
+            v[id] -= inv2H * (pyP - pyM);
+            w[id] -= inv2H * (pzP - pzM);
+
+            speedSum += Math.sqrt(u[id] * u[id] + v[id] * v[id] + w[id] * w[id]);
+            fluidCount++;
+          }
+        }
+      }
+      this.avgSpeed = fluidCount > 0 ? speedSum / fluidCount : 0;
+    }
+
+    step(dt, accLocal, omegaLocal, alphaLocal, viscosity) {
+      this.applyForces(dt, accLocal, omegaLocal, alphaLocal, viscosity);
+      this.vorticityConfinement(dt, 1.85 * (1.0 - viscosity * 0.45));
+      this.diffuse(dt, viscosity);
+      this.project(5);
+      this.advect(dt);
+      this.project(6);
+    }
+
+    // Trilinear velocity interpolation at local coordinates (x, y, z) in [-1, 1]
+    sampleVelocity(x, y, z, out) {
+      const N = this.N, N2 = N * N;
+      let gx = (x * 0.5 + 0.5) * N - 0.5;
+      let gy = (y * 0.5 + 0.5) * N - 0.5;
+      let gz = (z * 0.5 + 0.5) * N - 0.5;
+      const maxC = N - 1.001;
+      if (gx < 0) gx = 0; else if (gx > maxC) gx = maxC;
+      if (gy < 0) gy = 0; else if (gy > maxC) gy = maxC;
+      if (gz < 0) gz = 0; else if (gz > maxC) gz = maxC;
+
+      const i0 = gx | 0, j0 = gy | 0, k0 = gz | 0;
+      const s1 = gx - i0, s0 = 1.0 - s1;
+      const t1 = gy - j0, t0 = 1.0 - t1;
+      const r1 = gz - k0, r0 = 1.0 - r1;
+
+      const base = i0 + N * (j0 + N * k0);
+      const b000 = base, b100 = base + 1, b010 = base + N, b110 = base + N + 1;
+      const b001 = base + N2, b101 = base + N2 + 1, b011 = base + N2 + N, b111 = base + N2 + N + 1;
+
+      const u = this.u, v = this.v, w = this.w;
+      out[0] =
+        r0 * (t0 * (s0 * u[b000] + s1 * u[b100]) + t1 * (s0 * u[b010] + s1 * u[b110])) +
+        r1 * (t0 * (s0 * u[b001] + s1 * u[b101]) + t1 * (s0 * u[b011] + s1 * u[b111]));
+      out[1] =
+        r0 * (t0 * (s0 * v[b000] + s1 * v[b100]) + t1 * (s0 * v[b010] + s1 * v[b110])) +
+        r1 * (t0 * (s0 * v[b001] + s1 * v[b101]) + t1 * (s0 * v[b011] + s1 * v[b111]));
+      out[2] =
+        r0 * (t0 * (s0 * w[b000] + s1 * w[b100]) + t1 * (s0 * w[b010] + s1 * w[b110])) +
+        r1 * (t0 * (s0 * w[b001] + s1 * w[b101]) + t1 * (s0 * w[b011] + s1 * w[b111]));
+    }
+  }
+
+  // =========================================================================
+  // 4. SNOW, POWDER, GLITTER & AIR-BUBBLE PARTICLE SYSTEM (8,500 particles)
+  // =========================================================================
+  class SnowAndBubbleSystem {
+    constructor(count = 8500) {
+      this.count = count;
+      this.pos = new Float32Array(count * 3);
+      this.vel = new Float32Array(count * 3);
+      // per-particle: size, kind (0=flake, 1=powder, 2=glitter, 3=microbubble), phase, tumbleRate
+      this.meta = new Float32Array(count * 4);
+      this.state = new Uint8Array(count); // 0 = airborne, 1 = settled
+      this.settledNormal = new Float32Array(count * 3);
+      this.airborneRatio = 1.0;
+
+      // Main air bubble on inner dome ceiling (local coords)
+      this.bubbleDir = new Float32Array([0, 1, 0]);
+      this.bubbleVel = new Float32Array([0, 0, 0]);
+      this.bubbleStretch = 0.0;
+
+      // Micro-bubbles (subset of particles at end of buffer: last 48)
+      this.microBubbleCount = 48;
+      this.snowCount = count - this.microBubbleCount;
+
+      // Packed GPU instance buffer:
+      // aPosSize (vec4): x, y, z, size
+      // aMeta (vec4): kind, angle/spin, glitterFlashSeed, alpha
+      this.gpuData = new Float32Array(count * 8);
+
+      this.initParticles();
+    }
+
+    initParticles() {
+      const rMax = 0.88;
+      for (let i = 0; i < this.snowCount; i++) {
+        // Rejection sample inside fluid volume
+        let x = 0, y = 0, z = 0;
+        for (let tries = 0; tries < 30; tries++) {
+          x = (Math.random() * 2 - 1) * rMax;
+          y = (Math.random() * 2 - 1) * rMax;
+          z = (Math.random() * 2 - 1) * rMax;
+          if (x * x + y * y + z * z < rMax * rMax && sdDioramaCPU(x, y, z) > 0.025) break;
+        }
+        const i3 = i * 3;
+        this.pos[i3] = x;
+        this.pos[i3 + 1] = y;
+        this.pos[i3 + 2] = z;
+        this.vel[i3] = (Math.random() - 0.5) * 0.25;
+        this.vel[i3 + 1] = (Math.random() - 0.3) * 0.25;
+        this.vel[i3 + 2] = (Math.random() - 0.5) * 0.25;
+
+        const rType = Math.random();
+        let kind = 0, size = 0.007;
+        if (rType < 0.50) {
+          // Delicate realistic snow flake
+          kind = 0;
+          size = 0.0046 + Math.pow(Math.random(), 1.8) * 0.0072;
+        } else if (rType < 0.90) {
+          // Ultra-fine translucent snow powder
+          kind = 1;
+          size = 0.0020 + Math.random() * 0.0028;
+        } else {
+          // Holographic glitter plate
+          kind = 2;
+          size = 0.0052 + Math.random() * 0.0042;
+        }
+
+        const i4 = i * 4;
+        this.meta[i4] = size;
+        this.meta[i4 + 1] = kind;
+        this.meta[i4 + 2] = Math.random() * Math.PI * 2;
+        this.meta[i4 + 3] = (Math.random() * 2 - 1) * (kind === 2 ? 4.8 : 2.6);
+
+        // Start ~42% gently settled on the snow bed & cabin roof for crystal-clear initial view
+        // (and dramatic burst when shaken!)
+        if (i < this.snowCount * 0.42) {
+          const sx = (Math.random() * 2 - 1) * 0.68;
+          const sz = (Math.random() * 2 - 1) * 0.68;
+          if (sx * sx + sz * sz < 0.52) {
+            const sy = groundHeight(sx, sz) + 0.007;
+            if (sdDioramaCPU(sx, sy + 0.02, sz) > 0.0) {
+              this.pos[i3] = sx; this.pos[i3 + 1] = sy; this.pos[i3 + 2] = sz;
+              this.vel[i3] = 0; this.vel[i3 + 1] = 0; this.vel[i3 + 2] = 0;
+              this.settledNormal[i3] = 0; this.settledNormal[i3 + 1] = 1; this.settledNormal[i3 + 2] = 0;
+              this.state[i] = 1;
+              continue;
+            }
+          }
+        }
+        this.state[i] = 0;
+      }
+
+      // Micro-bubbles start hidden inside main bubble
+      for (let i = this.snowCount; i < this.count; i++) {
+        const i3 = i * 3;
+        this.pos[i3] = 0;
+        this.pos[i3 + 1] = 0.90;
+        this.pos[i3 + 2] = 0;
+        this.vel[i3] = 0; this.vel[i3 + 1] = 0; this.vel[i3 + 2] = 0;
+        const i4 = i * 4;
+        this.meta[i4] = 0.004 + Math.random() * 0.008;
+        this.meta[i4 + 1] = 3; // microbubble
+        this.meta[i4 + 2] = Math.random() * 6.28;
+        this.meta[i4 + 3] = 0; // life/visibility (0 = merged into main bubble)
+        this.state[i] = 1;
+      }
+    }
+
+    kickAllAirborne(intensity = 1.0) {
+      for (let i = 0; i < this.snowCount; i++) {
+        const i3 = i * 3;
+        if (this.state[i] === 1) {
+          this.state[i] = 0;
+          this.pos[i3] += this.settledNormal[i3] * 0.012;
+          this.pos[i3 + 1] += this.settledNormal[i3 + 1] * 0.012;
+          this.pos[i3 + 2] += this.settledNormal[i3 + 2] * 0.012;
+        }
+        this.vel[i3] += (Math.random() - 0.5) * 1.1 * intensity;
+        this.vel[i3 + 1] += (0.25 + Math.random() * 0.9) * intensity;
+        this.vel[i3 + 2] += (Math.random() - 0.5) * 1.1 * intensity;
+      }
+    }
+
+    spawnMicroBubbles(countToSpawn, shakeStrength, rIn) {
+      let spawned = 0;
+      const bx = this.bubbleDir[0] * (rIn - 0.025);
+      const by = this.bubbleDir[1] * (rIn - 0.025);
+      const bz = this.bubbleDir[2] * (rIn - 0.025);
+      for (let i = this.snowCount; i < this.count && spawned < countToSpawn; i++) {
+        const i4 = i * 4;
+        if (this.meta[i4 + 3] <= 0.05) {
+          const i3 = i * 3;
+          this.pos[i3] = bx + (Math.random() - 0.5) * 0.09;
+          this.pos[i3 + 1] = by + (Math.random() - 0.5) * 0.09;
+          this.pos[i3 + 2] = bz + (Math.random() - 0.5) * 0.09;
+          this.vel[i3] = (Math.random() - 0.5) * shakeStrength * 0.6;
+          this.vel[i3 + 1] = -Math.random() * shakeStrength * 0.55;
+          this.vel[i3 + 2] = (Math.random() - 0.5) * shakeStrength * 0.6;
+          this.meta[i4 + 3] = 1.0;
+          this.state[i] = 0;
+          spawned++;
+        }
+      }
+    }
+
+    step(dt, time, fluid, gLocal, accLocal, omegaLocal, viscosity, rIn, bubbleRadius, glitterEnabled) {
+      const fVel = [0, 0, 0];
+      const norm = [0, 0, 0];
+      const pos = this.pos, vel = this.vel, meta = this.meta, state = this.state;
+      const sn = this.settledNormal;
+      const gpu = this.gpuData;
+
+      // Effective acceleration acting on dense particles (gravity - container accel)
+      const effGx = gLocal[0] - accLocal[0] * 0.72;
+      const effGy = gLocal[1] - accLocal[1] * 0.72;
+      const effGz = gLocal[2] - accLocal[2] * 0.72;
+      const effGMag = Math.hypot(effGx, effGy, effGz);
+      const accMag = Math.hypot(accLocal[0], accLocal[1], accLocal[2]);
+
+      // --- 1. Main Air Bubble Physics (slides along inner glass ceiling) ---
+      if (bubbleRadius > 0.002) {
+        // Buoyancy points opposite to effective gravity
+        const invG = 1.0 / (effGMag + 0.001);
+        const upX = -effGx * invG, upY = -effGy * invG, upZ = -effGz * invG;
+        const bx = this.bubbleDir[0], by = this.bubbleDir[1], bz = this.bubbleDir[2];
+        // Tangent component of buoyancy on unit sphere
+        const dotBU = bx * upX + by * upY + bz * upZ;
+        const tx = upX - bx * dotBU;
+        const ty = upY - by * dotBU;
+        const tz = upZ - bz * dotBU;
+
+        const buoyAccel = (4.8 - viscosity * 2.3);
+        const damp = Math.exp(-dt * (4.2 + viscosity * 3.5));
+        this.bubbleVel[0] = (this.bubbleVel[0] + tx * buoyAccel * dt) * damp;
+        this.bubbleVel[1] = (this.bubbleVel[1] + ty * buoyAccel * dt) * damp;
+        this.bubbleVel[2] = (this.bubbleVel[2] + tz * buoyAccel * dt) * damp;
+
+        let nbx = bx + this.bubbleVel[0] * dt;
+        let nby = by + this.bubbleVel[1] * dt;
+        let nbz = bz + this.bubbleVel[2] * dt;
+        const bl = Math.hypot(nbx, nby, nbz) || 1;
+        this.bubbleDir[0] = nbx / bl;
+        this.bubbleDir[1] = nby / bl;
+        this.bubbleDir[2] = nbz / bl;
+
+        // Keep bubble velocity tangent to sphere
+        const bDotV = this.bubbleDir[0] * this.bubbleVel[0] + this.bubbleDir[1] * this.bubbleVel[1] + this.bubbleDir[2] * this.bubbleVel[2];
+        this.bubbleVel[0] -= this.bubbleDir[0] * bDotV;
+        this.bubbleVel[1] -= this.bubbleDir[1] * bDotV;
+        this.bubbleVel[2] -= this.bubbleDir[2] * bDotV;
+
+        if (accMag > 2.2) {
+          this.spawnMicroBubbles(Math.min(6, Math.floor(accMag * 1.4)), Math.min(3.5, accMag * 0.45), rIn);
+        }
+      }
+
+      // --- 2. Snow, Powder & Glitter Particles ---
+      // Glycerin reduces terminal velocity & increases fluid coupling (Stokes drag)
+      const viscScale = 1.0 / (0.55 + viscosity * 2.65);
+      const stokesRelax = 1.0 - Math.exp(-dt * (5.5 + viscosity * 12.0));
+      const innerLimit = rIn - 0.015;
+      let airborneCount = 0;
+
+      for (let i = 0; i < this.snowCount; i++) {
+        const i3 = i * 3;
+        const i4 = i * 4;
+        const size = meta[i4];
+        const kind = meta[i4 + 1];
+        let phase = meta[i4 + 2];
+        const spinRate = meta[i4 + 3];
+
+        let x = pos[i3], y = pos[i3 + 1], z = pos[i3 + 2];
+        let vx = vel[i3], vy = vel[i3 + 1], vz = vel[i3 + 2];
+
+        fluid.sampleVelocity(x, y, z, fVel);
+
+        if (state[i] === 1) {
+          // Settled snow: check if tilt angle exceeds repose angle OR fluid shear / shake lifts it
+          const nx = sn[i3], ny = sn[i3 + 1], nz = sn[i3 + 2];
+          const gDotN = effGx * nx + effGy * ny + effGz * nz; // negative when pressed onto surface
+          const gTang = Math.hypot(effGx - nx * gDotN, effGy - ny * gDotN, effGz - nz * gDotN);
+          const fSpeed = Math.hypot(fVel[0], fVel[1], fVel[2]);
+
+          // Repose angle ~42 deg (tan ~ 0.90) + fluid resuspension threshold
+          const liftCond = (gDotN > -0.15) || (gTang > -gDotN * 0.92 + 0.12) || (fSpeed > 0.22 + viscosity * 0.12) || (accMag > 1.4);
+          if (liftCond) {
+            state[i] = 0;
+            x += nx * 0.008;
+            y += ny * 0.008;
+            z += nz * 0.008;
+            vx = fVel[0] * 0.8 + (effGx - nx * gDotN) * 0.18 + (Math.random() - 0.5) * 0.08;
+            vy = fVel[1] * 0.8 + (effGy - ny * gDotN) * 0.18 + nx * 0.02 + 0.04;
+            vz = fVel[2] * 0.8 + (effGz - nz * gDotN) * 0.18 + (Math.random() - 0.5) * 0.08;
+          } else {
+            // Stay settled on surface
+            vx = 0; vy = 0; vz = 0;
+          }
+        }
+
+        if (state[i] === 0) {
+          airborneCount++;
+
+          // Particle-specific terminal settling velocity
+          // Powder sinks very slowly; flakes moderate; glitter slightly faster
+          let termSpeed = 0.095;
+          if (kind === 0) termSpeed = (0.065 + size * 6.5) * viscScale;
+          else if (kind === 1) termSpeed = (0.022 + size * 3.8) * viscScale;
+          else termSpeed = (0.085 + size * 6.0) * viscScale;
+
+          // Fluttering lift (thin plates rock side-to-side as they fall!)
+          const fvMag = Math.sqrt(fVel[0] * fVel[0] + fVel[1] * fVel[1] + fVel[2] * fVel[2]);
+          phase += dt * (spinRate + fvMag * 2.4);
+          meta[i4 + 2] = phase;
+
+          const flutterAmp = (kind === 1 ? 0.015 : 0.055) * viscScale;
+          const flX = Math.sin(phase * 1.7 + i * 0.13) * flutterAmp;
+          const flZ = Math.cos(phase * 1.3 + i * 0.29) * flutterAmp;
+
+          // Target equilibrium velocity = local fluid velocity + terminal settling along effective gravity + flutter
+          const invG = 1.0 / (effGMag + 0.001);
+          const settleScale = termSpeed * Math.min(2.6, effGMag * 0.105);
+          const targetVx = fVel[0] + effGx * invG * settleScale + flX;
+          const targetVy = fVel[1] + effGy * invG * settleScale;
+          const targetVz = fVel[2] + effGz * invG * settleScale + flZ;
+
+          // Inertial relaxation toward target velocity
+          vx += (targetVx - vx) * stokesRelax;
+          vy += (targetVy - vy) * stokesRelax;
+          vz += (targetVz - vz) * stokesRelax;
+
+          x += vx * dt;
+          y += vy * dt;
+          z += vz * dt;
+
+          // Inner glass sphere boundary collision (slide along inner curved glass)
+          const r2 = x * x + y * y + z * z;
+          if (r2 > innerLimit * innerLimit) {
+            const invR = 1.0 / Math.sqrt(r2);
+            const nx = x * invR, ny = y * invR, nz = z * invR;
+            x = nx * innerLimit;
+            y = ny * innerLimit;
+            z = nz * innerLimit;
+            const vn = vx * nx + vy * ny + vz * nz;
+            if (vn > 0) {
+              vx -= nx * vn * 1.15;
+              vy -= ny * vn * 1.15;
+              vz -= nz * vn * 1.15;
+            }
+            // Boundary layer wall friction slows particles touching glass
+            vx *= 0.88; vy *= 0.88; vz *= 0.88;
+          }
+
+          // Diorama SDF collision & settling (roofs, pine trees, ground, snowman)
+          if (y < 0.22) {
+            const d = sdDioramaCPU(x, y, z);
+            if (d < 0.005) {
+              dioramaNormalCPU(x, y, z, norm);
+              const nx = norm[0], ny = norm[1], nz = norm[2];
+              x += nx * (0.006 - d);
+              y += ny * (0.006 - d);
+              z += nz * (0.006 - d);
+
+              const vn = vx * nx + vy * ny + vz * nz;
+              if (vn < 0) {
+                vx -= nx * vn;
+                vy -= ny * vn;
+                vz -= nz * vn;
+              }
+              const gDotN = effGx * nx + effGy * ny + effGz * nz;
+              const gxT = effGx - nx * gDotN, gyT = effGy - ny * gDotN, gzT = effGz - nz * gDotN;
+              const gTang = Math.sqrt(gxT * gxT + gyT * gyT + gzT * gzT);
+
+              // Settle if pressed against surface below repose angle and flow is calm
+              if (gDotN < -0.35 && gTang < -gDotN * 0.82 && fvMag < 0.16 && accMag < 1.1) {
+                state[i] = 1;
+                sn[i3] = nx; sn[i3 + 1] = ny; sn[i3 + 2] = nz;
+                vx = 0; vy = 0; vz = 0;
+              } else {
+                vx *= 0.72; vy *= 0.72; vz *= 0.72;
+              }
+            }
+          }
+        }
+
+        pos[i3] = x; pos[i3 + 1] = y; pos[i3 + 2] = z;
+        vel[i3] = vx; vel[i3 + 1] = vy; vel[i3 + 2] = vz;
+
+        // Pack into GPU instance buffer
+        const g8 = i * 8;
+        gpu[g8]     = x;
+        gpu[g8 + 1] = y;
+        gpu[g8 + 2] = z;
+        gpu[g8 + 3] = (kind === 2 && !glitterEnabled) ? 0.0 : size;
+        gpu[g8 + 4] = kind;
+        gpu[g8 + 5] = phase;
+        gpu[g8 + 6] = (i * 0.6180339887) % 1.0; // golden ratio hash for shape & iridescence
+        gpu[g8 + 7] = state[i] === 1 ? 0.78 : 1.0;
+      }
+
+      // --- 3. Micro-bubbles (rise opposite to gravity and re-merge with main bubble) ---
+      const mbx = this.bubbleDir[0] * (rIn - 0.025);
+      const mby = this.bubbleDir[1] * (rIn - 0.025);
+      const mbz = this.bubbleDir[2] * (rIn - 0.025);
+      const invG = 1.0 / (effGMag + 0.001);
+      const upX = -effGx * invG, upY = -effGy * invG, upZ = -effGz * invG;
+
+      for (let i = this.snowCount; i < this.count; i++) {
+        const i3 = i * 3;
+        const i4 = i * 4;
+        const g8 = i * 8;
+        let life = meta[i4 + 3];
+        if (life <= 0.01 || bubbleRadius <= 0.002) {
+          gpu[g8 + 3] = 0.0;
+          continue;
+        }
+        let x = pos[i3], y = pos[i3 + 1], z = pos[i3 + 2];
+        let vx = vel[i3], vy = vel[i3 + 1], vz = vel[i3 + 2];
+
+        fluid.sampleVelocity(x, y, z, fVel);
+        const riseSpeed = (0.48 + meta[i4] * 28.0) * viscScale;
+        vx += (fVel[0] + upX * riseSpeed - vx) * stokesRelax;
+        vy += (fVel[1] + upY * riseSpeed - vy) * stokesRelax;
+        vz += (fVel[2] + upZ * riseSpeed - vz) * stokesRelax;
+
+        x += vx * dt; y += vy * dt; z += vz * dt;
+        const r = Math.hypot(x, y, z);
+        if (r > innerLimit) {
+          const s = innerLimit / r;
+          x *= s; y *= s; z *= s;
+        }
+        const distToMain = Math.hypot(x - mbx, y - mby, z - mbz);
+        if (distToMain < bubbleRadius * 1.15) {
+          life -= dt * 3.5;
+        }
+        life -= dt * 0.14;
+        meta[i4 + 3] = Math.max(0, life);
+        pos[i3] = x; pos[i3 + 1] = y; pos[i3 + 2] = z;
+        vel[i3] = vx; vel[i3 + 1] = vy; vel[i3 + 2] = vz;
+
+        gpu[g8]     = x;
+        gpu[g8 + 1] = y;
+        gpu[g8 + 2] = z;
+        gpu[g8 + 3] = meta[i4] * Math.min(1, life * 2.0);
+        gpu[g8 + 4] = 3.0; // microbubble
+        gpu[g8 + 5] = time;
+        gpu[g8 + 6] = 0.5;
+        gpu[g8 + 7] = Math.min(1, life * 1.5);
+      }
+
+      this.airborneRatio = airborneCount / this.snowCount;
+    }
+  }
+
+  // =========================================================================
+  // 5. PROCEDURAL WEB AUDIO ENGINE (Subtle Fluid Swish & Wooden Base Thud)
+  // =========================================================================
+  class GlobeAudio {
+    constructor() {
+      this.ctx = null;
+      this.enabled = false;
+      this.swishGain = null;
+      this.swishFilter = null;
+    }
+
+    init() {
+      if (this.ctx) return;
+      const AC = window.AudioContext || window.webkitAudioContext;
+      if (!AC) return;
+      this.ctx = new AC();
+
+      // Looping filtered pink-ish noise for internal liquid movement
+      const len = this.ctx.sampleRate * 2;
+      const buf = this.ctx.createBuffer(1, len, this.ctx.sampleRate);
+      const data = buf.getChannelData(0);
+      let b0 = 0, b1 = 0, b2 = 0;
+      for (let i = 0; i < len; i++) {
+        const white = Math.random() * 2 - 1;
+        b0 = 0.997 * b0 + white * 0.029;
+        b1 = 0.985 * b1 + white * 0.032;
+        b2 = 0.950 * b2 + white * 0.048;
+        data[i] = (b0 + b1 + b2 + white * 0.02) * 1.2;
+      }
+
+      const src = this.ctx.createBufferSource();
+      src.buffer = buf;
+      src.loop = true;
+
+      this.swishFilter = this.ctx.createBiquadFilter();
+      this.swishFilter.type = 'bandpass';
+      this.swishFilter.frequency.value = 340;
+      this.swishFilter.Q.value = 1.6;
+
+      this.swishGain = this.ctx.createGain();
+      this.swishGain.gain.value = 0.0;
+
+      src.connect(this.swishFilter);
+      this.swishFilter.connect(this.swishGain);
+      this.swishGain.connect(this.ctx.destination);
+      src.start();
+    }
+
+    setEnabled(on) {
+      this.enabled = on;
+      if (on) {
+        this.init();
+        if (this.ctx && this.ctx.state === 'suspended') this.ctx.resume();
+      } else if (this.swishGain && this.ctx) {
+        this.swishGain.gain.setTargetAtTime(0, this.ctx.currentTime, 0.06);
+      }
+    }
+
+    updateFlow(energy, viscosity) {
+      if (!this.enabled || !this.ctx || !this.swishGain) return;
+      const t = this.ctx.currentTime;
+      const targetGain = Math.min(0.16, Math.max(0, (energy - 0.15) * 0.045));
+      const freq = 220 + Math.min(900, energy * 240) * (1.0 - viscosity * 0.35);
+      this.swishGain.gain.setTargetAtTime(targetGain, t, 0.08);
+      this.swishFilter.frequency.setTargetAtTime(freq, t, 0.08);
+    }
+
+    playSetDownThud(strength = 0.6) {
+      if (!this.enabled || !this.ctx) return;
+      const t = this.ctx.currentTime;
+      const osc = this.ctx.createOscillator();
+      const gain = this.ctx.createGain();
+      osc.type = 'sine';
+      osc.frequency.setValueAtTime(115, t);
+      osc.frequency.exponentialRampToValueAtTime(42, t + 0.11);
+      gain.gain.setValueAtTime(Math.min(0.22, strength * 0.18), t);
+      gain.gain.exponentialRampToValueAtTime(0.0005, t + 0.14);
+      osc.connect(gain);
+      gain.connect(this.ctx.destination);
+      osc.start(t);
+      osc.stop(t + 0.15);
+    }
+
+    playSwitchClick() {
+      if (!this.enabled || !this.ctx) return;
+      const t = this.ctx.currentTime;
+      const osc = this.ctx.createOscillator();
+      const gain = this.ctx.createGain();
+      osc.type = 'triangle';
+      osc.frequency.setValueAtTime(1400, t);
+      osc.frequency.exponentialRampToValueAtTime(320, t + 0.025);
+      gain.gain.setValueAtTime(0.05, t);
+      gain.gain.exponentialRampToValueAtTime(0.0005, t + 0.03);
+      osc.connect(gain);
+      gain.connect(this.ctx.destination);
+      osc.start(t);
+      osc.stop(t + 0.035);
+    }
+  }
+
+  // =========================================================================
+  // 6. WEBGL2 SHADERS: STRICT THICK-GLASS DOUBLE REFRACTION + DIORAMA + SNOW
+  // =========================================================================
+  const FULLSCREEN_VS = `#version 300 es
+    out vec2 vUv;
+    void main() {
+      vec2 p = vec2((gl_VertexID == 1) ? 3.0 : -1.0, (gl_VertexID == 2) ? 3.0 : -1.0);
+      vUv = p * 0.5 + 0.5;
+      gl_Position = vec4(p, 0.0, 1.0);
+    }
+  `;
+
+  // Shared lightweight GLSL math + mipmapped HDR environment lookup used by Pass 1 & Pass 3
+  const COMMON_ENV_GLSL = `
+    precision highp float;
+
+    uniform vec2 uRes;
+    uniform float uTime;
+    uniform vec3 uCamPos;
+    uniform mat3 uCamMat; // columns: right, up, forward
+    uniform float uFovScale;
+
+    uniform vec3 uDomePos;
+    uniform mat3 uDomeRot;    // local -> world
+    uniform mat3 uDomeInvRot; // world -> local
+
+    uniform float uGlassThick;
+    uniform float uIorWater;
+    uniform float uDispersion;
+    uniform float uReflStrength;
+    uniform vec3 uLightDir;   // world normalized toward main light
+    uniform int uEnvId;
+    uniform int uBaseId;
+    uniform float uLampOn;
+    uniform float uCausticsOn;
+    uniform float uFrostOn;
+    uniform vec3 uBubbleDir;  // local normalized
+    uniform float uBubbleRad;
+    uniform int uZero;        // Always 0: prevents ANGLE/FXC from unrolling raymarch loops!
+    uniform sampler2D uEnvTex;
+    uniform float uEnvEncoded;
+
+    const float R_OUT = 1.0;
+    const float IOR_AIR = 1.0;
+    const float IOR_GLASS = 1.52;
+    #define ZERO uZero
+
+    float hash12(vec2 p) {
+      vec3 p3 = fract(vec3(p.xyx) * 0.1031);
+      p3 += dot(p3, p3.yzx + 33.33);
+      return fract((p3.x + p3.y) * p3.z);
+    }
+
+    float hash13(vec3 p3) {
+      p3 = fract(p3 * 0.1031);
+      p3 += dot(p3, p3.zyx + 31.32);
+      return fract((p3.x + p3.y) * p3.z);
+    }
+
+    float noise2(vec2 p) {
+      vec2 i = floor(p);
+      vec2 f = fract(p);
+      f = f * f * (3.0 - 2.0 * f);
+      return mix(
+        mix(hash12(i), hash12(i + vec2(1.0, 0.0)), f.x),
+        mix(hash12(i + vec2(0.0, 1.0)), hash12(i + vec2(1.0, 1.0)), f.x),
+        f.y
+      );
+    }
+
+    float fbm2(vec2 p) {
+      float v = 0.0, a = 0.5;
+      mat2 m = mat2(0.8, 0.6, -0.6, 0.8);
+      for (int i = 0; i < 3; i++) {
+        v += a * noise2(p);
+        p = m * p * 2.03;
+        a *= 0.5;
+      }
+      return v;
+    }
+
+    // Schlick Fresnel with exact normal incidence F0
+    float fresnelSchlick(float cosTheta, float n1, float n2) {
+      float r0 = (n1 - n2) / (n1 + n2);
+      r0 = r0 * r0;
+      float x = clamp(1.0 - abs(cosTheta), 0.0, 1.0);
+      float x2 = x * x;
+      return r0 + (1.0 - r0) * (x2 * x2 * x);
+    }
+
+    // Ray-sphere intersection: returns vec2(tNear, tFar), tFar < 0 if miss
+    vec2 intersectSphere(vec3 ro, vec3 rd, float R) {
+      float b = dot(ro, rd);
+      float c = dot(ro, ro) - R * R;
+      float h = b * b - c;
+      if (h < 0.0) return vec2(-1.0);
+      h = sqrt(h);
+      return vec2(-b - h, -b + h);
+    }
+
+    // Ultra-fast O(1) mipmapped HDR environment lookup (sharpness 1 = crisp mirror, 0 = soft bokeh)
+    vec3 sampleEnvironment(vec3 dir, float sharpness) {
+      vec3 d = normalize(dir);
+      vec2 uv = vec2(atan(d.z, d.x) * 0.15915494 + 0.5, asin(clamp(d.y, -1.0, 1.0)) * 0.31830989 + 0.5);
+      float lod = (1.0 - clamp(sharpness, 0.0, 1.0)) * 4.5;
+      vec3 c = textureLod(uEnvTex, uv, lod).rgb;
+      if (uEnvEncoded > 0.5) {
+        c = c / max(vec3(0.02), vec3(1.0) - c * 0.96);
+      }
+      return c;
+    }
+  `;
+
+  // =========================================================================
+  // PASS 0: BAKE PROCEDURAL HDR ENVIRONMENT MAP TO 512x256 MIPMAPPED TEXTURE
+  // =========================================================================
+  const ENV_BAKE_FS = `#version 300 es
+    precision highp float;
+    uniform float uTime;
+    uniform vec3 uLightDir;
+    uniform int uEnvId;
+    uniform float uEnvEncoded;
+    in vec2 vUv;
+    out vec4 outColor;
+
+    float hash12(vec2 p) {
+      vec3 p3 = fract(vec3(p.xyx) * 0.1031);
+      p3 += dot(p3, p3.yzx + 33.33);
+      return fract((p3.x + p3.y) * p3.z);
+    }
+
+    float noise2(vec2 p) {
+      vec2 i = floor(p);
+      vec2 f = fract(p);
+      f = f * f * (3.0 - 2.0 * f);
+      return mix(
+        mix(hash12(i), hash12(i + vec2(1.0, 0.0)), f.x),
+        mix(hash12(i + vec2(0.0, 1.0)), hash12(i + vec2(1.0, 1.0)), f.x),
+        f.y
+      );
+    }
+
+    float fbm2(vec2 p) {
+      float v = 0.0, a = 0.5;
+      mat2 m = mat2(0.8, 0.6, -0.6, 0.8);
+      for (int i = 0; i < 3; i++) {
+        v += a * noise2(p);
+        p = m * p * 2.03;
+        a *= 0.5;
+      }
+      return v;
+    }
+
+    vec3 evalEnvironment(vec3 dir) {
+      float sharpness = 1.0;
+      vec3 d = normalize(dir);
+      vec3 col = vec3(0.0);
+
+      // Rotate environment slightly so main window tracks uLightDir
+      vec3 ld = normalize(uLightDir);
+      vec3 right = normalize(cross(vec3(0.0, 1.0, 0.0), ld));
+      vec3 up = cross(ld, right);
+      float wX = dot(d, right);
+      float wY = dot(d, up);
+      float wZ = dot(d, ld);
+
+      if (uEnvId == 0) {
+        // --- 0: WINTER WINDOW (bright frosted mullioned window + warm room interior) ---
+        float grad = smoothstep(-0.35, 0.65, d.y);
+        col = mix(vec3(0.05, 0.06, 0.085), vec3(0.13, 0.18, 0.27), grad);
+        // Subtle warm indoor bounce opposite window
+        col += vec3(0.18, 0.11, 0.06) * pow(max(0.0, -wZ), 2.5) * smoothstep(-0.2, 0.5, d.y);
+
+        // Large bright mullioned winter window centered near uLightDir
+        if (wZ > 0.05) {
+          vec2 winUv = vec2(wX, wY) / max(0.25, wZ);
+          float edgeSoft = mix(0.14, 0.02, sharpness);
+          float inWin = (1.0 - smoothstep(0.46 - edgeSoft, 0.46 + edgeSoft, abs(winUv.x)))
+                      * (1.0 - smoothstep(0.56 - edgeSoft, 0.56 + edgeSoft, abs(winUv.y)));
+          // Window mullions (wooden cross-bars!) - iconic realistic glass reflection!
+          float barW = mix(0.055, 0.028, sharpness);
+          float mullionV = smoothstep(barW, barW + edgeSoft, abs(winUv.x));
+          float mullionH = smoothstep(barW, barW + edgeSoft, abs(winUv.y - 0.08));
+          float glassPane = inWin * mullionV * mullionH;
+
+          vec3 skyCol = mix(vec3(2.8, 3.2, 3.8), vec3(1.8, 2.5, 4.0), clamp(winUv.y + 0.5, 0.0, 1.0));
+          // Winter sun glow inside upper pane
+          float sunGlow = exp(-length(winUv - vec2(0.12, 0.22)) * mix(3.2, 8.0, sharpness));
+          skyCol += vec3(4.8, 4.3, 3.4) * sunGlow;
+          col = mix(col, skyCol, glassPane);
+          // Warm rim bounce on window frame
+          col += vec3(0.22, 0.17, 0.13) * inWin * (1.0 - mullionV * mullionH) * 0.45;
+        }
+
+        // Secondary soft fill skylight & indoor lamp bokeh
+        float lamp = exp(-length(d - normalize(vec3(-ld.x, 0.28, -ld.z))) * mix(4.0, 11.0, sharpness));
+        col += vec3(1.5, 0.85, 0.35) * lamp;
+
+      } else if (uEnvId == 1) {
+        // --- 1: COZY FIREPLACE NIGHT (flickering hearth + festive bokeh + dark night window) ---
+        col = mix(vec3(0.015, 0.012, 0.02), vec3(0.04, 0.032, 0.055), smoothstep(-0.3, 0.7, d.y));
+        float flick = 0.92 + 0.08 * sin(uTime * 7.3) * cos(uTime * 11.1);
+
+        // Warm hearth firelight centered on main light
+        if (wZ > 0.0) {
+          vec2 fUv = vec2(wX, wY) / max(0.3, wZ);
+          float edgeSoft = mix(0.18, 0.04, sharpness);
+          float hearth = (1.0 - smoothstep(0.42 - edgeSoft, 0.42 + edgeSoft, abs(fUv.x)))
+                       * (1.0 - smoothstep(0.32 - edgeSoft, 0.32 + edgeSoft, abs(fUv.y + 0.1)));
+          float flame = fbm2(fUv * 3.5 + vec2(0.0, -uTime * 1.6));
+          vec3 fireCol = mix(vec3(2.8, 0.75, 0.12), vec3(4.5, 2.4, 0.65), flame) * flick;
+          col += fireCol * hearth * (0.7 + 0.6 * flame);
+        }
+
+        // Distant Christmas tree warm golden/amber bokeh dots
+        for (int i = 0; i < 5; i++) {
+          float fi = float(i);
+          vec3 bDir = normalize(vec3(
+            -ld.x * 0.9 + sin(fi * 2.31) * 0.55,
+            -0.05 + cos(fi * 1.73) * 0.35 + 0.22,
+            -ld.z * 0.9 + cos(fi * 2.91) * 0.45
+          ));
+          float bd = max(0.0, dot(d, bDir));
+          float rad = mix(0.985, 0.9965, sharpness);
+          float dotMask = smoothstep(rad - 0.008, rad, bd);
+          vec3 dotCol = (mod(fi, 3.0) < 1.0) ? vec3(2.6, 1.4, 0.4) :
+                        (mod(fi, 3.0) < 2.0) ? vec3(2.2, 0.55, 0.35) : vec3(2.4, 2.1, 1.2);
+          col += dotCol * dotMask * (0.75 + 0.25 * sin(uTime * 2.1 + fi * 1.9));
+        }
+
+        // Cool blue moonlit window off to the side
+        vec3 sideWin = normalize(vec3(-ld.z, 0.35, ld.x));
+        float sw = pow(max(0.0, dot(d, sideWin)), mix(10.0, 28.0, sharpness));
+        col += vec3(0.45, 0.72, 1.35) * sw;
+
+      } else if (uEnvId == 2) {
+        // --- 2: MOONLIT STUDY (deep indigo night, silver moonlight window, brass desk lamp) ---
+        col = mix(vec3(0.012, 0.02, 0.04), vec3(0.04, 0.07, 0.14), smoothstep(-0.3, 0.8, d.y));
+        if (wZ > 0.05) {
+          vec2 mUv = vec2(wX, wY) / max(0.28, wZ);
+          float edgeSoft = mix(0.15, 0.025, sharpness);
+          float pane = (1.0 - smoothstep(0.38 - edgeSoft, 0.38 + edgeSoft, abs(mUv.x)))
+                     * (1.0 - smoothstep(0.55 - edgeSoft, 0.55 + edgeSoft, abs(mUv.y)));
+          float bar = smoothstep(0.03, 0.05, abs(mUv.x)) * smoothstep(0.03, 0.05, abs(mUv.y));
+          float moon = exp(-length(mUv - vec2(-0.08, 0.16)) * mix(4.5, 11.0, sharpness));
+          col = mix(col, vec3(0.65, 1.05, 1.85) + vec3(3.2, 3.6, 4.4) * moon, pane * bar);
+        }
+        // Warm brass desk lamp reflection on opposite side
+        vec3 deskLamp = normalize(vec3(-ld.x * 0.8 + 0.2, 0.25, -ld.z * 0.8));
+        float dl = exp(-length(d - deskLamp) * mix(5.5, 14.0, sharpness));
+        col += vec3(2.8, 1.65, 0.55) * dl;
+
+      } else {
+        // --- 3: OPTICAL GALLERY STUDIO (crisp softboxes + dramatic rim strips) ---
+        col = mix(vec3(0.025, 0.03, 0.04), vec3(0.08, 0.095, 0.12), smoothstep(-0.3, 0.8, d.y));
+        if (wZ > 0.05) {
+          vec2 sUv = vec2(wX, wY) / max(0.25, wZ);
+          float edgeSoft = mix(0.10, 0.015, sharpness);
+          float box = (1.0 - smoothstep(0.44 - edgeSoft, 0.44 + edgeSoft, abs(sUv.x)))
+                    * (1.0 - smoothstep(0.28 - edgeSoft, 0.28 + edgeSoft, abs(sUv.y)));
+          col += vec3(3.4, 3.55, 3.8) * box;
+        }
+        // Tall vertical studio rim strip light on left/opposite side for razor-sharp glass outline
+        vec3 rimDir = normalize(vec3(-ld.z, 0.2, ld.x));
+        float rZ = dot(d, rimDir);
+        if (rZ > 0.1) {
+          vec3 rRight = normalize(cross(vec3(0.0, 1.0, 0.0), rimDir));
+          vec2 rUv = vec2(dot(d, rRight), d.y - 0.15) / max(0.3, rZ);
+          float strip = (1.0 - smoothstep(0.08, 0.13, abs(rUv.x)))
+                      * (1.0 - smoothstep(0.65, 0.78, abs(rUv.y)));
+          col += vec3(1.8, 2.2, 2.8) * strip;
+        }
+        // Top overhead soft diffuser
+        float topBox = smoothstep(0.84, 0.93, d.y);
+        col += vec3(1.3, 1.4, 1.6) * topBox;
+      }
+
+      // Ambient room + lower table reflection in environment map (crucial for realistic glass lower hemisphere!)
+      if (d.y < 0.02) {
+        float tblT = smoothstep(0.02, -0.18, d.y);
+        vec3 tblRefl = (uEnvId == 3) ? vec3(0.04, 0.045, 0.055) :
+                       (uEnvId == 2) ? vec3(0.055, 0.036, 0.024) :
+                                       vec3(0.11, 0.068, 0.036);
+        // Subtle wood-grain streak in table reflection
+        float streak = 0.85 + 0.15 * sin(d.x * 28.0 + d.z * 12.0);
+        // Bright caustic/specular reflection bounce from table back onto lower glass curve!
+        float tblBounce = pow(max(0.0, dot(normalize(vec3(d.x, 0.0, d.z)), normalize(vec3(ld.x, 0.0, ld.z)))), 4.0);
+        tblRefl *= streak;
+        tblRefl += ((uEnvId == 1) ? vec3(0.45, 0.22, 0.08) : vec3(0.28, 0.34, 0.42)) * tblBounce * smoothstep(-0.7, -0.05, d.y);
+        col = mix(col, tblRefl, tblT * 0.92);
+      }
+
+      return col;
+    }
+
+    void main() {
+      float lon = (vUv.x - 0.5) * 6.2831853;
+      float lat = (vUv.y - 0.5) * 3.14159265;
+      float cl = cos(lat);
+      vec3 dir = vec3(cl * cos(lon), sin(lat), cl * sin(lon));
+      vec3 col = evalEnvironment(dir);
+      if (uEnvEncoded > 0.5) {
+        col = col / (vec3(1.0) + col * 0.96);
+      }
+      outColor = vec4(col, 1.0);
+    }
+  `;
+
+  // Pass 1-only GLSL library (table, pedestal, alpine diorama SDF & shading)
+  const PASS1_SCENE_GLSL = `
+    // Ultra-fast table surface color for rays refracted through the glass sphere (zero nested env calls!)
+    vec3 shadeTableRefracted(vec3 pWorld, vec3 rdWorld) {
+      float rings = 0.5 + 0.5 * sin(pWorld.z * 16.0 + noise2(pWorld.xz * 2.2) * 5.0);
+      vec3 baseCol = (uEnvId == 3) ? vec3(0.06, 0.068, 0.082) :
+                     (uEnvId == 2) ? mix(vec3(0.045, 0.028, 0.018), vec3(0.095, 0.058, 0.036), rings) :
+                                     mix(vec3(0.09, 0.052, 0.028), vec3(0.185, 0.115, 0.062), rings);
+      vec3 lightCol = (uEnvId == 0) ? vec3(1.35, 1.42, 1.55) :
+                      (uEnvId == 1) ? vec3(1.75, 0.88, 0.36) :
+                      (uEnvId == 2) ? vec3(0.72, 1.02, 1.60) :
+                                      vec3(1.45, 1.50, 1.60);
+      float ndotl = max(0.08, normalize(uLightDir).y);
+      vec3 col = baseCol * (vec3(0.09, 0.11, 0.14) + lightCol * ndotl * 0.85);
+      float fog = smoothstep(3.0, 10.5, length(pWorld.xz));
+      vec3 bgFade = (uEnvId == 0) ? vec3(0.09, 0.12, 0.18) :
+                    (uEnvId == 1) ? vec3(0.04, 0.025, 0.035) :
+                    (uEnvId == 2) ? vec3(0.025, 0.045, 0.09) : vec3(0.05, 0.06, 0.075);
+      return mix(col, bgFade, fog);
+    }
+
+    vec3 sampleExteriorFast(vec3 roWorld, vec3 rdWorld) {
+      if (rdWorld.y < -0.002) {
+        float tt = -roWorld.y / rdWorld.y;
+        if (tt > 0.0 && tt < 25.0) {
+          return shadeTableRefracted(roWorld + rdWorld * tt, rdWorld);
+        }
+      }
+      return sampleEnvironment(rdWorld, 0.25);
+    }
+
+    // Full quality table surface shading for direct camera rays (wood grain + real-time caustics & shadow)
+    vec3 shadeTable(vec3 pWorld, vec3 rdWorld) {
+      vec3 baseCol;
+      float rough = 0.35;
+      if (uEnvId == 3) {
+        // Matte dark slate studio table
+        float grain = fbm2(pWorld.xz * 3.5);
+        baseCol = vec3(0.055, 0.062, 0.075) * (0.88 + 0.24 * grain);
+        rough = 0.28;
+      } else if (uEnvId == 2) {
+        // Deep espresso walnut desk
+        float w = fbm2(vec2(pWorld.x * 1.4, pWorld.z * 9.5 + fbm2(pWorld.xz * 2.0) * 1.6));
+        float rings = 0.5 + 0.5 * sin(pWorld.z * 18.0 + w * 7.0);
+        baseCol = mix(vec3(0.045, 0.028, 0.018), vec3(0.095, 0.058, 0.036), rings * 0.7 + w * 0.3);
+        rough = 0.22;
+      } else {
+        // Warm natural oak/walnut wooden table
+        float w = fbm2(vec2(pWorld.x * 1.2, pWorld.z * 8.5 + fbm2(pWorld.xz * 1.8) * 1.8));
+        float rings = 0.5 + 0.5 * sin(pWorld.z * 16.0 + w * 6.5);
+        baseCol = mix(vec3(0.09, 0.052, 0.028), vec3(0.185, 0.115, 0.062), rings * 0.65 + w * 0.35);
+        rough = 0.26;
+      }
+
+      vec3 N = vec3(0.0, 1.0, 0.0);
+      vec3 L = normalize(uLightDir);
+      vec3 V = -rdWorld;
+      vec3 H = normalize(L + V);
+
+      // Soft shadow cast by globe + base onto table (y = 0)
+      float tToGlobe = (uDomePos.y - pWorld.y) / max(0.08, L.y);
+      vec3 shadowCenter = uDomePos.xyz - L * (uDomePos.y / max(0.08, L.y));
+      float dShadow = length(pWorld.xz - shadowCenter.xz);
+      float heightFactor = clamp(uDomePos.y / 1.24, 0.7, 2.0);
+      float outerShadow = smoothstep(0.65, 1.38 * heightFactor, dShadow);
+
+      // Base contact AO directly under pedestal
+      vec3 baseBottomWorld = uDomePos + uDomeRot * vec3(0.0, -1.24, 0.0);
+      float lift = max(0.0, baseBottomWorld.y);
+      float dBase = length(pWorld.xz - baseBottomWorld.xz);
+      float baseAO = mix(smoothstep(0.55, 1.05 + lift * 0.9, dBase), 1.0, clamp(lift * 1.4, 0.0, 0.85));
+
+      // --- REAL-TIME SPHERICAL LENS CAUSTICS (with subtle RGB chromatic edge!) ---
+      vec3 caustic = vec3(0.0);
+      if (uCausticsOn > 0.5) {
+        // Focal point of water-filled glass sphere lies along -L projected onto table
+        float focusShift = mix(0.88, 1.12, (uIorWater - 1.33) / 0.08);
+        vec2 cCenter = uDomePos.xz - L.xz * (uDomePos.y / max(0.14, L.y)) * focusShift;
+        vec2 rel = pWorld.xz - cCenter;
+        // Elongate slightly along light azimuth
+        vec2 lHoriz = normalize(L.xz + vec2(1e-4));
+        vec2 lPerp = vec2(-lHoriz.y, lHoriz.x);
+        float uC = dot(rel, lHoriz) * max(0.35, L.y);
+        float vC = dot(rel, lPerp);
+        float rC = length(vec2(uC, vC));
+
+        // Bright focused caustic core + delicate outer caustic ring (spherical aberration!)
+        float dispOff = 0.028 * uDispersion;
+        float coreR = exp(-pow(max(0.0, rC - dispOff) / 0.30, 2.0)) + 0.85 * exp(-pow((rC - 0.44 - dispOff) / 0.095, 2.0));
+        float coreG = exp(-pow(rC / 0.30, 2.0))                      + 0.85 * exp(-pow((rC - 0.44) / 0.095, 2.0));
+        float coreB = exp(-pow((rC + dispOff) / 0.30, 2.0))          + 0.85 * exp(-pow((rC - 0.44 + dispOff) / 0.095, 2.0));
+
+        // Subtle animated caustic shimmer from suspended snow inside dome
+        float shimmer = 0.86 + 0.14 * noise2(rel * 10.0 + uTime * 0.45);
+        float liftFade = exp(-lift * 0.55);
+        caustic = vec3(coreR, coreG, coreB) * shimmer * liftFade * 2.15 * smoothstep(0.12, 0.5, L.y);
+      }
+
+      // Main light color per scene
+      vec3 lightCol = (uEnvId == 0) ? vec3(1.45, 1.52, 1.65) :
+                      (uEnvId == 1) ? vec3(1.85, 0.92, 0.38) :
+                      (uEnvId == 2) ? vec3(0.75, 1.05, 1.65) :
+                                      vec3(1.55, 1.60, 1.70);
+
+      float ndotl = max(0.0, L.y);
+      vec3 ambient = (uEnvId == 0) ? vec3(0.10, 0.13, 0.18) :
+                     (uEnvId == 1) ? vec3(0.07, 0.04, 0.035) :
+                     (uEnvId == 2) ? vec3(0.04, 0.06, 0.11) : vec3(0.08, 0.09, 0.11);
+
+      // Table reflection of environment + warm lamp spill from globe
+      vec3 reflDir = reflect(rdWorld, N);
+      vec3 envRefl = sampleEnvironment(reflDir, 0.35);
+      float F = fresnelSchlick(max(0.0, V.y), 1.0, 1.45) * (1.0 - rough);
+      float spec = pow(max(0.0, H.y), 48.0) * 0.45 * outerShadow;
+
+      vec3 col = baseCol * (ambient * baseAO + lightCol * ndotl * (0.28 + 0.72 * outerShadow) * baseAO)
+               + baseCol * caustic * lightCol * 1.35
+               + lightCol * spec * baseAO
+               + envRefl * F * 0.32 * baseAO;
+
+      // Warm spill light from snow globe internal LED onto nearby table
+      if (uLampOn > 0.5) {
+        float dSpill = length(pWorld.xz - uDomePos.xz);
+        col += baseCol * vec3(1.6, 0.95, 0.38) * exp(-dSpill * 1.35) * 0.45;
+      }
+
+      // Distance fog blending smoothly into room background
+      float dist = length(pWorld.xz);
+      float fog = smoothstep(3.2, 11.5, dist);
+      vec3 bgCol = (fog > 0.005) ? sampleEnvironment(rdWorld, 0.08) : vec3(0.0);
+      return mix(col, bgCol, fog);
+    }
+
+    // =========================================================================
+    // PEDESTAL / BASE SDF (Local coordinates: dome center = (0,0,0), base y in [-1.24, -0.74])
+    // =========================================================================
+    vec2 sdPedestalLocal(vec3 p) {
+      // Returns vec2(dist, matId): 10 = main base body, 11 = brass/gold bezel & plaque
+      float r = length(p.xz);
+      float y = p.y;
+
+      // Classic sculpted snow globe pedestal profile (lathe revolution)
+      float h = clamp((y + 1.24) / 0.50, 0.0, 1.0); // 0 at bottom (-1.24), 1 at top (-0.74)
+      // Wide foot -> graceful concave waist -> flared collar
+      float prof = 0.78 - 0.14 * smoothstep(0.0, 0.25, h)
+                        - 0.06 * sin(h * 3.14159)
+                        + 0.06 * smoothstep(0.75, 1.0, h);
+      // Bottom step molding
+      prof += 0.035 * (1.0 - smoothstep(0.04, 0.13, h));
+
+      float dRad = r - prof;
+      float dVert = abs(y + 0.99) - 0.25;
+      float dBody = length(max(vec2(dRad, dVert), 0.0)) + min(max(dRad, dVert), 0.0) - 0.012;
+
+      // Brass/metal bezel ring hugging the glass sphere at y = -0.76
+      float dRing = length(vec2(r - 0.655, y + 0.765)) - 0.036;
+      // Subtle lower metallic trim ring
+      float dLowerRing = length(vec2(r - 0.775, y + 1.185)) - 0.016;
+      // Front engraved nameplate plaque
+      float dPlaque = max(
+        abs(r - 0.695) - 0.012,
+        max(abs(p.x) - 0.17, abs(y + 0.99) - 0.065)
+      );
+      if (p.z < 0.0) dPlaque = 1e4;
+
+      float dMetal = min(min(dRing, dLowerRing), dPlaque);
+      if (dMetal < dBody) return vec2(dMetal, 11.0);
+      return vec2(dBody, 10.0);
+    }
+
+    vec3 calcPedestalNormal(vec3 p) {
+      vec3 n = vec3(0.0);
+      for (int i = ZERO; i < 4; i++) {
+        vec3 e = 0.5773 * (2.0 * vec3((((i + 3) >> 1) & 1), ((i >> 1) & 1), (i & 1)) - 1.0);
+        n += e * sdPedestalLocal(p + 0.0022 * e).x;
+      }
+      return normalize(n);
+    }
+
+    vec3 shadePedestal(vec3 pLocal, vec3 rdWorld, float matId) {
+      vec3 nLocal = calcPedestalNormal(pLocal);
+      vec3 N = normalize(uDomeRot * nLocal);
+      vec3 V = -rdWorld;
+      vec3 L = normalize(uLightDir);
+      vec3 H = normalize(L + V);
+
+      vec3 albedo;
+      float metallic = 0.0;
+      float rough = 0.3;
+
+      if (matId > 10.5) {
+        // Brushed brass / silver bezel & plaque
+        albedo = (uBaseId == 2) ? vec3(0.84, 0.86, 0.90) : vec3(0.86, 0.68, 0.34);
+        metallic = 0.92;
+        rough = 0.22;
+      } else if (uBaseId == 0) {
+        // Rich Walnut Wood
+        float ang = atan(pLocal.z, pLocal.x);
+        float grain = fbm2(vec2(ang * 3.0, pLocal.y * 14.0 + fbm2(vec2(ang * 2.0, pLocal.y * 4.0)) * 1.4));
+        float rings = 0.5 + 0.5 * sin(pLocal.y * 34.0 + grain * 6.0);
+        albedo = mix(vec3(0.11, 0.055, 0.025), vec3(0.24, 0.125, 0.058), rings * 0.6 + grain * 0.4);
+        rough = 0.26;
+      } else if (uBaseId == 1) {
+        // Piano Black Lacquer
+        albedo = vec3(0.022, 0.025, 0.032);
+        rough = 0.08;
+      } else {
+        // White Carrara Marble
+        float vein = fbm2(pLocal.xz * 4.5 + pLocal.y * 3.0);
+        float vLine = smoothstep(0.46, 0.53, abs(sin(pLocal.x * 7.0 + pLocal.y * 5.0 + vein * 5.5)));
+        albedo = mix(vec3(0.46, 0.49, 0.54), vec3(0.88, 0.89, 0.91), vLine);
+        rough = 0.14;
+      }
+
+      vec3 lightCol = (uEnvId == 0) ? vec3(1.45, 1.50, 1.60) :
+                      (uEnvId == 1) ? vec3(1.85, 0.95, 0.40) :
+                      (uEnvId == 2) ? vec3(0.75, 1.05, 1.65) :
+                                      vec3(1.50, 1.55, 1.65);
+
+      float ndotl = max(0.0, dot(N, L));
+      float ndotv = max(0.001, dot(N, V));
+      float ndoth = max(0.0, dot(N, H));
+
+      vec3 F0 = mix(vec3(0.04), albedo, metallic);
+      vec3 F = F0 + (1.0 - F0) * pow(1.0 - ndotv, 5.0);
+      float specPow = mix(180.0, 14.0, rough);
+      float spec = pow(ndoth, specPow) * (specPow + 8.0) / 25.0;
+
+      vec3 envRefl = sampleEnvironment(reflect(rdWorld, N), 1.0 - rough * 0.7);
+      vec3 envDiff = mix(vec3(0.06, 0.07, 0.09), vec3(0.22, 0.25, 0.30), N.y * 0.5 + 0.5);
+
+      // Subtle AO near glass collar and bottom
+      float ao = smoothstep(-1.26, -1.16, pLocal.y) * (0.7 + 0.3 * smoothstep(-0.74, -0.84, pLocal.y));
+      ao = clamp(ao + 0.25, 0.35, 1.0);
+
+      vec3 diff = albedo * (1.0 - metallic) * (envDiff + lightCol * ndotl);
+      vec3 col = (diff + lightCol * F * spec + envRefl * F * 0.65) * ao;
+
+      // Subtle golden bounce from globe lamp onto top rim of pedestal
+      if (uLampOn > 0.5) {
+        float rimGlow = smoothstep(-0.92, -0.74, pLocal.y) * max(0.0, nLocal.y * 0.7 + 0.3);
+        col += vec3(0.32, 0.19, 0.06) * rimGlow;
+      }
+      return col;
+    }
+
+    // Direct camera ray background (full-quality table with real-time caustics OR room environment)
+    vec3 sampleDirectBackground(vec3 roWorld, vec3 rdWorld) {
+      if (rdWorld.y < -0.001) {
+        float tt = -roWorld.y / rdWorld.y;
+        if (tt > 0.0) return shadeTable(roWorld + rdWorld * tt, rdWorld);
+      }
+      return sampleEnvironment(rdWorld, 0.12);
+    }
+
+    // =========================================================================
+    // DIORAMA SDF INSIDE DOME (Exact match with CPU collision SDF!)
+    // Material IDs:
+    //  1 = snow ground / roof snow / tree snow / snowman body
+    //  2 = cabin timber log walls
+    //  3 = glowing warm cabin windows
+    //  4 = dark pine needles
+    //  5 = stone chimney / path stones
+    //  6 = cast-iron lamp post & roof trim
+    //  7 = glowing lamp lantern glass
+    //  8 = snowman scarf / carrot / hat accents
+    //  9 = snow-base dark inner pedestal cap (below y = -0.56)
+    // =========================================================================
+    float groundHeightGL(vec2 xz) {
+      float r2 = dot(xz, xz);
+      return -0.49
+        + 0.065 * sin(xz.x * 2.5 + 0.6) * cos(xz.y * 2.2 - 0.3)
+        + 0.045 * exp(-(pow(xz.x + 0.25, 2.0) + pow(xz.y + 0.22, 2.0)) * 3.5)
+        - 0.028 * exp(-(pow(xz.x - 0.14, 2.0) + pow(xz.y - 0.32, 2.0)) * 9.0)
+        - 0.06 * r2;
+    }
+
+    float sdBoxGL(vec3 p, vec3 b) {
+      vec3 q = abs(p) - b;
+      return length(max(q, 0.0)) + min(max(q.x, max(q.y, q.z)), 0.0);
+    }
+
+    float sdConeTierGL(vec3 p, vec3 c, float radius, float height) {
+      vec3 q = p - c;
+      float r = length(q.xz);
+      float t = clamp(q.y / height, 0.0, 1.0);
+      // Slight organic branch fluting
+      float ang = atan(q.z, q.x);
+      float flute = 1.0 + 0.09 * sin(ang * 7.0 + c.y * 19.0) * (1.0 - t * 0.6);
+      float targetR = radius * (1.0 - t) * flute;
+      if (q.y < 0.0) return length(vec2(max(0.0, r - radius * flute), -q.y));
+      if (q.y > height) return length(vec2(r, q.y - height));
+      return (r - targetR) * 0.80;
+    }
+
+    vec2 opU(vec2 a, vec2 b) { return (a.x < b.x) ? a : b; }
+
+    vec2 sdTreeGL(vec3 p, vec3 c, float sc) {
+      vec3 q = p - c;
+      float rXZ = length(q.xz);
+      // Fast bounding cylinder skip so pine tiers don't run for distant rays
+      if (rXZ > 0.28 * sc) return vec2(rXZ - 0.23 * sc, 4.0);
+      float dTrunk = max(rXZ - 0.032 * sc, abs(q.y - 0.09 * sc) - 0.10 * sc);
+      float dPine = 1e5;
+      // Rolled 4-tier loop keeps FXC HLSL shader tiny & sub-second compile!
+      for (int k = ZERO; k < 4; k++) {
+        float fk = float(k);
+        float yOff = (0.10 + fk * 0.13) * sc;
+        float rad = (0.21 - fk * 0.04) * sc;
+        float h = (0.22 - fk * 0.018) * sc;
+        dPine = min(dPine, sdConeTierGL(p, c + vec3(0.0, yOff, 0.0), rad, h));
+      }
+      return (dPine < dTrunk) ? vec2(dPine, 4.0) : vec2(dTrunk, 2.0);
+    }
+
+    vec2 sdCabinGL(vec3 p) {
+      vec3 c = vec3(-0.16, -0.455, -0.12);
+      float ca = 0.96126, sa = 0.27564;
+      vec3 d = p - c;
+      vec3 q = vec3(d.x * ca + d.z * sa, d.y, -d.x * sa + d.z * ca);
+
+      // Timber cabin body with horizontal log ribbing
+      float logRib = 0.0045 * sin(q.y * 135.0);
+      float dBody = sdBoxGL(q - vec3(0.0, 0.13, 0.0), vec3(0.20, 0.145, 0.165)) - logRib;
+      vec2 res = vec2(dBody, 2.0);
+
+      // Stone foundation plinth
+      float dFound = sdBoxGL(q - vec3(0.0, 0.015, 0.0), vec3(0.208, 0.032, 0.173));
+      res = opU(res, vec2(dFound, 5.0));
+
+      // Steep snow-blanketed pitched roof
+      float roofY = q.y - 0.285;
+      float roofD1 = (abs(q.x) * 0.72 + roofY * 0.694) - 0.178;
+      float roofD2 = -roofY - 0.045;
+      float roofD3 = abs(q.z) - 0.205;
+      float dRoof = max(max(roofD1, roofD2), roofD3) - 0.015;
+      // Soft pillowy snow thickness on top of roof
+      res = opU(res, vec2(dRoof, 1.0));
+
+      // Stone chimney
+      float dChim = sdBoxGL(q - vec3(0.11, 0.43, -0.05), vec3(0.036, 0.10, 0.036)) - 0.003;
+      res = opU(res, vec2(dChim, 5.0));
+      // Little snow cap on chimney rim
+      float dChimSnow = sdBoxGL(q - vec3(0.11, 0.533, -0.05), vec3(0.040, 0.012, 0.040)) - 0.008;
+      res = opU(res, vec2(dChimSnow, 1.0));
+
+      // Glowing mullioned windows (front + right + left + gable attic)
+      float dWinFront1 = sdBoxGL(q - vec3(-0.085, 0.14, 0.168), vec3(0.044, 0.046, 0.008));
+      float dWinFront2 = sdBoxGL(q - vec3( 0.095, 0.14, 0.168), vec3(0.044, 0.046, 0.008));
+      float dWinSide   = sdBoxGL(q - vec3( 0.203, 0.14, 0.00),  vec3(0.008, 0.046, 0.058));
+      float dWinAttic  = length(vec2(q.x, q.y - 0.34)) - 0.034;
+      dWinAttic = max(dWinAttic, abs(q.z - 0.168) - 0.012);
+      float dWin = min(min(dWinFront1, dWinFront2), min(dWinSide, dWinAttic));
+      res = opU(res, vec2(dWin, 3.0));
+
+      // Wooden front door + warm porch roof overhang
+      float dDoor = sdBoxGL(q - vec3(0.005, 0.085, 0.168), vec3(0.035, 0.072, 0.01));
+      float dPorch = sdBoxGL(q - vec3(0.005, 0.175, 0.205), vec3(0.058, 0.012, 0.038));
+      res = opU(res, vec2(min(dDoor, dPorch), 6.0));
+      // Snow cap on little porch roof
+      float dPorchSnow = sdBoxGL(q - vec3(0.005, 0.190, 0.205), vec3(0.056, 0.008, 0.036)) - 0.006;
+      res = opU(res, vec2(dPorchSnow, 1.0));
+
+      return res;
+    }
+
+    vec2 sdDioramaGL(vec3 p) {
+      // 1. Snow terrain + dark lower pedestal plug
+      float gh = groundHeightGL(p.xz);
+      float dGround = p.y - gh;
+      float gMat = (p.y < -0.57) ? 9.0 : 1.0;
+      vec2 res = vec2(dGround, gMat);
+
+      // Stepping stones along front path (unrolled lightweight pair)
+      vec3 sp1 = vec3(0.06, -0.495, 0.16);
+      vec3 sp2 = vec3(0.12, -0.505, 0.31);
+      float dStones = min(
+        length((p - sp1) * vec3(1.0, 2.8, 1.2)) - 0.042,
+        length((p - sp2) * vec3(1.0, 2.8, 1.2)) - 0.042
+      );
+      res = opU(res, vec2(dStones, 5.0));
+
+      // 2. Alpine Cabin
+      res = opU(res, sdCabinGL(p));
+
+      // 3. Snow-covered Pine Trees (rolled loop of 3 varied pines)
+      for (int tr = ZERO; tr < 3; tr++) {
+        vec3 tc = (tr == 0) ? vec3( 0.36, -0.50, -0.22) :
+                  (tr == 1) ? vec3(-0.48, -0.50,  0.08) :
+                              vec3( 0.08, -0.50, -0.47);
+        float ts = (tr == 0) ? 0.92 : (tr == 1) ? 0.72 : 0.68;
+        res = opU(res, sdTreeGL(p, tc, ts));
+      }
+
+      // 4. Cute Snowman (body + scarf + top hat + carrot nose)
+      vec3 sm = vec3(0.24, -0.485, 0.23);
+      float dSm = length(p - (sm + vec3(0.0, 0.065, 0.0))) - 0.072;
+      dSm = min(dSm, length(p - (sm + vec3(0.0, 0.162, 0.0))) - 0.052);
+      dSm = min(dSm, length(p - (sm + vec3(0.0, 0.236, 0.0))) - 0.036);
+      res = opU(res, vec2(dSm, 1.0));
+      // Red scarf ring & hat
+      float dScarf = length(vec2(length(p.xz - sm.xz) - 0.036, p.y - (sm.y + 0.205))) - 0.011;
+      float dCarrot = length((p - (sm + vec3(-0.01, 0.235, 0.042))) * vec3(1.8, 1.8, 0.7)) - 0.013;
+      res = opU(res, vec2(min(dScarf, dCarrot), 8.0));
+      float dHat = min(
+        max(length(p.xz - sm.xz) - 0.044, abs(p.y - (sm.y + 0.268)) - 0.007),
+        max(length(p.xz - sm.xz) - 0.028, abs(p.y - (sm.y + 0.292)) - 0.024)
+      );
+      res = opU(res, vec2(dHat, 6.0));
+
+      // 5. Antique Street Lamp Post
+      vec3 lp = vec3(0.16, -0.49, 0.03);
+      float dPost = max(length(p.xz - lp.xz) - 0.013, abs(p.y - (lp.y + 0.21)) - 0.22);
+      float dBaseP = max(length(p.xz - lp.xz) - 0.028, abs(p.y - (lp.y + 0.03)) - 0.035);
+      float dCap = max(length(p.xz - (lp.xz + vec2(-0.02, 0.02))) - 0.045, abs(p.y - (lp.y + 0.468)) - 0.015);
+      res = opU(res, vec2(min(min(dPost, dBaseP), dCap), 6.0));
+      float dLantern = length(p - (lp + vec3(-0.02, 0.425, 0.02))) - 0.034;
+      res = opU(res, vec2(dLantern, 7.0));
+
+      return res;
+    }
+
+    vec3 calcDioramaNormal(vec3 p) {
+      vec3 n = vec3(0.0);
+      for (int i = ZERO; i < 4; i++) {
+        vec3 e = 0.5773 * (2.0 * vec3((((i + 3) >> 1) & 1), ((i >> 1) & 1), (i & 1)) - 1.0);
+        n += e * sdDioramaGL(p + 0.0025 * e).x;
+      }
+      return normalize(n);
+    }
+
+    float calcDioramaAO(vec3 p, vec3 n) {
+      float occ = 0.0, sca = 1.0;
+      for (int i = ZERO; i < 3; i++) {
+        float h = 0.025 + 0.065 * float(i);
+        float d = sdDioramaGL(p + n * h).x;
+        occ += (h - d) * sca;
+        sca *= 0.62;
+      }
+      return clamp(1.0 - 2.1 * occ, 0.20, 1.0);
+    }
+
+    float calcDioramaShadow(vec3 ro, vec3 rd) {
+      float res = 1.0;
+      float t = 0.03;
+      for (int i = ZERO; i < 10; i++) {
+        float h = sdDioramaGL(ro + rd * t).x;
+        if (h < 0.0025) return 0.16;
+        res = min(res, 7.0 * h / t);
+        t += clamp(h, 0.035, 0.16);
+        if (t > 1.15) break;
+      }
+      return clamp(res, 0.16, 1.0);
+    }
+
+    vec3 shadeDiorama(vec3 p, vec3 rdLocal, float matId) {
+      vec3 N = calcDioramaNormal(p);
+      vec3 L = normalize(uDomeInvRot * uLightDir);
+      vec3 V = -rdLocal;
+      vec3 H = normalize(L + V);
+
+      vec3 lightCol = (uEnvId == 0) ? vec3(1.45, 1.55, 1.72) :
+                      (uEnvId == 1) ? vec3(1.65, 0.92, 0.46) :
+                      (uEnvId == 2) ? vec3(0.72, 1.02, 1.65) :
+                                      vec3(1.50, 1.55, 1.65);
+
+      float ao = calcDioramaAO(p, N);
+      float sh = calcDioramaShadow(p + N * 0.008, L);
+      float ndotl = max(0.0, dot(N, L));
+
+      // Warm point lights inside dome: Street Lamp + Cabin Windows
+      vec3 lampPos = vec3(0.14, -0.065, 0.05);
+      vec3 winPos  = vec3(-0.08, -0.29, 0.09);
+
+      vec3 toLamp = lampPos - p;
+      float dLamp = length(toLamp);
+      float attLamp = uLampOn / (1.0 + dLamp * dLamp * 9.5);
+      float ndotLamp = max(0.0, dot(N, toLamp / max(0.01, dLamp)));
+
+      vec3 toWin = winPos - p;
+      float dWin = length(toWin);
+      float attWin = uLampOn / (1.0 + dWin * dWin * 7.0);
+      float ndotWin = max(0.0, dot(N, toWin / max(0.01, dWin)));
+
+      vec3 warmLight = vec3(1.0, 0.62, 0.24) * (attLamp * (0.35 + 0.65 * ndotLamp) * 1.65 + attWin * (0.25 + 0.75 * ndotWin) * 1.15);
+
+      // Material shading
+      vec3 albedo = vec3(0.92, 0.95, 1.0);
+      vec3 emissive = vec3(0.0);
+      float specAmt = 0.08;
+      float specPow = 28.0;
+
+      if (matId < 1.5) {
+        // Fresh crystalline snow with subtle blue subsurface bounce + micro-sparkle glints!
+        albedo = vec3(0.93, 0.96, 1.0);
+        // Micro-crystal glints on snow surface
+        vec3 cell = floor(p * 115.0);
+        float glintHash = hash13(cell);
+        float glint = smoothstep(0.965, 1.0, glintHash) * pow(max(0.0, dot(N, H)), 6.0);
+        emissive += lightCol * glint * 1.8 * sh;
+        specAmt = 0.14;
+        specPow = 18.0;
+      } else if (matId < 2.5) {
+        // Warm alpine cedar logs
+        float grain = fbm2(p.xy * 18.0 + p.z * 11.0);
+        albedo = mix(vec3(0.24, 0.12, 0.055), vec3(0.42, 0.23, 0.11), grain);
+        specAmt = 0.05;
+      } else if (matId < 3.5) {
+        // Glowing warm cottage windows with subtle wooden cross-mullions
+        float mull = smoothstep(0.008, 0.012, abs(fract(p.y * 28.0) - 0.5));
+        albedo = vec3(0.18, 0.12, 0.07);
+        emissive = mix(vec3(0.15, 0.18, 0.25), vec3(3.2, 1.85, 0.62) * (0.65 + 0.35 * mull), uLampOn);
+      } else if (matId < 4.5) {
+        // Pine tree: deep evergreen needles peeking below crisp snow-dusted bough tops!
+        float tierSnow = smoothstep(0.55, 0.78, N.y + 0.12 * fbm2(p.xz * 16.0));
+        vec3 pineCol = vec3(0.032, 0.165, 0.085) * (0.82 + 0.36 * hash13(floor(p * 48.0)));
+        albedo = mix(pineCol, vec3(0.94, 0.97, 1.0), tierSnow);
+        specAmt = mix(0.06, 0.18, tierSnow);
+      } else if (matId < 5.5) {
+        // Stone masonry / stepping stones
+        float st = fbm2(p.xy * 26.0 + p.z * 26.0);
+        albedo = mix(vec3(0.22, 0.23, 0.26), vec3(0.44, 0.43, 0.42), st);
+        float snowCap = smoothstep(0.65, 0.88, N.y);
+        albedo = mix(albedo, vec3(0.92, 0.95, 1.0), snowCap * 0.85);
+      } else if (matId < 6.5) {
+        // Dark cast iron / front door / snowman hat
+        albedo = vec3(0.06, 0.07, 0.085);
+        specAmt = 0.28;
+        specPow = 42.0;
+      } else if (matId < 7.5) {
+        // Glowing antique street lantern
+        albedo = vec3(0.3, 0.28, 0.25);
+        emissive = mix(vec3(0.2, 0.24, 0.3), vec3(4.2, 2.55, 0.95), uLampOn);
+      } else if (matId < 8.5) {
+        // Crimson scarf / orange carrot accent
+        albedo = (p.y > -0.265) ? vec3(0.92, 0.36, 0.06) : vec3(0.72, 0.09, 0.11);
+      } else {
+        // Dark inner base cap below snow bed
+        albedo = vec3(0.05, 0.06, 0.08);
+      }
+
+      // Sky/room ambient inside dome (cool blue shadows on snow!)
+      vec3 ambSky = mix(vec3(0.11, 0.16, 0.26), vec3(0.26, 0.34, 0.46), N.y * 0.5 + 0.5);
+      if (uEnvId == 1) ambSky *= vec3(0.85, 0.65, 0.55);
+      if (uEnvId == 2) ambSky *= vec3(0.55, 0.72, 1.10);
+
+      // Wrap diffuse for soft snow subsurface scattering feel
+      float wrap = (matId < 1.5) ? 0.32 : 0.06;
+      float diffFactor = clamp((dot(N, L) + wrap) / (1.0 + wrap), 0.0, 1.0);
+      float spec = pow(max(0.0, dot(N, H)), specPow) * specAmt * sh;
+
+      vec3 col = albedo * (ambSky * ao + lightCol * diffFactor * sh * 0.95 + warmLight * (0.65 + 0.35 * ao))
+               + lightCol * spec + emissive;
+      return col;
+    }
+  `;
+
+  // =========================================================================
+  // PASS 1: EXACT THICK-GLASS DOUBLE REFRACTION + DIORAMA + BACKSIDE LENS + DEPTH
+  // Outputs MRT:
+  //   outColor (loc 0): HDR radiance of interior/refraction/background
+  //   outMeta  (loc 1): R = interior ray hit dist (normalized 0..2), G = liquidMask, B = thickRimMask, A = F1
+  // =========================================================================
+  const PASS1_FS = `#version 300 es
+    ${COMMON_ENV_GLSL}
+    ${PASS1_SCENE_GLSL}
+
+    in vec2 vUv;
+    layout(location = 0) out vec4 outColor;
+    layout(location = 1) out vec4 outMeta;
+
+    // Loop-free analytical escape from glass shell back to world space (handles TIR cleanly!)
+    void escapeGlassWallRay(vec3 posL, vec3 dirL, float nGlass, out vec3 outPosW, out vec3 outDirW, out float glassPath) {
+      vec3 d = normalize(dirL);
+      vec2 hitOut = intersectSphere(posL, d, R_OUT);
+      float t1 = max(0.0001, hitOut.y);
+      vec3 p = posL + d * t1;
+      glassPath = t1;
+      vec3 nOut = normalize(p);
+      vec3 tAir = refract(d, -nOut, nGlass / IOR_AIR);
+      if (dot(tAir, tAir) > 0.001) {
+        outPosW = uDomePos + uDomeRot * p;
+        outDirW = normalize(uDomeRot * tAir);
+        return;
+      }
+      // Single internal bounce on TIR, then exit
+      vec3 r1 = reflect(d, -nOut);
+      vec2 hitOut2 = intersectSphere(p, r1, R_OUT);
+      float t2 = max(0.0001, hitOut2.y);
+      p = p + r1 * t2;
+      glassPath += t2;
+      vec3 nOut2 = normalize(p);
+      vec3 tAir2 = refract(r1, -nOut2, nGlass / IOR_AIR);
+      outPosW = uDomePos + uDomeRot * p;
+      outDirW = normalize(uDomeRot * (dot(tAir2, tAir2) > 0.001 ? tAir2 : reflect(r1, -nOut2)));
+    }
+
+    // Fast chromatic-dispersed exterior lookup using directional prism spread (1 rolled loop, zero FXC bloat!)
+    vec3 sampleDispersedExterior(vec3 posW, vec3 dirW, vec3 spreadAxisW, float dispAngle) {
+      if (dispAngle < 0.002) return sampleExteriorFast(posW, dirW);
+      vec3 outC = vec3(0.0);
+      for (int ch = ZERO; ch < 3; ch++) {
+        float shift = (float(ch) - 1.0) * dispAngle;
+        vec3 s = sampleExteriorFast(posW, normalize(dirW + spreadAxisW * shift));
+        if (ch == 0) outC.r = s.r;
+        else if (ch == 1) outC.g = s.g;
+        else outC.b = s.b;
+      }
+      return outC;
+    }
+
+    void main() {
+      vec2 ndc = vUv * 2.0 - 1.0;
+      ndc.x *= uRes.x / uRes.y;
+      vec3 rdW = normalize(uCamMat * vec3(ndc * uFovScale, 1.0));
+      vec3 roW = uCamPos;
+
+      // Transform camera ray into dome local space (sphere centered at origin)
+      vec3 roL = uDomeInvRot * (roW - uDomePos);
+      vec3 rdL = uDomeInvRot * rdW;
+
+      float R_IN = R_OUT - uGlassThick;
+      vec2 hitOut = intersectSphere(roL, rdL, R_OUT);
+
+      // Single pedestal raymarch check (only inside pedestal bounding sphere!)
+      float tPedFront = 1e5;
+      float pedFrontMat = 0.0;
+      vec3 pPedFrontL = vec3(0.0);
+      vec2 bs = intersectSphere(roL - vec3(0.0, -0.99, 0.0), rdL, 0.90);
+      if (bs.y > 0.0) {
+        float t = max(0.0, bs.x);
+        for (int i = ZERO; i < 24; i++) {
+          vec3 pp = roL + rdL * t;
+          vec2 res = sdPedestalLocal(pp);
+          if (res.x < 0.0022) {
+            tPedFront = t;
+            pedFrontMat = res.y;
+            pPedFrontL = pp;
+            break;
+          }
+          t += res.x;
+          if (t > bs.y + 0.02) break;
+        }
+      }
+
+      if (hitOut.y < 0.0 || hitOut.x < 0.0 || tPedFront < hitOut.x) {
+        if (tPedFront < 1e4) {
+          outColor = vec4(shadePedestal(pPedFrontL, rdW, pedFrontMat), 1.0);
+        } else {
+          outColor = vec4(sampleDirectBackground(roW, rdW), 1.0);
+        }
+        outMeta = vec4(0.0, 0.0, 0.0, 1.0);
+        return;
+      }
+
+      vec3 p1 = roL + rdL * hitOut.x;
+      vec3 n1 = normalize(p1); // outward normal at outer glass surface
+      float cos1 = max(0.0, dot(-rdL, n1));
+      float F1 = fresnelSchlick(cos1, IOR_AIR, IOR_GLASS);
+      float outerEdgeAA = smoothstep(0.0, 0.065, cos1);
+
+      // Refract into thick glass wall (air -> glass)
+      vec3 t1 = refract(rdL, n1, IOR_AIR / IOR_GLASS);
+      vec2 hitIn = intersectSphere(p1, t1, R_IN);
+
+      // Crystal glass subtle greenish-cyan Beer-Lambert absorption (visible in thick rim!)
+      vec3 glassAbsorbCoeff = vec3(0.42, 0.14, 0.11);
+      vec3 n1W = normalize(uDomeRot * n1);
+
+      // =========================================================================
+      // CASE A: RAY STAYS INSIDE THICK GLASS SHELL (THE SIGNATURE THICK-RIM RING!)
+      // =========================================================================
+      if (hitIn.x < 0.0 || hitIn.y < 0.0) {
+        vec3 exitPosW, exitDirW;
+        float glassPath = 0.0;
+        escapeGlassWallRay(p1, t1, IOR_GLASS, exitPosW, exitDirW, glassPath);
+
+        // Spectral prism dispersion across R, G, B in the thick glass wall!
+        float dispAngle = 0.042 * uDispersion * (1.0 - cos1);
+        vec3 refrCol = sampleDispersedExterior(exitPosW, exitDirW, n1W, dispAngle);
+
+        // Beer-Lambert glass tint proportional to actual path length through glass!
+        refrCol *= exp(-glassAbsorbCoeff * glassPath * 1.15);
+
+        // Luminous edge light-piping through the thick crystal wall (picks up warm lamp + sky)
+        float rimGlow = pow(1.0 - cos1, 1.9) * (0.30 + 0.42 * uLampOn);
+        vec3 pipeCol = mix(vec3(0.22, 0.34, 0.44), vec3(0.75, 0.45, 0.18), uLampOn * 0.58);
+        float collarProx = smoothstep(-0.35, -0.78, p1.y);
+        pipeCol += vec3(0.42, 0.30, 0.12) * collarProx * 0.45;
+        refrCol += pipeCol * rimGlow;
+
+        vec3 glassOut = refrCol * (1.0 - F1);
+        vec3 bgEdge = (tPedFront < 1e4) ? shadePedestal(pPedFrontL, rdW, pedFrontMat) : sampleExteriorFast(roW, rdW);
+        vec3 finalCol = mix(bgEdge, glassOut, outerEdgeAA);
+        outColor = vec4(finalCol, 1.0);
+        outMeta = vec4(0.0, 0.0, outerEdgeAA, F1 * outerEdgeAA);
+        return;
+      }
+
+      // =========================================================================
+      // CASE B: RAY ENTERS FLUID INTERIOR THROUGH INNER GLASS SURFACE
+      // =========================================================================
+      float frontGlassPath = max(0.0, hitIn.x);
+      vec3 p2 = p1 + t1 * frontGlassPath;
+      vec3 n2 = normalize(p2); // outward normal of inner sphere
+      float cos2 = max(0.0, dot(-t1, n2));
+
+      // Glass (1.52) -> Water/Glycerin (1.33..1.41): CAN TOTAL-INTERNALLY REFLECT near rim!
+      vec3 t2 = refract(t1, n2, IOR_GLASS / uIorWater);
+      float F2 = fresnelSchlick(cos2, IOR_GLASS, uIorWater);
+
+      // Compute inner-wall reflection (the subtle second "ghost" highlight of thick glass!)
+      vec3 r2L = reflect(t1, n2);
+      vec3 ghostPosW, ghostDirW;
+      float ghostPath = 0.0;
+      escapeGlassWallRay(p2, r2L, IOR_GLASS, ghostPosW, ghostDirW, ghostPath);
+      vec3 innerWallRefl = sampleEnvironment(ghostDirW, 0.90);
+
+      if (dot(t2, t2) < 0.001) {
+        // Total Internal Reflection at inner glass-liquid boundary -> bright silvery crystal ring!
+        vec3 tirCol = innerWallRefl * exp(-glassAbsorbCoeff * (frontGlassPath + ghostPath)) * 1.05;
+        outColor = vec4(tirCol * (1.0 - F1), 1.0);
+        outMeta = vec4(0.0, 0.0, 1.0, F1);
+        return;
+      }
+
+      // Ray now travels through the liquid from p2 in direction t2!
+      vec2 hitExit = intersectSphere(p2, t2, R_IN);
+      float tMaxLiquid = max(0.01, hitExit.y);
+
+      // 1. Check intersection with Air Bubble pressed against inner glass ceiling!
+      float bubbleHitT = 1e5;
+      vec3 bubbleColor = vec3(0.0);
+      float bubbleAlpha = 0.0;
+      if (uBubbleRad > 0.004) {
+        vec3 bDir = normalize(uBubbleDir);
+        vec3 bCenter = bDir * (R_IN - uBubbleRad * 0.34);
+        vec3 bUp = (abs(bDir.y) < 0.9) ? vec3(0.0, 1.0, 0.0) : vec3(1.0, 0.0, 0.0);
+        vec3 bT1 = normalize(cross(bUp, bDir));
+        vec3 bT2 = cross(bDir, bT1);
+
+        vec3 relO = p2 - bCenter;
+        vec3 eO = vec3(dot(relO, bT1), dot(relO, bT2), dot(relO, bDir) / 0.44);
+        vec3 eD = vec3(dot(t2, bT1), dot(t2, bT2), dot(t2, bDir) / 0.44);
+        float a = dot(eD, eD);
+        float b = dot(eO, eD);
+        float c = dot(eO, eO) - uBubbleRad * uBubbleRad;
+        float disc = b * b - a * c;
+        if (disc > 0.0) {
+          float sq = sqrt(disc);
+          float tb = (-b - sq) / a;
+          if (tb < 0.0) tb = (-b + sq) / a;
+          if (tb > 0.001 && tb < tMaxLiquid) {
+            bubbleHitT = tb;
+            vec3 pb = p2 + t2 * tb;
+            vec3 q = pb - bCenter;
+            vec3 nBub = normalize(bT1 * dot(q, bT1) + bT2 * dot(q, bT2) + bDir * (dot(q, bDir) / (0.44 * 0.44)));
+            if (dot(nBub, t2) > 0.0) nBub = -nBub;
+
+            float cosB = max(0.0, dot(-t2, nBub));
+            vec3 tBub = refract(t2, nBub, uIorWater / IOR_AIR);
+            vec3 rBubW = normalize(uDomeRot * reflect(t2, nBub));
+            vec3 bubRefl = sampleEnvironment(rBubW, 0.92);
+
+            if (dot(tBub, tBub) < 0.001) {
+              bubbleColor = bubRefl * 1.15 + vec3(0.32, 0.40, 0.50);
+              bubbleAlpha = 0.95;
+            } else {
+              float fb = fresnelSchlick(cosB, uIorWater, IOR_AIR);
+              vec3 thru = sampleEnvironment(normalize(uDomeRot * tBub), 0.6);
+              bubbleColor = mix(thru, bubRefl * 1.1, fb * 0.85 + 0.15);
+              bubbleAlpha = 0.78;
+            }
+          }
+        }
+      }
+
+      // 2. Raymarch Diorama inside liquid (fast upper-hemisphere empty-space skip!)
+      float tHit = tMaxLiquid;
+      float hitMat = -1.0;
+      float t = 0.005;
+      // Only raymarch if ray actually enters the lower diorama region (y <= 0.28)
+      float minYOnRay = min(p2.y, (p2 + t2 * tMaxLiquid).y);
+      if (minYOnRay < 0.28) {
+        for (int i = ZERO; i < 38; i++) {
+          vec3 p = p2 + t2 * t;
+          if (p.y > 0.28 && t2.y >= 0.0) break;
+          if (p.y > 0.30 && t2.y < -0.02) {
+            // Fast jump straight down to diorama top plane
+            t += max(0.04, (0.27 - p.y) / t2.y);
+            if (t > tMaxLiquid) break;
+            continue;
+          }
+          vec2 res = sdDioramaGL(p);
+          if (res.x < 0.0022) {
+            tHit = t;
+            hitMat = res.y;
+            break;
+          }
+          t += max(0.006, res.x * 0.94);
+          if (t > tMaxLiquid) break;
+        }
+      }
+
+      vec3 interiorCol = vec3(0.0);
+      float backGlassPath = 0.0;
+
+      if (hitMat > 0.0) {
+        vec3 pHit = p2 + t2 * tHit;
+        interiorCol = shadeDiorama(pHit, t2, hitMat);
+      } else {
+        // Ray exits back of globe -> true convex-lens inverted refraction of room & table!
+        vec3 pExit = p2 + t2 * tMaxLiquid;
+        vec3 nExit = normalize(pExit);
+        vec3 tGlassBack = refract(t2, -nExit, uIorWater / IOR_GLASS);
+        if (dot(tGlassBack, tGlassBack) < 0.001) {
+          backGlassPath = 0.05;
+          interiorCol = sampleEnvironment(normalize(uDomeRot * reflect(t2, -nExit)), 0.6);
+        } else {
+          vec3 backPosW, backDirW;
+          escapeGlassWallRay(pExit, tGlassBack, IOR_GLASS, backPosW, backDirW, backGlassPath);
+          float edgeDisp = 0.024 * uDispersion * smoothstep(0.20, 0.95, 1.0 - cos1);
+          interiorCol = sampleDispersedExterior(backPosW, backDirW, n1W, edgeDisp);
+        }
+      }
+
+      // Composite air bubble if in front of diorama
+      if (bubbleHitT < tHit && bubbleAlpha > 0.0) {
+        interiorCol = mix(interiorCol, bubbleColor, bubbleAlpha);
+        tHit = min(tHit, bubbleHitT);
+      }
+
+      // Subtle volumetric glow around street lantern inside liquid (Tyndall scattering)
+      if (uLampOn > 0.5) {
+        vec3 lp = vec3(0.14, -0.065, 0.05);
+        float proj = clamp(dot(lp - p2, t2), 0.0, tHit);
+        float dLine = length((p2 + t2 * proj) - lp);
+        interiorCol += vec3(1.15, 0.66, 0.22) * exp(-dLine * 7.8) * 0.34;
+      }
+
+      // Ultra-clear water+glycerin slight cool clarity tint & glass Beer-Lambert absorption
+      vec3 liquidTint = exp(-vec3(0.055, 0.022, 0.014) * tHit);
+      vec3 glassTint = exp(-glassAbsorbCoeff * (frontGlassPath + backGlassPath));
+      interiorCol *= liquidTint * glassTint;
+
+      // Blend inner-wall Fresnel ghost reflection + transmit through outer wall (1 - F1)
+      vec3 combined = mix(interiorCol, innerWallRefl * exp(-glassAbsorbCoeff * (frontGlassPath + ghostPath)), F2 * uReflStrength);
+      combined *= (1.0 - F1);
+
+      outColor = vec4(combined, 1.0);
+      outMeta = vec4(clamp(tHit * 0.5, 0.0, 1.0), 1.0, 0.0, F1);
+    }
+  `;
+
+  // =========================================================================
+  // PASS 2: EXACT DOUBLE-SPHERE REFRACTED SNOW / GLITTER / MICROBUBBLE PARTICLES
+  // Uses Bouguer's invariant + 5-step Newton solver in the vertex shader so EVERY
+  // snowflake is positioned, magnified, and depth-occluded by the exact same
+  // thick-glass + water lens optics as Pass 1!
+  // =========================================================================
+  const PARTICLE_VS = `#version 300 es
+    precision highp float;
+
+    layout(location = 0) in vec2 aQuad;     // [-1..1] billboard quad
+    layout(location = 1) in vec4 aPosSize;  // local (x, y, z), radius
+    layout(location = 2) in vec4 aMeta;     // kind, phase, hash, alpha
+
+    uniform vec2 uRes;
+    uniform vec3 uCamPos;
+    uniform mat3 uCamMat;
+    uniform float uFovScale;
+    uniform vec3 uDomePos;
+    uniform mat3 uDomeRot;
+    uniform mat3 uDomeInvRot;
+    uniform float uGlassThick;
+    uniform float uIorWater;
+    uniform vec3 uLightDir;
+    uniform float uLampOn;
+
+    out vec2 vQuad;
+    out vec4 vMeta;
+    out float vLiquidT;
+    out vec3 vLightCol;
+    out float vFlash;
+    out float vEdgeFade;
+
+    const float R_OUT = 1.0;
+    const float IOR_GLASS = 1.52;
+
+    // Evaluate refracted ray residual g(alpha) in the 2D meridian plane containing O, E, P
+    // Returns vec2(g, tLiquid)
+    vec2 evalRefractPlane(float alpha, float dE, float rIn, float nW, float pu, float pv, out float valid) {
+      float sinA = sin(alpha);
+      float s1 = (dE / R_OUT) * sinA;
+      float s1p = s1 / IOR_GLASS;
+      float s2 = (R_OUT / rIn) * s1p;
+      float s2p = (IOR_GLASS / nW) * s2;
+
+      if (abs(s1) >= 0.996 || abs(s2) >= 0.996 || abs(s2p) >= 0.996) {
+        valid = 0.0;
+        return vec2(1.0, 0.0);
+      }
+      valid = 1.0;
+      float th1  = asin(s1);
+      float th1p = asin(s1p);
+      float th2  = asin(s2);
+      float th2p = asin(s2p);
+
+      float phi2 = (th1 - alpha) + (th2 - th1p);
+      float delta = th2p - phi2; // ray direction inside liquid is (-cos(delta), sin(delta))
+
+      float g = pu * sin(delta) + pv * cos(delta) - rIn * s2p;
+
+      // Inner entry point P2 = rIn * (cos(phi2), sin(phi2))
+      vec2 p2 = vec2(rIn * cos(phi2), rIn * sin(phi2));
+      vec2 t2 = vec2(-cos(delta), sin(delta));
+      float tLiq = dot(vec2(pu, pv) - p2, t2);
+      return vec2(g, tLiq);
+    }
+
+    void main() {
+      float pSize = aPosSize.w;
+      if (pSize <= 0.0001) {
+        gl_Position = vec4(2.0, 2.0, 2.0, 1.0);
+        return;
+      }
+
+      vec3 P = aPosSize.xyz;
+      vec3 E = uDomeInvRot * (uCamPos - uDomePos);
+      float dE = length(E);
+      float rIn = R_OUT - uGlassThick;
+
+      // Meridian plane basis: uHat toward camera, vHat perpendicular toward particle
+      vec3 uHat = E / dE;
+      float pu = dot(P, uHat);
+      vec3 pPerp = P - uHat * pu;
+      float pv = length(pPerp);
+      vec3 vHat = (pv > 1e-5) ? (pPerp / pv) : normalize(cross(uHat, abs(uHat.y) < 0.9 ? vec3(0.0, 1.0, 0.0) : vec3(1.0, 0.0, 0.0)));
+
+      // Maximum angle that still hits inner sphere without TIR
+      float maxSinA = min(0.992 * R_OUT / dE, 0.992 * rIn * uIorWater / dE);
+      float maxAlpha = asin(clamp(maxSinA, 0.01, 0.995));
+
+      // Initial guess: depth-aware lens magnification approximation for instant convergence
+      float straightA = atan(pv, max(0.05, dE - pu));
+      float guessMult = mix(1.05, 1.52, clamp(-pu * 0.5 + 0.5, 0.0, 1.0));
+      float alpha = clamp(straightA * guessMult, 0.0, maxAlpha * 0.96);
+
+      // 6 iterations of damped Newton solver for exact double-sphere refraction!
+      float tLiq = 0.0;
+      for (int iter = 0; iter < 6; iter++) {
+        float v0 = 0.0, v1 = 0.0;
+        vec2 r0 = evalRefractPlane(alpha, dE, rIn, uIorWater, pu, pv, v0);
+        float eps = 0.0012;
+        float aPlus = min(maxAlpha * 0.996, alpha + eps);
+        vec2 r1 = evalRefractPlane(aPlus, dE, rIn, uIorWater, pu, pv, v1);
+        if (v0 < 0.5 || v1 < 0.5) {
+          alpha *= 0.91;
+          continue;
+        }
+        float dg = (r1.x - r0.x) / max(1e-5, aPlus - alpha);
+        if (abs(dg) > 1e-4) {
+          float stepA = clamp(-r0.x / dg, -0.09, 0.09);
+          alpha = clamp(alpha + stepA, 0.0, maxAlpha * 0.994);
+        }
+        tLiq = r0.y;
+      }
+
+      float finalValid = 0.0;
+      vec2 finalRes = evalRefractPlane(alpha, dE, rIn, uIorWater, pu, pv, finalValid);
+      tLiq = finalRes.y;
+
+      if (finalValid < 0.5 || abs(finalRes.x) > 0.045 || tLiq < 0.0) {
+        gl_Position = vec4(2.0, 2.0, 2.0, 1.0);
+        return;
+      }
+
+      // Apparent refracted ray direction from camera in local -> world -> view space
+      vec3 appDirL = normalize(-cos(alpha) * uHat + sin(alpha) * vHat);
+      vec3 appDirW = normalize(uDomeRot * appDirL);
+
+      // Project ray direction onto camera screen plane
+      float vz = dot(appDirW, uCamMat[2]);
+      if (vz <= 0.05) {
+        gl_Position = vec4(2.0, 2.0, 2.0, 1.0);
+        return;
+      }
+      float vx = dot(appDirW, uCamMat[0]) / (vz * uFovScale);
+      float vy = dot(appDirW, uCamMat[1]) / (vz * uFovScale);
+      float aspect = uRes.x / uRes.y;
+      vec2 centerNdc = vec2(vx / aspect, vy);
+
+      // Water-sphere optical magnification (farther particles behind sphere center appear larger!)
+      float appDist = max(0.4, dE - pu);
+      float lensMag = mix(1.18, 1.48, clamp((0.6 - pu) * 0.65, 0.0, 1.0)) * (uIorWater / 1.37);
+      float radNdcY = (pSize * lensMag) / (appDist * uFovScale);
+      // Slight minimum pixel size so fine powder stays crisp & antialiased
+      radNdcY = max(radNdcY, 1.55 / uRes.y);
+
+      // Slight tangential stretch near spherical rim (real spherical aberration!)
+      float rimRatio = clamp(alpha / maxAlpha, 0.0, 1.0);
+      vEdgeFade = 1.0 - smoothstep(0.91, 0.995, rimRatio);
+
+      vec2 offsetNdc = vec2(aQuad.x * radNdcY / aspect, aQuad.y * radNdcY);
+      gl_Position = vec4(centerNdc + offsetNdc, 0.0, 1.0);
+
+      vQuad = aQuad;
+      vMeta = aMeta;
+      vLiquidT = tLiq;
+
+      // Per-particle realistic lighting (main external light + internal warm lamp & cabin!)
+      vec3 lLocal = normalize(uDomeInvRot * uLightDir);
+      float kind = aMeta.x;
+      float phase = aMeta.y;
+      float h = aMeta.z;
+
+      // Simulated 3D plate normal for specular glint & tumbling shading
+      vec3 pNorm = normalize(vec3(
+        sin(phase * 1.3 + h * 12.0),
+        cos(phase * 0.9 + h * 19.0),
+        sin(phase * 1.7 - h * 7.0)
+      ));
+
+      // Distance attenuation from warm street lamp & cabin window inside dome
+      vec3 lampPos = vec3(0.14, -0.065, 0.05);
+      vec3 winPos  = vec3(-0.08, -0.29, 0.09);
+      float dLamp = length(P - lampPos);
+      float dWin  = length(P - winPos);
+      vec3 warmGlow = uLampOn * vec3(1.55, 0.92, 0.36) * (
+        1.15 / (1.0 + dLamp * dLamp * 9.0) +
+        0.75 / (1.0 + dWin * dWin * 8.0)
+      );
+
+      // External light illumination + subtle depth shadow when behind diorama
+      vec3 extLight = vec3(0.88, 0.93, 1.0);
+      float faceDot = 0.58 + 0.42 * abs(dot(pNorm, lLocal));
+      // Slight forward-scattering Mie boost when backlit
+      float backScatter = pow(max(0.0, dot(appDirW, uLightDir)), 4.0) * 0.65;
+      vLightCol = extLight * (faceDot + backScatter) + warmGlow;
+
+      // Holographic glitter specular flash when plate normal aligns with half-vector!
+      vec3 halfV = normalize(lLocal - appDirL);
+      float specAlign = abs(dot(pNorm, halfV));
+      float lampDirAlign = abs(dot(pNorm, normalize(normalize(lampPos - P) - appDirL)));
+      vFlash = (kind > 1.5 && kind < 2.5)
+        ? (pow(specAlign, 22.0) * 4.5 + pow(lampDirAlign, 18.0) * 3.0 * uLampOn)
+        : 0.0;
+    }
+  `;
+
+  const PARTICLE_FS = `#version 300 es
+    precision highp float;
+
+    uniform sampler2D uMetaTex;
+    uniform vec2 uRes;
+    uniform float uTime;
+
+    in vec2 vQuad;
+    in vec4 vMeta;
+    in float vLiquidT;
+    in vec3 vLightCol;
+    in float vFlash;
+    in float vEdgeFade;
+
+    out vec4 outColor;
+
+    void main() {
+      vec2 screenUv = gl_FragCoord.xy / uRes;
+      vec4 meta = texture(uMetaTex, screenUv);
+
+      // Only render inside liquid region (clipped cleanly at inner glass wall!)
+      if (meta.g < 0.5) discard;
+
+      // Exact depth occlusion against raymarched diorama (with soft edge)
+      float sceneT = meta.r * 2.0;
+      float depthMask = 1.0 - smoothstep(sceneT - 0.028, sceneT + 0.012, vLiquidT);
+      if (depthMask < 0.01) discard;
+
+      float kind = vMeta.x;
+      float phase = vMeta.y;
+      float h = vMeta.z;
+      float baseAlpha = vMeta.w * vEdgeFade * depthMask;
+
+      // Rotate quad coordinates for tumbling snow flakes & hex glitter
+      float ca = cos(phase), sa = sin(phase);
+      vec2 q = vec2(vQuad.x * ca - vQuad.y * sa, vQuad.x * sa + vQuad.y * ca);
+      // Perspective foreshortening as flat flake tumbles in 3D!
+      float tiltScale = mix(1.0, 0.38 + 0.62 * abs(cos(phase * 0.73 + h * 6.28)), kind < 2.5 ? 1.0 : 0.0);
+      vec2 qt = vec2(q.x, q.y / max(0.32, tiltScale));
+      float r = length(qt);
+      if (r > 1.0) discard;
+
+      vec3 col = vec3(1.0);
+      float alpha = 0.0;
+
+      if (kind < 0.5) {
+        // --- 0: IRREGULAR ORGANIC SNOWFLAKE PIECE ---
+        float ang = atan(qt.y, qt.x);
+        float irregular = 0.78 + 0.16 * sin(ang * 3.0 + h * 15.0) + 0.09 * cos(ang * 5.0 - h * 21.0);
+        float shape = 1.0 - smoothstep(irregular * 0.58, irregular, r);
+        // Subtle 3D thickness highlight inside flake
+        float core = 0.85 + 0.15 * (1.0 - r);
+        col = vLightCol * core;
+        alpha = shape * 0.88 * baseAlpha;
+      } else if (kind < 1.5) {
+        // --- 1: FINE POWDER SNOW ---
+        float shape = exp(-r * r * 3.6) * (1.0 - smoothstep(0.75, 1.0, r));
+        col = vLightCol * 0.96;
+        alpha = shape * 0.72 * baseAlpha;
+      } else if (kind < 2.5) {
+        // --- 2: HOLOGRAPHIC HEXAGONAL GLITTER ---
+        vec2 ap = abs(qt);
+        float hex = max(ap.x * 0.866025 + ap.y * 0.5, ap.y);
+        float shape = 1.0 - smoothstep(0.68, 0.86, hex);
+        // Thin-film iridescent rainbow tint shift with viewing angle
+        vec3 irid = 0.68 + 0.32 * cos(6.28318 * (h + phase * 0.25 + vec3(0.0, 0.33, 0.67)));
+        col = mix(vLightCol * irid * 0.85, vec3(1.4, 1.5, 1.6) * (0.65 + 0.65 * irid), clamp(vFlash * 0.45, 0.0, 1.0));
+        col += irid * vFlash * 1.15;
+        alpha = shape * clamp(0.42 + vFlash * 0.55, 0.0, 0.98) * baseAlpha;
+      } else {
+        // --- 3: RISING MICRO-BUBBLE (silvery rim + clear center + specular dot) ---
+        float rim = smoothstep(0.45, 0.88, r) * (1.0 - smoothstep(0.88, 1.0, r));
+        float specDot = exp(-length(vQuad - vec2(-0.32, 0.35)) * 7.5);
+        col = vec3(0.85, 0.93, 1.0) * (rim * 1.2 + specDot * 2.4);
+        alpha = clamp(rim * 0.75 + specDot * 0.95 + (1.0 - r) * 0.08, 0.0, 0.95) * baseAlpha;
+      }
+
+      // Account for outer-wall transmission (1 - F1) so outer reflection sits ABOVE snow!
+      float outerTransmit = 1.0 - meta.a;
+      outColor = vec4(col * outerTransmit, alpha);
+    }
+  `;
+
+  // =========================================================================
+  // PASS 3: OUTER GLASS REFLECTION + FROST/MICRO-ROUGHNESS + BLOOM + ACES TONEMAP
+  // =========================================================================
+  const PASS3_FS = `#version 300 es
+    ${COMMON_ENV_GLSL}
+
+    uniform sampler2D uSceneTex; // Pass 1 + Pass 2 composited HDR buffer
+    uniform sampler2D uMetaTex;  // Pass 1 meta (liquid/rim masks + Fresnel)
+
+    in vec2 vUv;
+    out vec4 outColor;
+
+    vec3 acesFilm(vec3 x) {
+      const float a = 2.51;
+      const float b = 0.03;
+      const float c = 2.43;
+      const float d = 0.59;
+      const float e = 0.14;
+      return clamp((x * (a * x + b)) / (x * (c * x + d) + e), 0.0, 1.0);
+    }
+
+    void main() {
+      vec3 col = texture(uSceneTex, vUv).rgb;
+      vec4 meta = texture(uMetaTex, vUv);
+
+      // Subtle optical bloom on bright highlights (lamp, glitter flashes, glass specular)
+      vec2 px = 1.0 / uRes;
+      vec3 bloom = vec3(0.0);
+      const vec2 offs[8] = vec2[8](
+        vec2( 1.5,  0.0), vec2(-1.5,  0.0), vec2( 0.0,  1.5), vec2( 0.0, -1.5),
+        vec2( 2.8,  2.8), vec2(-2.8,  2.8), vec2( 2.8, -2.8), vec2(-2.8, -2.8)
+      );
+      for (int i = 0; i < 8; i++) {
+        vec3 s = texture(uSceneTex, vUv + offs[i] * px * 2.2).rgb;
+        vec3 bright = max(s - vec3(1.15), vec3(0.0));
+        bloom += bright;
+      }
+      bloom *= 0.125;
+
+      // Add crisp outer-surface Fresnel environment reflection on the glass globe!
+      float isGlass = max(meta.g, meta.b);
+      if (isGlass > 0.01) {
+        vec2 ndc = vUv * 2.0 - 1.0;
+        ndc.x *= uRes.x / uRes.y;
+        vec3 rdW = normalize(uCamMat * vec3(ndc * uFovScale, 1.0));
+        vec3 roL = uDomeInvRot * (uCamPos - uDomePos);
+        vec3 rdL = uDomeInvRot * rdW;
+        vec2 hitOut = intersectSphere(roL, rdL, R_OUT);
+
+        if (hitOut.x > 0.0) {
+          vec3 p1 = roL + rdL * hitOut.x;
+          vec3 n1L = normalize(p1);
+          vec3 n1W = normalize(uDomeRot * n1L);
+
+          // Optional delicate frost condensation / micro-smudge variation on glass surface
+          float frostMask = 0.0;
+          if (uFrostOn > 0.5) {
+            float f1 = fbm2(vec2(atan(n1L.z, n1L.x) * 3.0, n1L.y * 5.0));
+            float f2 = fbm2(p1.xy * 16.0 + p1.z * 11.0);
+            frostMask = smoothstep(0.45, 0.85, f1 * 0.65 + f2 * 0.35) * smoothstep(0.15, -0.55, n1L.y);
+            // Perturb normal slightly for frosted ice crystals
+            n1W = normalize(n1W + (vec3(f2 - 0.5, f1 - 0.5, (f1 - f2) * 0.5)) * frostMask * 0.09);
+          }
+
+          vec3 reflW = reflect(rdW, n1W);
+          float sharpness = 1.0 - frostMask * 0.65;
+          vec3 envRefl = sampleEnvironment(reflW, sharpness);
+
+          // Crisp specular highlight from primary light source
+          vec3 L = normalize(uLightDir);
+          vec3 H = normalize(L - rdW);
+          float specSharp = pow(max(0.0, dot(n1W, H)), mix(420.0, 48.0, frostMask)) * 2.9;
+          float specBroad = pow(max(0.0, dot(n1W, H)), 26.0) * 0.18;
+
+          vec3 lightCol = (uEnvId == 0) ? vec3(1.35, 1.44, 1.58) :
+                          (uEnvId == 1) ? vec3(1.85, 0.96, 0.44) :
+                          (uEnvId == 2) ? vec3(0.85, 1.18, 1.75) :
+                                          vec3(1.45, 1.50, 1.62);
+
+          float F1 = meta.a;
+          float cov = clamp(isGlass, 0.0, 1.0);
+          float cosV = max(0.0, dot(-rdW, n1W));
+          float edgeRim = pow(1.0 - cosV, 4.0);
+
+          col += (envRefl * F1 + lightCol * (specSharp * (0.35 + 0.65 * F1) + specBroad * F1) * cov) * uReflStrength;
+          col += vec3(0.82, 0.90, 1.0) * frostMask * 0.14 * (0.5 + 0.5 * edgeRim) * cov;
+        }
+      }
+
+      col += bloom * 0.36;
+
+      // Subtle vignette & ACES filmic tone mapping
+      vec2 q = vUv - 0.5;
+      col *= 1.0 - dot(q, q) * 0.28;
+      col = acesFilm(col * 1.05);
+      // Gamma encode
+      col = pow(col, vec3(1.0 / 2.2));
+      outColor = vec4(col, 1.0);
+    }
+  `;
+
+  // =========================================================================
+  // 7. WEBGL2 ENGINE & MULTIPASS PIPELINE
+  // =========================================================================
+  const canvas = document.getElementById('glCanvas');
+  const gl = canvas.getContext('webgl2', {
+    antialias: false,
+    alpha: false,
+    powerPreference: 'high-performance'
+  });
+
+  if (!gl) {
+    document.getElementById('fallback').style.display = 'flex';
+    return;
+  }
+
+  const hasFloatRT = !!gl.getExtension('EXT_color_buffer_float');
+  const parallelCompile = gl.getExtension('KHR_parallel_shader_compile');
+
+  function startProgramLink(vsSrc, fsSrc) {
+    const vs = gl.createShader(gl.VERTEX_SHADER);
+    gl.shaderSource(vs, vsSrc);
+    gl.compileShader(vs);
+    const fs = gl.createShader(gl.FRAGMENT_SHADER);
+    gl.shaderSource(fs, fsSrc);
+    gl.compileShader(fs);
+    const p = gl.createProgram();
+    gl.attachShader(p, vs);
+    gl.attachShader(p, fs);
+    gl.linkProgram(p);
+    return { p, vs, fs };
+  }
+
+  function verifyProgram(entry, label) {
+    if (!gl.getProgramParameter(entry.p, gl.LINK_STATUS)) {
+      console.error(label + ' VS:', gl.getShaderInfoLog(entry.vs));
+      console.error(label + ' FS:', gl.getShaderInfoLog(entry.fs));
+      console.error(label + ' LINK:', gl.getProgramInfoLog(entry.p));
+      throw new Error(label + ' link failed');
+    }
+    return entry.p;
+  }
+
+  // Kick off all 4 shader programs in parallel (non-blocking on modern Chrome/Edge!)
+  const jobEnv = startProgramLink(FULLSCREEN_VS, ENV_BAKE_FS);
+  const jobPass1 = startProgramLink(FULLSCREEN_VS, PASS1_FS);
+  const jobPart = startProgramLink(PARTICLE_VS, PARTICLE_FS);
+  const jobPass3 = startProgramLink(FULLSCREEN_VS, PASS3_FS);
+
+  let progEnv = null, progPass1 = null, progParticles = null, progPass3 = null;
+  let uEnv = null, uPass1 = null, uPart = null, uPass3 = null;
+
+  function getUniforms(prog, names) {
+    const map = {};
+    for (const n of names) map[n] = gl.getUniformLocation(prog, n);
+    return map;
+  }
+
+  const commonUniformNames = [
+    'uRes', 'uTime', 'uCamPos', 'uCamMat', 'uFovScale',
+    'uDomePos', 'uDomeRot', 'uDomeInvRot',
+    'uGlassThick', 'uIorWater', 'uDispersion', 'uReflStrength',
+    'uLightDir', 'uEnvId', 'uBaseId', 'uLampOn', 'uCausticsOn', 'uFrostOn',
+    'uBubbleDir', 'uBubbleRad', 'uZero', 'uEnvTex', 'uEnvEncoded'
+  ];
+
+  function finalizePrograms() {
+    progEnv = verifyProgram(jobEnv, 'ENV');
+    progPass1 = verifyProgram(jobPass1, 'PASS1');
+    progParticles = verifyProgram(jobPart, 'PARTICLE');
+    progPass3 = verifyProgram(jobPass3, 'PASS3');
+    uEnv = getUniforms(progEnv, ['uTime', 'uLightDir', 'uEnvId', 'uEnvEncoded']);
+    uPass1 = getUniforms(progPass1, commonUniformNames);
+    uPart = getUniforms(progParticles, [
+      'uRes', 'uTime', 'uCamPos', 'uCamMat', 'uFovScale',
+      'uDomePos', 'uDomeRot', 'uDomeInvRot',
+      'uGlassThick', 'uIorWater', 'uLightDir', 'uLampOn', 'uMetaTex'
+    ]);
+    uPass3 = getUniforms(progPass3, [...commonUniformNames, 'uSceneTex', 'uMetaTex']);
+  }
+
+  // Fullscreen VAO
+  const fsVao = gl.createVertexArray();
+
+  // Instanced Particle VAO
+  const PARTICLE_COUNT = 8500;
+  const particleVao = gl.createVertexArray();
+  gl.bindVertexArray(particleVao);
+
+  const quadBuf = gl.createBuffer();
+  gl.bindBuffer(gl.ARRAY_BUFFER, quadBuf);
+  gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([
+    -1, -1,  1, -1,  -1, 1,
+     1, -1,  1,  1,  -1, 1
+  ]), gl.STATIC_DRAW);
+  gl.enableVertexAttribArray(0);
+  gl.vertexAttribPointer(0, 2, gl.FLOAT, false, 0, 0);
+
+  const instBuf = gl.createBuffer();
+  gl.bindBuffer(gl.ARRAY_BUFFER, instBuf);
+  gl.bufferData(gl.ARRAY_BUFFER, PARTICLE_COUNT * 8 * 4, gl.DYNAMIC_DRAW);
+  gl.enableVertexAttribArray(1);
+  gl.vertexAttribPointer(1, 4, gl.FLOAT, false, 32, 0);
+  gl.vertexAttribDivisor(1, 1);
+  gl.enableVertexAttribArray(2);
+  gl.vertexAttribPointer(2, 4, gl.FLOAT, false, 32, 16);
+  gl.vertexAttribDivisor(2, 1);
+  gl.bindVertexArray(null);
+
+  // Dedicated 512x256 mipmapped HDR environment map texture + FBO (Pass 0)
+  const ENV_W = 512, ENV_H = 256;
+  const texEnv = gl.createTexture();
+  gl.bindTexture(gl.TEXTURE_2D, texEnv);
+  gl.texImage2D(gl.TEXTURE_2D, 0, hasFloatRT ? gl.RGBA16F : gl.RGBA8, ENV_W, ENV_H, 0, gl.RGBA, hasFloatRT ? gl.HALF_FLOAT : gl.UNSIGNED_BYTE, null);
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR_MIPMAP_LINEAR);
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.REPEAT);
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+  const fboEnv = gl.createFramebuffer();
+  gl.bindFramebuffer(gl.FRAMEBUFFER, fboEnv);
+  gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, texEnv, 0);
+  gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+  let lastEnvKey = '';
+
+  // Offscreen FBOs (Pass 1 MRT: sceneTex + metaTex)
+  let fboPass1 = null;
+  let fboParticles = null;
+  let texScene = null;
+  let texMeta = null;
+  let rtWidth = 1, rtHeight = 1;
+
+  function makeTexture(w, h, useFloat) {
+    const tex = gl.createTexture();
+    gl.bindTexture(gl.TEXTURE_2D, tex);
+    const internalFmt = useFloat ? gl.RGBA16F : gl.RGBA8;
+    const type = useFloat ? gl.HALF_FLOAT : gl.UNSIGNED_BYTE;
+    gl.texImage2D(gl.TEXTURE_2D, 0, internalFmt, w, h, 0, gl.RGBA, type, null);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+    return tex;
+  }
+
+  function resizeTargets(qualityScale) {
+    const dpr = Math.min(window.devicePixelRatio || 1, 1.5) * qualityScale;
+    const w = Math.max(320, Math.floor(window.innerWidth * dpr));
+    const h = Math.max(240, Math.floor(window.innerHeight * dpr));
+    if (w === rtWidth && h === rtHeight && fboPass1) return;
+
+    rtWidth = w;
+    rtHeight = h;
+    canvas.width = w;
+    canvas.height = h;
+
+    if (texScene) gl.deleteTexture(texScene);
+    if (texMeta) gl.deleteTexture(texMeta);
+    if (fboPass1) gl.deleteFramebuffer(fboPass1);
+    if (fboParticles) gl.deleteFramebuffer(fboParticles);
+
+    texScene = makeTexture(w, h, hasFloatRT);
+    texMeta = makeTexture(w, h, hasFloatRT);
+
+    fboPass1 = gl.createFramebuffer();
+    gl.bindFramebuffer(gl.FRAMEBUFFER, fboPass1);
+    gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, texScene, 0);
+    gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT1, gl.TEXTURE_2D, texMeta, 0);
+    gl.drawBuffers([gl.COLOR_ATTACHMENT0, gl.COLOR_ATTACHMENT1]);
+
+    // Pass 2 draws particles directly blended onto texScene while reading texMeta!
+    fboParticles = gl.createFramebuffer();
+    gl.bindFramebuffer(gl.FRAMEBUFFER, fboParticles);
+    gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, texScene, 0);
+    gl.drawBuffers([gl.COLOR_ATTACHMENT0]);
+
+    gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+  }
+
+  // =========================================================================
+  // 8. SIMULATION STATE, RIGID-BODY DOME PHYSICS & INTERACTIVE CONTROLS
+  // =========================================================================
+  const fluid = new SphericalFluid3D(18);
+  const snow = new SnowAndBubbleSystem(PARTICLE_COUNT);
+  const audio = new GlobeAudio();
+
+  const state = {
+    mode: 'shake',      // 'shake' | 'orbit' | 'tilt'
+    envId: 0,
+    baseId: 0,
+    glassThick: 0.065,
+    dispersion: 1.0,
+    reflStrength: 1.05,
+    lightAz: 38,
+    lightEl: 42,
+    viscosity: 0.35,    // 0 = pure water (n=1.333), 1 = rich glycerin (n=1.415)
+    bubbleRad: 0.075,
+    quality: 0.95,
+    lampOn: true,
+    causticsOn: true,
+    glitterOn: true,
+    frostOn: false,
+
+    // Orbit camera spherical coordinates
+    camYaw: 0.24,
+    camPitch: 0.20,
+    camDist: 3.75,
+    camTargetY: 1.02,
+
+    // Rigid-body snow globe state (spring-damper back to table rest)
+    domeOffset: [0, 0, 0],
+    domeVel: [0, 0, 0],
+    domeAcc: [0, 0, 0],
+    targetOffset: [0, 0, 0],
+    wasLifted: false,
+
+    // Orientation quaternion & angular kinematics
+    domeQuat: [0, 0, 0, 1],
+    targetQuat: [0, 0, 0, 1],
+    domeOmega: [0, 0, 0],
+    prevOmega: [0, 0, 0],
+    domeAlpha: [0, 0, 0],
+    tiltX: 0,
+    tiltZ: 0,
+    spinYaw: 0,
+    targetSpinYaw: 0,
+    flipTimer: 0,
+
+    // Scripted impulse animations
+    shakeAnimTime: 0,
+    shakeAnimStrength: 0
+  };
+
+  function getWaterIOR() {
+    // Physical water-glycerin mixture refractive index (1.333 to 1.415)
+    return 1.333 + state.viscosity * 0.082;
+  }
+
+  // Trigger initial gentle snow flurry on load so it looks alive immediately!
+  fluid.addTurbulentBurst(1.5, 0.2, 0.8, 0.1);
+  fluid.addSwirlImpulse(1.3);
+
+  // --- Pointer Interactions ---
+  let dragging = false;
+  let activeDragMode = 'shake';
+  let lastPx = 0, lastPy = 0;
+
+  canvas.addEventListener('contextmenu', e => e.preventDefault());
+
+  canvas.addEventListener('pointerdown', e => {
+    canvas.setPointerCapture(e.pointerId);
+    dragging = true;
+    lastPx = e.clientX;
+    lastPy = e.clientY;
+    canvas.classList.add('dragging');
+    // Right mouse button always orbits regardless of current mode
+    activeDragMode = (e.button === 2) ? 'orbit' : state.mode;
+    if (activeDragMode === 'shake') {
+      state.targetOffset[1] = Math.max(state.targetOffset[1], 0.22);
+    }
+  });
+
+  canvas.addEventListener('pointermove', e => {
+    if (!dragging) return;
+    const dx = e.clientX - lastPx;
+    const dy = e.clientY - lastPy;
+    lastPx = e.clientX;
+    lastPy = e.clientY;
+
+    if (activeDragMode === 'orbit') {
+      state.camYaw -= dx * 0.0065;
+      state.camPitch = Math.max(-0.18, Math.min(1.25, state.camPitch + dy * 0.0055));
+    } else if (activeDragMode === 'shake') {
+      // Translate globe in camera-aligned right/up plane
+      const scale = 0.0065;
+      const cr = Math.cos(state.camYaw), sr = Math.sin(state.camYaw);
+      // Camera right = (cr, 0, -sr)
+      state.targetOffset[0] = Math.max(-0.95, Math.min(0.95, state.targetOffset[0] + dx * scale * cr));
+      state.targetOffset[2] = Math.max(-0.95, Math.min(0.95, state.targetOffset[2] - dx * scale * sr));
+      state.targetOffset[1] = Math.max(0.05, Math.min(0.95, state.targetOffset[1] - dy * scale));
+      // Subtle wrist tilt while shaking
+      state.tiltZ = Math.max(-0.48, Math.min(0.48, state.tiltZ - dx * 0.0035));
+      state.tiltX = Math.max(-0.42, Math.min(0.42, state.tiltX + dy * 0.003));
+    } else if (activeDragMode === 'tilt') {
+      state.tiltZ = Math.max(-3.14, Math.min(3.14, state.tiltZ - dx * 0.008));
+      state.tiltX = Math.max(-3.14, Math.min(3.14, state.tiltX + dy * 0.008));
+      state.targetOffset[1] = 0.28;
+    }
+  });
+
+  function endDrag() {
+    if (!dragging) return;
+    dragging = false;
+    canvas.classList.remove('dragging');
+    if (activeDragMode === 'shake') {
+      state.targetOffset[0] = 0;
+      state.targetOffset[1] = 0;
+      state.targetOffset[2] = 0;
+      state.tiltX = 0;
+      state.tiltZ = 0;
+    } else if (activeDragMode === 'tilt') {
+      // Gently let user hold tilt, or reset if nearly upright
+      if (Math.hypot(state.tiltX, state.tiltZ) < 0.22) {
+        state.tiltX = 0; state.tiltZ = 0; state.targetOffset[1] = 0;
+      }
+    }
+  }
+
+  canvas.addEventListener('pointerup', endDrag);
+  canvas.addEventListener('pointercancel', endDrag);
+
+  canvas.addEventListener('wheel', e => {
+    e.preventDefault();
+    state.camDist = Math.max(2.15, Math.min(6.4, state.camDist + e.deltaY * 0.0022));
+  }, { passive: false });
+
+  // --- UI Bindings ---
+  const el = id => document.getElementById(id);
+
+  el('btnLab').addEventListener('click', () => {
+    const panel = el('labPanel');
+    const isCollapsed = panel.classList.toggle('collapsed');
+    el('btnLab').classList.toggle('active', !isCollapsed);
+  });
+
+  el('btnLamp').addEventListener('click', () => {
+    state.lampOn = !state.lampOn;
+    el('btnLamp').classList.toggle('warm-active', state.lampOn);
+    el('btnLamp').textContent = state.lampOn ? '✦ 暖光LED' : '✧ LED OFF';
+    audio.playSwitchClick();
+  });
+
+  el('btnSound').addEventListener('click', () => {
+    const next = !audio.enabled;
+    audio.setEnabled(next);
+    el('btnSound').classList.toggle('active', next);
+    el('btnSound').textContent = next ? '♪ 音 ON' : '♪ 音 OFF';
+    if (next) audio.playSwitchClick();
+  });
+
+  el('envChips').addEventListener('click', e => {
+    const btn = e.target.closest('.chip');
+    if (!btn) return;
+    state.envId = Number(btn.dataset.env);
+    el('envChips').querySelectorAll('.chip').forEach(c => c.classList.toggle('selected', c === btn));
+  });
+
+  el('baseChips').addEventListener('click', e => {
+    const btn = e.target.closest('.chip');
+    if (!btn) return;
+    state.baseId = Number(btn.dataset.base);
+    el('baseChips').querySelectorAll('.chip').forEach(c => c.classList.toggle('selected', c === btn));
+  });
+
+  el('modeGroup').addEventListener('click', e => {
+    const btn = e.target.closest('.dock-btn');
+    if (!btn) return;
+    state.mode = btn.dataset.mode;
+    el('modeGroup').querySelectorAll('.dock-btn').forEach(b => b.classList.toggle('active', b === btn));
+    if (state.mode !== 'tilt') {
+      state.tiltX = 0; state.tiltZ = 0; state.targetOffset[1] = 0;
+    }
+    const hints = {
+      shake: 'ドームをドラッグして揺らす・振る / 右ドラッグまたはホイールで視点回転・ズーム',
+      orbit: 'ドラッグで360°自由に鑑賞 / ホイールでガラスの厚み・屈折を拡大観察',
+      tilt: 'ドラッグでドームを好きな角度に傾ける・逆さにする（気泡と雪崩を観察）'
+    };
+    el('modeHint').textContent = hints[state.mode];
+  });
+
+  // Quick physical actions
+  el('actGentle').addEventListener('click', () => {
+    state.shakeAnimTime = 0.55;
+    state.shakeAnimStrength = 0.48;
+    fluid.addTurbulentBurst(1.4, 0.25, 0.75, -0.15);
+    snow.kickAllAirborne(0.45);
+  });
+
+  el('actShake').addEventListener('click', () => {
+    state.shakeAnimTime = 0.95;
+    state.shakeAnimStrength = 1.15;
+    fluid.addTurbulentBurst(3.4, 0.4, 1.0, 0.3);
+    snow.kickAllAirborne(1.25);
+    snow.spawnMicroBubbles(16, 2.4, R_OUT - state.glassThick);
+  });
+
+  el('actSwirl').addEventListener('click', () => {
+    state.targetSpinYaw += Math.PI * 2.0;
+    fluid.addSwirlImpulse(4.2);
+    snow.kickAllAirborne(0.75);
+  });
+
+  el('actFlip').addEventListener('click', () => {
+    state.flipTimer = 2.6;
+    snow.kickAllAirborne(0.5);
+  });
+
+  // Sliders
+  el('slThick').addEventListener('input', e => {
+    state.glassThick = parseFloat(e.target.value);
+    el('valThick').textContent = (state.glassThick * 100).toFixed(1) + '%';
+    fluid.rebuildMask(R_OUT - state.glassThick);
+  });
+
+  el('slDisp').addEventListener('input', e => {
+    state.dispersion = parseFloat(e.target.value);
+    el('valDisp').textContent = state.dispersion.toFixed(2) + 'x';
+  });
+
+  el('slRefl').addEventListener('input', e => {
+    state.reflStrength = parseFloat(e.target.value);
+    el('valRefl').textContent = state.reflStrength.toFixed(2) + 'x';
+  });
+
+  el('slLightAz').addEventListener('input', e => {
+    state.lightAz = parseFloat(e.target.value);
+    el('valLightAz').textContent = Math.round(state.lightAz) + '°';
+  });
+
+  el('slLightEl').addEventListener('input', e => {
+    state.lightEl = parseFloat(e.target.value);
+    el('valLightEl').textContent = Math.round(state.lightEl) + '°';
+  });
+
+  el('slVisc').addEventListener('input', e => {
+    state.viscosity = parseFloat(e.target.value);
+    el('valVisc').textContent = Math.round(state.viscosity * 100) + '%';
+    el('statIor').textContent = getWaterIOR().toFixed(3);
+  });
+
+  el('slBubble').addEventListener('input', e => {
+    state.bubbleRad = parseFloat(e.target.value);
+    el('valBubble').textContent = state.bubbleRad < 0.005 ? 'なし' :
+      state.bubbleRad < 0.055 ? '小' : state.bubbleRad < 0.095 ? '標準' : '大';
+  });
+
+  el('slQuality').addEventListener('input', e => {
+    state.quality = parseFloat(e.target.value);
+    el('valQuality').textContent = state.quality < 0.85 ? '軽量' : state.quality < 1.1 ? '標準' : '高精細';
+    resizeTargets(state.quality);
+  });
+
+  function bindSwitch(id, key) {
+    const sw = el(id);
+    sw.addEventListener('click', () => {
+      state[key] = !state[key];
+      sw.classList.toggle('on', state[key]);
+      audio.playSwitchClick();
+    });
+  }
+  bindSwitch('swCaustics', 'causticsOn');
+  bindSwitch('swGlitter', 'glitterOn');
+  bindSwitch('swFrost', 'frostOn');
+
+  // =========================================================================
+  // 9. MAIN ANIMATION & RENDERING LOOP
+  // =========================================================================
+  resizeTargets(state.quality);
+  window.addEventListener('resize', () => resizeTargets(state.quality));
+
+  const domeRot = new Float32Array(9);
+  const domeInvRot = new Float32Array(9);
+  const camMat = new Float32Array(9);
+  const camPos = new Float32Array(3);
+  const lightDir = new Float32Array(3);
+  const gLocal = new Float32Array(3);
+  const accLocal = new Float32Array(3);
+  const omegaLocal = new Float32Array(3);
+  const alphaLocal = new Float32Array(3);
+
+  const qTmp1 = [0, 0, 0, 1], qTmp2 = [0, 0, 0, 1], qTmp3 = [0, 0, 0, 1];
+  const prevQuat = [0, 0, 0, 1];
+
+  let lastTime = performance.now();
+  let fpsAccum = 0, fpsFrames = 0, uiTimer = 0;
+
+  function setCommonUniforms(u, time, domePosArr) {
+    gl.uniform2f(u.uRes, rtWidth, rtHeight);
+    gl.uniform1f(u.uTime, time);
+    gl.uniform3fv(u.uCamPos, camPos);
+    gl.uniformMatrix3fv(u.uCamMat, false, camMat);
+    gl.uniform1f(u.uFovScale, 0.56);
+
+    gl.uniform3fv(u.uDomePos, domePosArr);
+    gl.uniformMatrix3fv(u.uDomeRot, false, domeRot);
+    gl.uniformMatrix3fv(u.uDomeInvRot, false, domeInvRot);
+
+    gl.uniform1f(u.uGlassThick, state.glassThick);
+    gl.uniform1f(u.uIorWater, getWaterIOR());
+    if (u.uDispersion) gl.uniform1f(u.uDispersion, state.dispersion);
+    if (u.uReflStrength) gl.uniform1f(u.uReflStrength, state.reflStrength);
+    gl.uniform3fv(u.uLightDir, lightDir);
+    if (u.uEnvId) gl.uniform1i(u.uEnvId, state.envId);
+    if (u.uBaseId) gl.uniform1i(u.uBaseId, state.baseId);
+    gl.uniform1f(u.uLampOn, state.lampOn ? 1.0 : 0.0);
+    if (u.uCausticsOn) gl.uniform1f(u.uCausticsOn, state.causticsOn ? 1.0 : 0.0);
+    if (u.uFrostOn) gl.uniform1f(u.uFrostOn, state.frostOn ? 1.0 : 0.0);
+    if (u.uBubbleDir) gl.uniform3fv(u.uBubbleDir, snow.bubbleDir);
+    if (u.uBubbleRad) gl.uniform1f(u.uBubbleRad, state.bubbleRad);
+    if (u.uZero) gl.uniform1i(u.uZero, 0);
+    if (u.uEnvEncoded) gl.uniform1f(u.uEnvEncoded, hasFloatRT ? 0.0 : 1.0);
+  }
+
+  function frame(now) {
+    requestAnimationFrame(frame);
+    const rawDt = (now - lastTime) * 0.001;
+    lastTime = now;
+    const dt = Math.min(0.033, Math.max(0.004, rawDt));
+    const time = now * 0.001;
+
+    // --- A. Update Rigid-Body Snow Globe Kinematics ---
+    let animOffX = 0, animOffY = 0, animOffZ = 0;
+    let animTiltX = 0, animTiltZ = 0;
+
+    if (state.shakeAnimTime > 0) {
+      state.shakeAnimTime = Math.max(0, state.shakeAnimTime - dt);
+      const env = Math.sin(Math.min(1, state.shakeAnimTime / 0.25) * Math.PI * 0.5);
+      const str = state.shakeAnimStrength * env;
+      animOffX = Math.sin(time * 26.0) * 0.34 * str;
+      animOffY = (0.28 + Math.sin(time * 18.0) * 0.16) * str;
+      animOffZ = Math.cos(time * 21.0) * 0.14 * str;
+      animTiltZ = -Math.sin(time * 26.0) * 0.28 * str;
+      animTiltX = Math.cos(time * 19.0) * 0.18 * str;
+    }
+
+    if (state.flipTimer > 0) {
+      state.flipTimer = Math.max(0, state.flipTimer - dt);
+      const p = 1.0 - state.flipTimer / 2.6; // 0..1
+      // Smoothly lift, invert 180 deg, hold briefly, return upright
+      const flipEnv = Math.sin(p * Math.PI);
+      const smoothFlip = Math.pow(flipEnv, 0.72);
+      animTiltZ += Math.PI * smoothFlip;
+      animOffY = Math.max(animOffY, 0.42 * flipEnv);
+    }
+
+    // Spring-damper translation
+    const stiffness = dragging && activeDragMode === 'shake' ? 140.0 : 95.0;
+    const damping = dragging && activeDragMode === 'shake' ? 16.0 : 14.5;
+    const tx = state.targetOffset[0] + animOffX;
+    const ty = state.targetOffset[1] + animOffY;
+    const tz = state.targetOffset[2] + animOffZ;
+
+    const ax = (tx - state.domeOffset[0]) * stiffness - state.domeVel[0] * damping;
+    const ay = (ty - state.domeOffset[1]) * stiffness - state.domeVel[1] * damping;
+    const az = (tz - state.domeOffset[2]) * stiffness - state.domeVel[2] * damping;
+
+    state.domeAcc[0] = ax; state.domeAcc[1] = ay; state.domeAcc[2] = az;
+    state.domeVel[0] += ax * dt;
+    state.domeVel[1] += ay * dt;
+    state.domeVel[2] += az * dt;
+    state.domeOffset[0] += state.domeVel[0] * dt;
+    state.domeOffset[1] += state.domeVel[1] * dt;
+    state.domeOffset[2] += state.domeVel[2] * dt;
+
+    // Table collision for realistic gentle "clunk" when placed back down
+    if (state.domeOffset[1] < 0) {
+      if (state.wasLifted && state.domeVel[1] < -0.35) {
+        audio.playSetDownThud(Math.min(1.0, -state.domeVel[1] * 0.65));
+      }
+      state.domeOffset[1] = 0;
+      if (state.domeVel[1] < 0) state.domeVel[1] *= -0.18;
+      state.wasLifted = false;
+    } else if (state.domeOffset[1] > 0.08) {
+      state.wasLifted = true;
+    }
+
+    // Smooth orientation update & angular velocity / acceleration extraction
+    state.spinYaw += (state.targetSpinYaw - state.spinYaw) * (1.0 - Math.exp(-dt * 4.5));
+    const goalTiltX = state.tiltX + animTiltX;
+    const goalTiltZ = state.tiltZ + animTiltZ;
+
+    quatFromAxisAngle(0, 1, 0, state.spinYaw, qTmp1);
+    quatFromAxisAngle(1, 0, 0, goalTiltX, qTmp2);
+    quatFromAxisAngle(0, 0, 1, goalTiltZ, qTmp3);
+    quatMul(qTmp2, qTmp3, state.targetQuat);
+    quatMul(state.targetQuat, qTmp1, state.targetQuat);
+    quatNormalize(state.targetQuat);
+
+    prevQuat[0] = state.domeQuat[0];
+    prevQuat[1] = state.domeQuat[1];
+    prevQuat[2] = state.domeQuat[2];
+    prevQuat[3] = state.domeQuat[3];
+
+    // Shortest-arc nlerp toward target orientation
+    let qDot = prevQuat[0] * state.targetQuat[0] + prevQuat[1] * state.targetQuat[1] +
+               prevQuat[2] * state.targetQuat[2] + prevQuat[3] * state.targetQuat[3];
+    const sign = qDot < 0 ? -1 : 1;
+    const rotBlend = 1.0 - Math.exp(-dt * 11.0);
+    state.domeQuat[0] = prevQuat[0] + (state.targetQuat[0] * sign - prevQuat[0]) * rotBlend;
+    state.domeQuat[1] = prevQuat[1] + (state.targetQuat[1] * sign - prevQuat[1]) * rotBlend;
+    state.domeQuat[2] = prevQuat[2] + (state.targetQuat[2] * sign - prevQuat[2]) * rotBlend;
+    state.domeQuat[3] = prevQuat[3] + (state.targetQuat[3] * sign - prevQuat[3]) * rotBlend;
+    quatNormalize(state.domeQuat);
+
+    // Angular velocity omega = 2 * (dq/dt) * conj(q) in world space
+    const invDt = 1.0 / dt;
+    const dq0 = (state.domeQuat[0] - prevQuat[0]) * invDt;
+    const dq1 = (state.domeQuat[1] - prevQuat[1]) * invDt;
+    const dq2 = (state.domeQuat[2] - prevQuat[2]) * invDt;
+    const dq3 = (state.domeQuat[3] - prevQuat[3]) * invDt;
+    const qx = prevQuat[0], qy = prevQuat[1], qz = prevQuat[2], qw = prevQuat[3];
+    const wx = 2.0 * (dq0 * qw - dq3 * qx - dq1 * qz + dq2 * qy);
+    const wy = 2.0 * (dq1 * qw - dq3 * qy - dq2 * qx + dq0 * qz);
+    const wz = 2.0 * (dq2 * qw - dq3 * qz - dq0 * qy + dq1 * qx);
+
+    state.domeAlpha[0] = (wx - state.prevOmega[0]) * invDt;
+    state.domeAlpha[1] = (wy - state.prevOmega[1]) * invDt;
+    state.domeAlpha[2] = (wz - state.prevOmega[2]) * invDt;
+    state.prevOmega[0] = wx; state.prevOmega[1] = wy; state.prevOmega[2] = wz;
+    state.domeOmega[0] = wx; state.domeOmega[1] = wy; state.domeOmega[2] = wz;
+
+    quatToMat3(state.domeQuat, domeRot);
+    // Transpose for inverse rotation
+    domeInvRot[0] = domeRot[0]; domeInvRot[1] = domeRot[3]; domeInvRot[2] = domeRot[6];
+    domeInvRot[3] = domeRot[1]; domeInvRot[4] = domeRot[4]; domeInvRot[5] = domeRot[7];
+    domeInvRot[6] = domeRot[2]; domeInvRot[7] = domeRot[5]; domeInvRot[8] = domeRot[8];
+
+    // Transform gravity, linear accel, omega, alpha into dome local space
+    mat3TransMulVec(domeRot, 0, -9.81, 0, gLocal);
+    mat3TransMulVec(domeRot, state.domeAcc[0], state.domeAcc[1], state.domeAcc[2], accLocal);
+    mat3TransMulVec(domeRot, wx, wy, wz, omegaLocal);
+    mat3TransMulVec(domeRot, state.domeAlpha[0], state.domeAlpha[1], state.domeAlpha[2], alphaLocal);
+
+    // --- B. Step 3D Fluid Solver & Snow/Glitter/Bubble Physics ---
+    fluid.step(dt, accLocal, omegaLocal, alphaLocal, state.viscosity);
+    snow.step(
+      dt, time, fluid, gLocal, accLocal, omegaLocal,
+      state.viscosity, R_OUT - state.glassThick, state.bubbleRad, state.glitterOn
+    );
+
+    // Update subtle fluid audio
+    const flowEnergy = fluid.avgSpeed + Math.hypot(state.domeAcc[0], state.domeAcc[1], state.domeAcc[2]) * 0.18;
+    audio.updateFlow(flowEnergy, state.viscosity);
+
+    // --- C. Camera & Light Matrices ---
+    const cp = Math.cos(state.camPitch), sp = Math.sin(state.camPitch);
+    const cy = Math.cos(state.camYaw), sy = Math.sin(state.camYaw);
+    camPos[0] = state.camDist * cp * sy;
+    camPos[1] = Math.max(0.22, state.camTargetY + state.camDist * sp);
+    camPos[2] = state.camDist * cp * cy;
+
+    // Camera look-at (0, camTargetY, 0)
+    let fx = -camPos[0], fy = state.camTargetY - camPos[1], fz = -camPos[2];
+    const fl = Math.hypot(fx, fy, fz) || 1;
+    fx /= fl; fy /= fl; fz /= fl;
+    // Right = normalize(cross(forward, worldUp))
+    let rx = -fz, ry = 0, rz = fx;
+    const rl = Math.hypot(rx, rz) || 1;
+    rx /= rl; rz /= rl;
+    // Up = cross(right, forward)
+    const ux = ry * fz - rz * fy;
+    const uy = rz * fx - rx * fz;
+    const uz = rx * fy - ry * fx;
+
+    camMat[0] = rx; camMat[1] = ry; camMat[2] = rz;
+    camMat[3] = ux; camMat[4] = uy; camMat[5] = uz;
+    camMat[6] = fx; camMat[7] = fy; camMat[8] = fz;
+
+    const azRad = state.lightAz * Math.PI / 180;
+    const elRad = state.lightEl * Math.PI / 180;
+    lightDir[0] = Math.cos(elRad) * Math.sin(azRad);
+    lightDir[1] = Math.sin(elRad);
+    lightDir[2] = Math.cos(elRad) * Math.cos(azRad);
+
+    const domePosArr = [
+      state.domeOffset[0],
+      BASE_CENTER_Y + state.domeOffset[1],
+      state.domeOffset[2]
+    ];
+
+    // --- D0. PASS 0: Bake/Update Mipmapped HDR Environment Map when needed ---
+    const envKey = state.envId + '|' + state.lightAz + '|' + state.lightEl;
+    if (envKey !== lastEnvKey || state.envId === 1) {
+      lastEnvKey = envKey;
+      gl.bindFramebuffer(gl.FRAMEBUFFER, fboEnv);
+      gl.viewport(0, 0, ENV_W, ENV_H);
+      gl.disable(gl.BLEND);
+      gl.useProgram(progEnv);
+      gl.uniform1f(uEnv.uTime, time);
+      gl.uniform3fv(uEnv.uLightDir, lightDir);
+      gl.uniform1i(uEnv.uEnvId, state.envId);
+      gl.uniform1f(uEnv.uEnvEncoded, hasFloatRT ? 0.0 : 1.0);
+      gl.bindVertexArray(fsVao);
+      gl.drawArrays(gl.TRIANGLES, 0, 3);
+      gl.bindTexture(gl.TEXTURE_2D, texEnv);
+      gl.generateMipmap(gl.TEXTURE_2D);
+    }
+
+    // --- D. Upload Particle Instance Buffer ---
+    gl.bindBuffer(gl.ARRAY_BUFFER, instBuf);
+    gl.bufferSubData(gl.ARRAY_BUFFER, 0, snow.gpuData);
+
+    // --- E. PASS 1: Thick-Glass Double Refraction + Diorama + Backside Lens + Depth ---
+    gl.bindFramebuffer(gl.FRAMEBUFFER, fboPass1);
+    gl.viewport(0, 0, rtWidth, rtHeight);
+    gl.disable(gl.BLEND);
+    gl.useProgram(progPass1);
+    setCommonUniforms(uPass1, time, domePosArr);
+    gl.activeTexture(gl.TEXTURE2);
+    gl.bindTexture(gl.TEXTURE_2D, texEnv);
+    gl.uniform1i(uPass1.uEnvTex, 2);
+    gl.bindVertexArray(fsVao);
+    gl.drawArrays(gl.TRIANGLES, 0, 3);
+
+    // --- F. PASS 2: Exact Refracted Snow, Powder, Glitter & Micro-bubbles ---
+    gl.bindFramebuffer(gl.FRAMEBUFFER, fboParticles);
+    gl.viewport(0, 0, rtWidth, rtHeight);
+    gl.enable(gl.BLEND);
+    gl.blendFuncSeparate(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA, gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
+    gl.useProgram(progParticles);
+    setCommonUniforms(uPart, time, domePosArr);
+    gl.activeTexture(gl.TEXTURE0);
+    gl.bindTexture(gl.TEXTURE_2D, texMeta);
+    gl.uniform1i(uPart.uMetaTex, 0);
+    gl.bindVertexArray(particleVao);
+    gl.drawArraysInstanced(gl.TRIANGLES, 0, 6, PARTICLE_COUNT);
+    gl.disable(gl.BLEND);
+
+    // --- G. PASS 3: Outer Glass Specular/Fresnel Reflections + Bloom + Tone Mapping ---
+    gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+    gl.viewport(0, 0, rtWidth, rtHeight);
+    gl.useProgram(progPass3);
+    setCommonUniforms(uPass3, time, domePosArr);
+    gl.activeTexture(gl.TEXTURE0);
+    gl.bindTexture(gl.TEXTURE_2D, texScene);
+    gl.uniform1i(uPass3.uSceneTex, 0);
+    gl.activeTexture(gl.TEXTURE1);
+    gl.bindTexture(gl.TEXTURE_2D, texMeta);
+    gl.uniform1i(uPass3.uMetaTex, 1);
+    gl.activeTexture(gl.TEXTURE2);
+    gl.bindTexture(gl.TEXTURE_2D, texEnv);
+    gl.uniform1i(uPass3.uEnvTex, 2);
+    gl.bindVertexArray(fsVao);
+    gl.drawArrays(gl.TRIANGLES, 0, 3);
+
+    // --- H. Telemetry Update ---
+    fpsAccum += 1.0 / Math.max(0.001, rawDt);
+    fpsFrames++;
+    uiTimer += rawDt;
+    if (uiTimer > 0.25) {
+      el('statAirborne').textContent = Math.round(snow.airborneRatio * 100) + '%';
+      el('statFlow').textContent = fluid.avgSpeed.toFixed(2);
+      el('statFps').textContent = Math.round(fpsAccum / fpsFrames);
+      fpsAccum = 0; fpsFrames = 0; uiTimer = 0;
+    }
+  }
+
+  // Wait asynchronously for parallel shader link completion so browser never freezes!
+  function waitForShaders() {
+    if (parallelCompile) {
+      const done =
+        gl.getProgramParameter(jobEnv.p, parallelCompile.COMPLETION_STATUS_KHR) &&
+        gl.getProgramParameter(jobPass1.p, parallelCompile.COMPLETION_STATUS_KHR) &&
+        gl.getProgramParameter(jobPart.p, parallelCompile.COMPLETION_STATUS_KHR) &&
+        gl.getProgramParameter(jobPass3.p, parallelCompile.COMPLETION_STATUS_KHR);
+      if (!done) {
+        requestAnimationFrame(waitForShaders);
+        return;
+      }
+    }
+    finalizePrograms();
+    const ov = document.getElementById('loadingOverlay');
+    if (ov) {
+      ov.classList.add('hidden');
+      setTimeout(() => { ov.style.display = 'none'; }, 400);
+    }
+    lastTime = performance.now();
+    requestAnimationFrame(frame);
+  }
+
+  requestAnimationFrame(waitForShaders);
+})();
+</script>
+</body>
+</html>
