@@ -2,6 +2,7 @@
 'use strict';
 const fs=require('node:fs'), path=require('node:path'), os=require('node:os');
 const http=require('node:http'), {spawn}=require('node:child_process');
+const {addMusic}=require('./music-box.cjs');
 const test=process.argv.includes('--preview');
 const portrait=process.argv.includes('--portrait');
 const [width,height]=portrait?[1080,1920]:[1920,1080];
@@ -96,7 +97,10 @@ const server=http.createServer((req,res)=>{
 ff.stdin.on('error',e=>stop(e.message));
 ff.on('close',code=>{
   if(code||finished!==frames)return stop('ffmpeg ended '+code);
-  fs.copyFileSync(movie,target);
+  // Preview frames are nonconsecutive and have no soundtrack.
+  const master=test?movie:path.join(temp,'with-music.mp4');
+  if(!test)addMusic(movie,master);
+  fs.copyFileSync(master,target);
   console.log('Encoded from identical start and end frames');  console.log(target,fs.statSync(target).size);
   stop();
 });
