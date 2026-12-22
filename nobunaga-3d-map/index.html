@@ -7,7 +7,7 @@ AI Approach: 外部ライブラリなしの素の WebGL2 で、手作りの海�
              パラメトリック地形から 0.8km 格子の立体地図を生成。城（天守・石垣・旗）、合戦ごとの部隊（陣形ブロック・幟・進軍の矢印）、
              馬防柵・包囲網・炎・鉄砲の硝煙・水攻めの水面などをプリミティブで描画し、HTML ラベルを投影して重ねる。
              約50の出来事を年表として持ち、カメラが各地へ飛び、合戦は時間軸（フェーズ）に沿って部隊が動く。
-             織田家の勢力圏を国単位の円で塗り、居城の移り変わりと信長の足跡を金色の線で残す。
+             織田家の勢力圏を国単位の円で塗り、居城の移り変わりを金色の線で残す。
 Implementation Intent: 信長の一生（尾張の一領主から天下人目前まで）を「場所」と「時間」の両方で直感的に理解できる教育用 3D 絵巻。
              視点は自由（回転・移動・拡大）、再生・一時停止・年表ジャンプ・戦況スライダーで好きな場面を観察できる。
 -->
@@ -154,7 +154,7 @@ html,body{margin:0;height:100%;overflow:hidden;background:#0d0b09;color:var(--pa
     <span class="k">勢力</span><span class="v" id="sDom">—</span>
   </div>
   <div id="legend"><i style="background:#e3b22b"></i>織田 <i style="background:#3fa7c9"></i>徳川(同盟) <i style="background:#d23a32"></i>武田 <i style="background:#2f4fa8"></i>浅井 <i style="background:#4f8a3a"></i>朝倉 <i style="background:#8a5a2c"></i>本願寺 <i style="background:#9b4dca"></i>今川 <i style="background:#7b6cf0"></i>明智<br>
-  金の太線＝居城の移転 ／ 細線＝信長の足跡 ／ 金色の塗り＝織田の勢力圏</div>
+  金の菱形と地面の輪＝信長の現在地 ／ 矢印＝軍勢の進路（陣営の色）<br>金の太線＝居城の移転（合戦中は非表示） ／ 金色の塗り＝織田の勢力圏</div>
 </div>
 <aside id="chron"></aside>
 <aside id="info"><button id="infoToggle">▼</button><div id="infoBody"></div></aside>
@@ -256,7 +256,15 @@ const RIVERS=[
  [1.4,[134.95,35.20,134.85,34.90,134.83,34.73]],                                                                      // 加古川
  [1.6,[135.90,34.35,135.50,34.30,135.17,34.22]],                                                                      // 紀ノ川
  [1.4,[137.25,35.20,137.15,35.00,137.05,34.85]],                                                                      // 矢作川
- [1.0,[133.80,34.85,133.82,34.72,133.84,34.62]]                                                                       // 足守川
+ [1.0,[133.80,34.85,133.82,34.72,133.84,34.62]],                                                                      // 足守川
+ [1.5,[137.25,36.12,137.20,36.30,137.24,36.52,137.22,36.77]],                                                         // 神通川
+ [1.3,[135.48,35.26,135.27,35.27,135.13,35.31,135.20,35.42,135.29,35.54]],                                            // 由良川
+ [1.6,[135.87,34.20,135.79,33.98,135.86,33.82,136.01,33.72]],                                                         // 熊野川
+ [1.3,[136.15,34.30,136.42,34.41,136.60,34.49,136.73,34.54]],                                                         // 宮川
+ [1.1,[136.36,34.90,136.17,34.96,136.05,35.05,135.99,35.10]],                                                         // 野洲川
+ [1.4,[134.02,35.20,134.08,34.95,134.14,34.75,134.15,34.61]],                                                         // 吉井川
+ [1.4,[133.72,35.15,133.85,34.90,133.95,34.70,133.98,34.55]],                                                         // 旭川
+ [1.8,[133.55,33.86,133.80,34.03,134.20,34.07,134.60,34.08]]                                                          // 吉野川
 ];
 // 山脈：[ [経,緯,...], 高さkm, 幅km, 'cone'? ]
 const RANGES=[
@@ -292,13 +300,16 @@ const RANGES=[
  [[133.8,34.15,134.3,34.20],0.6,6],
  [[136.70,36.85,136.85,36.75],0.35,8],
  [[136.95,35.48,137.05,35.42],0.28,5],
+ [[138.45,36.95,138.85,36.75,138.75,36.35,138.60,36.05],1.5,16],
+ [[138.05,36.75,138.15,36.45],0.8,9],
  [[138.727,35.361],3.75,20,'cone']
 ];
 // 平野・盆地：[経,緯, rx(km), rz(km), 床高さkm]
 const PLAINS=[[136.78,35.27,27,25,0.006],[136.58,34.85,9,26,0.008],[136.12,35.15,13,17,0.095],[136.28,35.40,7,8,0.095],[135.75,34.97,6,9,0.04],
  [135.55,34.68,14,20,0.006],[135.80,34.60,6,11,0.06],[134.75,34.85,20,8,0.01],[136.22,36.08,9,14,0.01],[136.55,36.48,9,12,0.01],[137.20,36.70,15,8,0.01],
  [137.12,34.92,14,9,0.01],[137.40,34.78,10,8,0.01],[137.75,34.72,12,8,0.01],[138.56,35.64,10,7,0.27],[135.58,35.02,5,5,0.09],[133.90,34.68,18,8,0.005],
- [135.15,35.30,6,4,0.03],[135.40,34.25,15,3,0.01],[138.45,35.0,9,7,0.01],[136.20,35.90,7,8,0.02]];
+ [135.15,35.30,6,4,0.03],[135.40,34.25,15,3,0.01],[138.45,35.0,9,7,0.01],[136.20,35.90,7,8,0.02],
+ [136.96,35.02,11,16,0.012,0.075],[137.505,34.915,6,4.5,0.06,0.07],[136.15,34.76,9,7,0.15]];   // 知多・桶狭間の丘陵、設楽原、伊賀盆地
 // 城山・名所の丘：[経,緯,高さkm,半径km]
 const HILLS=[[136.782,35.434,0.30,1.0],[136.912,35.291,0.085,0.5],[136.139,35.156,0.20,0.65],[136.272,35.462,0.45,1.1],[136.153,35.144,0.43,1.1],
  [136.314,35.39,0.31,0.8],[135.675,34.895,0.27,0.9],[135.674,34.618,0.43,0.9],[136.983,35.060,0.065,0.7],[137.71,34.775,0.06,5],[135.85,35.03,0.33,0.6],
@@ -842,42 +853,73 @@ vec3 fogit(vec3 c, vec3 w){ float d=length(w-uCam); float f=1.0-exp(-pow(d/uFogD
 const vec3 SUN=normalize(vec3(-0.45,0.78,0.42));
 `;
 const TERR_VS=`#version 300 es
-in vec2 aXZ; in float aH; in vec3 aN; in float aL;
+in vec2 aXZ; in float aH; in vec3 aN; in float aL; in float aO;
 uniform mat4 uVP; uniform float uVE; uniform vec4 uB;
-out vec3 vW; out vec3 vN; out float vH; out float vL; out vec2 vUV;
-void main(){ float y=max(aH,0.0)*uVE; vec3 p=vec3(aXZ.x,y,aXZ.y); vW=p; vN=aN; vH=aH; vL=aL;
+out vec3 vW; out vec3 vN; out float vH; out float vL; out float vO; out vec2 vUV;
+void main(){ float y=max(aH,0.0)*uVE; vec3 p=vec3(aXZ.x,y,aXZ.y); vW=p; vN=aN; vH=aH; vL=aL; vO=aO;
  vUV=vec2((aXZ.x-uB.x)/uB.z,(aXZ.y-uB.y)/uB.w); gl_Position=uVP*vec4(p,1.0); }`;
 const TERR_FS=`#version 300 es
 precision highp float;
-in vec3 vW; in vec3 vN; in float vH; in float vL; in vec2 vUV;
-uniform sampler2D uTex; uniform vec4 uDom[40]; uniform int uDomN; uniform vec4 uAlly[8]; uniform int uAllyN; uniform float uTime; uniform float uShowDom; uniform float uCamD;
+in vec3 vW; in vec3 vN; in float vH; in float vL; in float vO; in vec2 vUV;
+uniform sampler2D uTex; uniform sampler2D uRiv; uniform vec4 uDom[40]; uniform int uDomN; uniform vec4 uAlly[8]; uniform int uAllyN; uniform float uTime; uniform float uShowDom; uniform float uCamD;
 out vec4 o;
 ${COMMON_FS}
-float hash(vec2 p){return fract(sin(dot(p,vec2(12.9898,78.233)))*43758.5453);}
+float hash(vec2 p){vec3 q=fract(vec3(p.xyx)*0.1031);q+=dot(q,q.yzx+33.33);return fract((q.x+q.y)*q.z);}
+float vn(vec2 p){vec2 i=floor(p),f=fract(p);f=f*f*(3.0-2.0*f);return mix(mix(hash(i),hash(i+vec2(1,0)),f.x),mix(hash(i+vec2(0,1)),hash(i+vec2(1,1)),f.x),f.y);}
+float fb(vec2 p){return vn(p)*0.5+vn(p*2.1+7.3)*0.27+vn(p*4.3+3.1)*0.15+vn(p*8.9)*0.08;}
 void main(){
  vec4 t=texture(uTex,vUV);
  vec3 n=normalize(vN);
- float dif=max(dot(n,SUN),0.0);
  float h=vH; float slope=1.0-n.y;
- vec3 c0=vec3(0.50,0.64,0.37), c1=vec3(0.30,0.44,0.24), c2=vec3(0.45,0.42,0.34), c3=vec3(0.95,0.96,0.98);
- vec3 col=mix(c0,c1,smoothstep(0.03,0.22,h));
- col=mix(col,c1*0.82,smoothstep(0.08,0.35,slope));
- col=mix(col,c2,smoothstep(1.1,1.9,h));
- col=mix(col,c3,smoothstep(2.35,2.8,h+slope*0.4));
- // 田畑の格子（近景のみ）
- float near=1.0-smoothstep(8.0,40.0,uCamD);
- vec2 cell=floor(vW.xz*5.0);
- col*=mix(1.0,0.9+0.16*hash(cell),near*(1.0-smoothstep(0.02,0.12,h)));
+ float hilly=smoothstep(0.012,0.10,slope);
+ float near=1.0-smoothstep(12.0,60.0,uCamD);
+ float mid=1.0-smoothstep(60.0,260.0,uCamD);
+ // 細かな起伏（法線の揺らぎ）：遠景では消して、ちらつきを防ぐ
+ vec2 q=vW.xz*2.6; float e=0.12;
+ float b0=fb(q); vec2 g1=vec2(fb(q+vec2(e,0.0))-b0,fb(q+vec2(0.0,e))-b0)/e;
+ n=normalize(n+vec3(-g1.x,0.0,-g1.y)*(0.10+0.55*hilly)*mid);
+ float dif=max(dot(n,SUN),0.0);
+ float big=fb(vW.xz*0.11), sm=fb(vW.xz*0.9+13.0);
+ // 平野：草地と田畑
+ vec3 grass=mix(vec3(0.47,0.53,0.29),vec3(0.58,0.58,0.36),big);
+ float ang=floor(vn(vW.xz*0.35+5.0)*5.0)*0.55; vec2 wp=vW.xz+(vec2(vn(vW.xz*1.6),vn(vW.xz*1.6+9.0))-0.5)*0.35;
+ vec2 fp=mat2(cos(ang),sin(ang),-sin(ang),cos(ang))*wp*vec2(7.0,11.0); fp.x+=hash(vec2(floor(fp.y),3.0))*0.8; vec2 fc=floor(fp), fr=fract(fp);
+ float fh=hash(fc);
+ vec3 paddy=fh<0.4?vec3(0.46,0.54,0.28):(fh<0.7?vec3(0.56,0.57,0.33):(fh<0.9?vec3(0.41,0.50,0.27):vec3(0.53,0.50,0.36)));
+ float bank=smoothstep(0.0,0.07,min(min(fr.x,1.0-fr.x),min(fr.y,1.0-fr.y)));
+ paddy*=0.80+0.20*bank;
+ float isField=(1.0-smoothstep(0.004,0.02,slope))*smoothstep(0.38,0.50,sm+0.10);
+ grass=mix(grass,paddy,isField*(1.0-smoothstep(8.0,30.0,uCamD))*0.7);
+ // 山林：標高と斜面で樹種を変える
+ vec3 wood=mix(vec3(0.17,0.29,0.15),vec3(0.30,0.38,0.20),sm);
+ wood=mix(wood,vec3(0.36,0.37,0.22),smoothstep(0.7,1.5,h+big*0.4-0.2));
+ float forest=clamp(smoothstep(0.05,0.20,h+(big-0.5)*0.10)+hilly,0.0,1.0);
+ forest=max(forest,smoothstep(0.60,0.66,sm)*0.7*mid);
+ vec3 col=mix(grass,wood,forest);
+ col*=1.0-0.30*near*forest*vn(vW.xz*22.0);
+ // 岩肌と残雪
+ vec3 rock=mix(vec3(0.42,0.39,0.34),vec3(0.56,0.53,0.48),sm);
+ col=mix(col,rock,smoothstep(1.55,2.15,h+slope*0.5+(sm-0.5)*0.5));
+ col=mix(col,vec3(0.94,0.96,0.99),smoothstep(2.15,2.6,h-slope*0.35+(big-0.5)*0.4));
+ // 川の砂州
+ float sd=texture(uRiv,vUV).r;
+ float minw=uCamD*0.0011;
+ col=mix(col,vec3(0.68,0.63,0.50),(1.0-smoothstep(0.02,0.16,sd))*near*(1.0-hilly)*0.7);
  // 勢力圏
  float f=0.0;
  for(int i=0;i<40;i++){ if(i>=uDomN) break; vec4 d=uDom[i]; float dd=length(vW.xz-d.xy); f=max(f,(1.0-smoothstep(d.z*0.86,d.z,dd))*d.w); }
  float g=0.0;
  for(int i=0;i<8;i++){ if(i>=uAllyN) break; vec4 d=uAlly[i]; float dd=length(vW.xz-d.xy); g=max(g,(1.0-smoothstep(d.z*0.86,d.z,dd))*d.w); }
  float dk=uShowDom*(0.15+0.85*smoothstep(10.0,60.0,uCamD));
- vec3 lit=col*(0.48+0.62*dif);
+ vec3 lit=col*(vec3(0.36,0.41,0.50)+vec3(0.88,0.82,0.70)*dif)*mix(1.0,vO,0.85);
  // 川
- float river=smoothstep(mix(0.25,0.7,1.0-smoothstep(6.0,40.0,uCamD)),0.85,t.b)*(0.45+0.55*smoothstep(6.0,30.0,uCamD));
- lit=mix(lit,vec3(0.30,0.55,0.70)*(0.7+0.3*dif),river*0.9);
+ float aa=max(fwidth(sd),0.004);
+ float river=1.0-smoothstep(minw-aa,minw+aa,sd);
+ vec3 VR=normalize(uCam-vW);
+ float rip=vn(vW.xz*9.0+vec2(uTime*0.5,uTime*0.3));
+ vec3 rn=normalize(vec3((rip-0.5)*0.12,1.0,(rip-0.5)*0.10));
+ vec3 rc=mix(vec3(0.13,0.31,0.38),vec3(0.52,0.68,0.76),0.25+0.45*pow(1.0-max(dot(VR,vec3(0,1,0)),0.0),2.0))+pow(max(dot(reflect(-SUN,rn),VR),0.0),40.0)*0.4;
+ lit=mix(lit,rc,river*0.95);
  // 水域
  float land=t.r; float lake=t.g;
  float wat=max(1.0-smoothstep(0.42,0.58,land),smoothstep(0.42,0.58,lake));
@@ -892,8 +934,8 @@ void main(){
  vec3 gold=vec3(0.98,0.74,0.18), ally=vec3(0.30,0.70,0.90);
  float edgeF=smoothstep(0.05,0.35,f)*(1.0-smoothstep(0.55,0.95,f));
  float edgeG=smoothstep(0.05,0.35,g)*(1.0-smoothstep(0.55,0.95,g));
- lit=mix(lit,gold*(0.5+0.6*dif),f*0.34*dk)+gold*edgeF*0.35*dk;
- lit=mix(lit,ally*(0.5+0.6*dif),g*0.28*(1.0-f)*dk)+ally*edgeG*0.25*(1.0-f)*dk;
+ lit=mix(lit,gold*(0.5+0.6*dif),f*0.20*dk)+gold*edgeF*0.24*dk;
+ lit=mix(lit,ally*(0.5+0.6*dif),g*0.18*(1.0-f)*dk)+ally*edgeG*0.18*(1.0-f)*dk;
  wc=mix(wc,gold,f*0.12*dk);
  vec3 c=mix(lit,wc,wat);
  o=vec4(fogit(c,vW),1.0);
@@ -924,17 +966,22 @@ const P_T=prog(TERR_VS,TERR_FS), P_O=prog(OBJ_VS,OBJ_FS), P_F=prog(FLAT_VS,FLAT_
 /* =====================================================================
    地形の生成
 ===================================================================== */
-const NX=626, NZ=500, DX=(XMAX-XMIN)/(NX-1), DZ=(ZMAX-ZMIN)/(NZ-1);
+const SMALL=Math.min(screen.width,screen.height)<600;   // スマホは格子を粗くする
+const NX=SMALL?625:1249, NZ=SMALL?497:997, DX=(XMAX-XMIN)/(NX-1), DZ=(ZMAX-ZMIN)/(NZ-1);
 const dispH=new Float32Array(NX*NZ);
 function mkCanvas(w,h){const c=document.createElement('canvas');c.width=w;c.height=h;return c;}
-function polyPath(ctx,arr,w,h){ctx.beginPath();for(let i=0;i<arr.length;i+=2){const px=(arr[i]-LONMIN)/(LONMAX-LONMIN)*w, py=(LATMAX-arr[i+1])/(LATMAX-LATMIN)*h; if(i===0)ctx.moveTo(px,py);else ctx.lineTo(px,py);}ctx.closePath();}
-function drawLand(ctx,w,h,rivers){
+// 海岸線・湖岸：概略の点の間をフラクタルに細分して、入り江や岬のある自然な線にする
+function roughen(arr){let P=[];for(let i=0;i<arr.length;i+=2)P.push(W(arr[i],arr[i+1]));
+  for(let g=0;g<6;g++){const o=[];for(let i=0;i<P.length;i++){const a=P[i],b=P[(i+1)%P.length];o.push(a);const dx=b[0]-a[0],dz=b[1]-a[1],l=Math.hypot(dx,dz);if(l<0.5)continue;
+      const q=hash2(Math.round((a[0]+b[0])*50),Math.round((a[1]+b[1])*50))*Math.min(0.11,1.6/l);o.push([(a[0]+b[0])/2-dz*q,(a[1]+b[1])/2+dx*q]);}P=o;}
+  return P;}
+const _rough=new Map();
+function polyPath(ctx,arr,w,h){if(!_rough.has(arr))_rough.set(arr,roughen(arr));ctx.beginPath();_rough.get(arr).forEach((p,i)=>{const px=(p[0]-XMIN)/(XMAX-XMIN)*w,py=(p[1]-ZMIN)/(ZMAX-ZMIN)*h;if(i===0)ctx.moveTo(px,py);else ctx.lineTo(px,py);});ctx.closePath();}
+function drawLand(ctx,w,h){
   ctx.fillStyle='#000';ctx.fillRect(0,0,w,h);
   ctx.fillStyle='rgb(255,0,0)';for(const p of [HONSHU,SHIKOKU,AWAJI,SHODO]){polyPath(ctx,p,w,h);ctx.fill();}
   ctx.globalCompositeOperation='lighter';
   ctx.fillStyle='rgb(0,255,0)';for(const p of [BIWA,HAMANA]){polyPath(ctx,p,w,h);ctx.fill();}
-  if(rivers){ctx.strokeStyle='rgb(0,0,255)';ctx.lineCap='round';ctx.lineJoin='round';
-    for(const [wd,pts] of RIVERS){ctx.lineWidth=wd*w/2048*0.9;ctx.beginPath();for(let i=0;i<pts.length;i+=2){const px=(pts[i]-LONMIN)/(LONMAX-LONMIN)*w, py=(LATMAX-pts[i+1])/(LATMAX-LATMIN)*h;if(i===0)ctx.moveTo(px,py);else ctx.lineTo(px,py);}ctx.stroke();}}
   ctx.globalCompositeOperation='source-over';
 }
 function boxBlur(src,w,h,r,passes=3){let a=Float32Array.from(src),b=new Float32Array(w*h);const n=2*r+1;
@@ -948,44 +995,111 @@ function vnoise(x,y){const i=Math.floor(x),j=Math.floor(y),fx=x-i,fy=y-j,ux=fx*f
 function fbm(x,y,oct=5){let s=0,a=0.5,f=1;for(let o=0;o<oct;o++){s+=a*vnoise(x*f,y*f);f*=2.03;a*=0.5;}return s;}
 
 function segDist(px,pz,ax,az,bx,bz){const vx=bx-ax,vz=bz-az,wx=px-ax,wz=pz-az;const L=vx*vx+vz*vz;let t=L>0?(wx*vx+wz*vz)/L:0;t=clamp(t,0,1);const dx=wx-vx*t,dz=wz-vz*t;return Math.sqrt(dx*dx+dz*dz);}
-let terrain=null, skirt=null, overTex=null;
+let terrain=null, skirt=null, overTex=null, rivTex=null;
+/* ---- 川筋：制御点を滑らかにつなぎ、点の間だけ蛇行させる ---- */
+const RIVER_BASE={5:0.014,6:0.016,7:0.014,8:LAKE,21:LAKE};       // 他の川や湖へ注ぐ川の、合流点の高さ
+function riverLines(){return RIVERS.map(([wd,a],ri)=>{const P=[];for(let i=0;i<a.length;i+=2)P.push(W(a[i],a[i+1]));const o=[];
+  for(let i=0;i<P.length-1;i++){const p0=P[Math.max(0,i-1)],p1=P[i],p2=P[i+1],p3=P[Math.min(P.length-1,i+2)];const len=Math.hypot(p2[0]-p1[0],p2[1]-p1[1]),n=Math.max(2,Math.ceil(len/0.25));
+    const tx=(p2[0]-p1[0])/len,tz=(p2[1]-p1[1])/len,amp=Math.min(1.7,len*0.09);
+    for(let k=0;k<n;k++){const t=k/n,t2=t*t,t3=t2*t;const c=d=>0.5*(2*p1[d]+(p2[d]-p0[d])*t+(2*p0[d]-5*p1[d]+4*p2[d]-p3[d])*t2+(3*p1[d]-p0[d]-3*p2[d]+p3[d])*t3);
+      const q=Math.sin(Math.PI*t)*amp*2.2*fbm(t*len*0.16+ri*17.3,i*5.1+ri,3);o.push([c(0)-tz*q,c(1)+tx*q]);}}
+  o.push(P[P.length-1]);return {w:wd,pts:o,ri};});}
+/* ---- 浸食：雨水の集まる所ほど深く削れる、という規則で尾根と谷を彫る ----
+   h を目標の高さ T へ持ち上げつつ、下流のマスへ向けて流量に応じて削る（陰解法なので安定）。 */
+function erode(h,T,fix,soft,nx,nz,dx,iters){
+  const N=nx*nz,rec=new Int32Array(N),A=new Float32Array(N),cnt=new Uint8Array(N),order=new Int32Array(N);
+  const nb=[-1,1,-nx,nx,-nx-1,-nx+1,nx-1,nx+1],ds=[1,1,1,1,Math.SQRT2,Math.SQRT2,Math.SQRT2,Math.SQRT2];
+  for(let it=0;it<iters;it++){
+    cnt.fill(0);A.fill(dx*dx);
+    for(let j=0;j<nz;j++)for(let i=0;i<nx;i++){const k=j*nx+i;rec[k]=k;if(fix[k]||i===0||j===0||i===nx-1||j===nz-1)continue;
+      let best=0;for(let d=0;d<8;d++){const m=k+nb[d],g=(h[k]-h[m])/ds[d];if(g>best){best=g;rec[k]=m;}}
+      if(rec[k]!==k)cnt[rec[k]]++;}
+    let q=0;for(let k=0;k<N;k++)if(cnt[k]===0)order[q++]=k;
+    for(let p=0;p<q;p++){const k=order[p],r=rec[k];if(r!==k){A[r]+=A[k];if(--cnt[r]===0)order[q++]=r;}}
+    for(let p=q-1;p>=0;p--){const k=order[p];if(fix[k])continue;const r=rec[k];
+      if(r===k){h[k]=(h[k]+T[k])*0.5;continue;}
+      const F=0.42*soft[k]*Math.pow(A[k],0.8)/dx;h[k]=(h[k]+T[k]+F*h[r])/(2+F);}
+  }
+  return {rec,A};}
+function upsample(a,nx,nz){const mx=nx*2-1,mz=nz*2-1,o=new Float32Array(mx*mz);
+  for(let j=0;j<mz;j++)for(let i=0;i<mx;i++){const i0=i>>1,j0=j>>1,i1=i0+(i&1),j1=j0+(j&1);o[j*mx+i]=(a[j0*nx+i0]+a[j0*nx+i1]+a[j1*nx+i0]+a[j1*nx+i1])*0.25;}
+  return o;}
 function buildTerrain(){
   // 低解像度マスク（高さ用）
-  const mc=mkCanvas(NX,NZ),mx=mc.getContext('2d',{willReadFrequently:true});drawLand(mx,NX,NZ,false);
+  const mc=mkCanvas(NX,NZ),mx=mc.getContext('2d',{willReadFrequently:true});drawLand(mx,NX,NZ);
   const img=mx.getImageData(0,0,NX,NZ).data;const N=NX*NZ;const land=new Float32Array(N),lake=new Float32Array(N);
   for(let k=0;k<N;k++){land[k]=img[k*4]/255;lake[k]=img[k*4+1]/255;}
   const L=boxBlur(land,NX,NZ,1,2), I=boxBlur(land,NX,NZ,7,3), LK=boxBlur(lake,NX,NZ,1,2), LW=boxBlur(lake,NX,NZ,3,3);
   // 山脈の前処理
   const R=RANGES.map(r=>{const pts=[];for(let i=0;i<r[0].length;i+=2)pts.push(W(r[0][i],r[0][i+1]));let x0=1e9,x1=-1e9,z0=1e9,z1=-1e9;pts.forEach(p=>{x0=Math.min(x0,p[0]);x1=Math.max(x1,p[0]);z0=Math.min(z0,p[1]);z1=Math.max(z1,p[1]);});
     const m=r[2]*3;return {pts,h:r[1],w:r[2],cone:r[3]==='cone',x0:x0-m,x1:x1+m,z0:z0-m,z1:z1+m};});
-  const PL=PLAINS.map(p=>{const w=W(p[0],p[1]);return {x:w[0],z:w[1],rx:p[2],rz:p[3],fl:p[4]};});
+  const PL=PLAINS.map(p=>{const w=W(p[0],p[1]);return {x:w[0],z:w[1],rx:p[2],rz:p[3],fl:p[4],b:p[5]||0};});
   const HL=HILLS.map(p=>{const w=W(p[0],p[1]);return {x:w[0],z:w[1],h:p[2],r:p[3]};});
   const xz=new Float32Array(N*2),hh=new Float32Array(N),ll=new Float32Array(N);
+  const T=new Float32Array(N),fix=new Uint8Array(N),soft=new Float32Array(N),PW=new Float32Array(N),FLR=new Float32Array(N);
+  // 1) 目標の高さ（山脈の大きな形）
   for(let j=0;j<NZ;j++)for(let i=0;i<NX;i++){
     const k=j*NX+i, x=XMIN+i*DX, z=ZMIN+j*DZ; xz[k*2]=x; xz[k*2+1]=z;
-    const Lv=L[k], Iv=I[k]; ll[k]=Lv;
-    let h;
-    if(Lv<0.5){ h=-0.003-(0.5-Lv)*0.3; }
-    else{
-      let r=0;
-      for(const g of R){ if(x<g.x0||x>g.x1||z<g.z0||z>g.z1) continue; let dm=1e9;
-        if(g.pts.length===1){dm=Math.hypot(x-g.pts[0][0],z-g.pts[0][1]);}
-        else for(let s=0;s<g.pts.length-1;s++){const dd=segDist(x,z,g.pts[s][0],g.pts[s][1],g.pts[s+1][0],g.pts[s+1][1]);if(dd<dm)dm=dd;}
-        if(g.cone){const q=Math.max(0,1-dm/g.w);r+=g.h*Math.pow(q,1.6);} else r+=g.h*Math.exp(-(dm*dm)/(g.w*g.w)); }
-      const n=fbm(x*0.045+11,z*0.045-7), n2=fbm(x*0.16+31,z*0.16+17,4);
-      const ridge=1-Math.abs(n)*1.6;
-      let hills=(0.04+0.16*Iv)*(0.55+0.9*Math.max(0,n+0.25)) + 0.025*n2;
-      let mount=r*(0.62+0.42*ridge) + r*0.18*n2;
-      h=Math.max(0,hills)+mount;
-      let p=0,fl=0.006;for(const q of PL){const dx=(x-q.x)/q.rx,dz=(z-q.z)/q.rz;const e=dx*dx+dz*dz;const wgt=1-sstep(0.3,1.0,e);if(wgt>p){p=wgt;fl=q.fl;}}
-      h=h*(1-p*0.93)+p*(fl+0.008*Math.max(0,n2+0.5));
-      h*=sstep(0.5,0.82,Lv); h=Math.max(h,0.004);
-      for(const q of HL){const dd=Math.hypot(x-q.x,z-q.z);if(dd<q.r*3){h=Math.max(h,q.h*Math.exp(-(dd*dd)/(q.r*q.r))+(fl>0.05&&p>0.3?fl:0.004));}}
-      if(LW[k]>0.005) h=Math.max(h,(LAKE+0.004)*sstep(0.0,0.22,LW[k]));
-      if(LK[k]>0.5) h=LAKE;
-    }
-    hh[k]=h; dispH[k]=Math.max(h,0)*VE;
+    const Lv=L[k], Iv=I[k]; ll[k]=Lv; soft[k]=1; FLR[k]=0.006;
+    if(Lv<0.5){fix[k]=1;continue;}
+    if(LK[k]>0.5){fix[k]=1;T[k]=LAKE;continue;}
+    let r=0,cone=0;
+    for(const g of R){ if(x<g.x0||x>g.x1||z<g.z0||z>g.z1) continue; let dm=1e9;
+      if(g.pts.length===1){dm=Math.hypot(x-g.pts[0][0],z-g.pts[0][1]);}
+      else for(let s=0;s<g.pts.length-1;s++){const dd=segDist(x,z,g.pts[s][0],g.pts[s][1],g.pts[s+1][0],g.pts[s+1][1]);if(dd<dm)dm=dd;}
+      if(g.cone)cone=g.h*Math.pow(Math.max(0,1-dm/g.w),1.6); else r+=g.h*Math.exp(-(dm*dm)/(g.w*g.w)); }
+    const n=fbm(x*0.045+11,z*0.045-7), n2=fbm(x*0.16+31,z*0.16+17,4), n3=vnoise(x*0.9,z*0.9);
+    let h=(0.03+0.21*Iv)*(0.45+1.2*Math.max(0,n+0.2))+0.05*n2+r*(0.80+0.30*n+0.36*n2+0.10*n3);
+    h=Math.max(0,h);
+    let p=0,fl=0.006;for(const q of PL){const dx=(x-q.x)/q.rx,dz=(z-q.z)/q.rz;const e=dx*dx+dz*dz+n2*0.40;const wgt=1-sstep(0.60,1.20,e);if(wgt>p){p=wgt;fl=q.fl;}}
+    h=h*(1-p*0.95)+p*(fl+0.010*Math.max(0,n2+0.5));
+    for(const q of PL)if(q.b){const e=((x-q.x)/q.rx)**2+((z-q.z)/q.rz)**2;if(e<1.2)h+=q.b*(1-sstep(0.5,1.2,e))*Math.max(0,0.25+fbm(x*0.55+3,z*0.55+8,3)*1.5);}   // 低い丘の連なり
+    PW[k]=p;FLR[k]=fl;
+    h=Math.max(h*sstep(0.5,0.85,Lv),0.004);
+    if(cone>0){soft[k]=1-0.96*sstep(0.1,0.8,cone);h=Math.max(h,cone*(1+0.03*n2)+h*0.3*(1-sstep(0,1.5,cone)));}
+    T[k]=h;
   }
+  // 2) 主要河川の川床を固定（海や湖から上流へ、だんだん高くなる）
+  const RL=riverLines();const bed=new Map();
+  for(const rv of RL){const base=RIVER_BASE[rv.ri]||0;let d=0,lv=base,prev=null;
+    for(let i=rv.pts.length-1;i>=0;i--){const q=rv.pts[i];if(prev)d+=Math.hypot(q[0]-prev[0],q[1]-prev[1]);prev=q;
+      const k=Math.round((q[1]-ZMIN)/DZ)*NX+Math.round((q[0]-XMIN)/DX);if(!(k>=0&&k<N)||fix[k])continue;
+      let c=base+0.00025*Math.pow(d,1.6);if(rv.ri===4)c=Math.min(c,LAKE);
+      lv=Math.max(lv,Math.min(c,T[k]*0.6));bed.set(k,Math.min(bed.has(k)?bed.get(k):9,Math.max(lv,0.002)));}}
+  // 川沿いに谷底の平地をつくる
+  {const m=new Float32Array(N);for(const k of bed.keys())m[k]=1;const b=boxBlur(m,NX,NZ,SMALL?1:3,2);for(let k=0;k<N;k++)if(b[k]>0)T[k]*=1-0.88*Math.min(1,b[k]*(SMALL?2.5:6));}
+  // 3) 粗い格子から順に浸食をかける
+  let H=null,flow=null;
+  for(const step of [4,2,1]){const nx=(NX-1)/step+1,nz=(NZ-1)/step+1,M=nx*nz;const t=new Float32Array(M),f=new Uint8Array(M),so=new Float32Array(M),fv=new Float32Array(M);
+    for(let j=0;j<nz;j++)for(let i=0;i<nx;i++){const a=j*nx+i,k=j*step*NX+i*step;t[a]=T[k];f[a]=fix[k];so[a]=soft[k];fv[a]=T[k];}
+    for(const [k,v] of bed){const i=Math.round((k%NX)/step),j=Math.round(Math.floor(k/NX)/step),a=j*nx+i;if(f[a]===1)continue;fv[a]=f[a]===2?Math.min(fv[a],v):v;f[a]=2;}
+    H=H?upsample(H,(nx+1)/2,(nz+1)/2):Float32Array.from(t,(v,a)=>v*(0.5+0.08*hash2(a,3)));
+    for(let a=0;a<M;a++)if(f[a])H[a]=fv[a];
+    flow=erode(H,t,f,so,nx,nz,DX*step,step===4?40:(step===2?16:7));
+    if(step===1)flow.f=f;}
+  // 4) 斜面をわずかにならし、城山・湖岸を整える
+  const SMO=boxBlur(H,NX,NZ,1,1);
+  for(let j=0;j<NZ;j++)for(let i=0;i<NX;i++){const k=j*NX+i,x=xz[k*2],z=xz[k*2+1],Lv=L[k];let h;
+    if(Lv<0.5)h=-0.003-(0.5-Lv)*0.3;
+    else{h=flow.f[k]===2?H[k]:lerp(H[k],SMO[k],0.45);h=Math.max(h,0.003);
+      for(const q of HL){const ax=x-q.x,az=z-q.z;if(Math.abs(ax)<q.r*3&&Math.abs(az)<q.r*3){const dd=(ax*ax+az*az)*(1+0.75*fbm(x*0.9/q.r+q.x,z*0.9/q.r,3));h=Math.max(h,q.h*Math.exp(-dd/(q.r*q.r))+(FLR[k]>0.05&&PW[k]>0.3?FLR[k]:0.004));}}
+      if(flow.f[k]!==2)for(const q of PL)if(q.b){const e=((x-q.x)/q.rx)**2+((z-q.z)/q.rz)**2;if(e<1.2)h+=0.075*(1-sstep(0.5,1.2,e))*Math.max(0,fbm(x*0.7+3,z*0.7+8,3)+0.05)*2;}
+      if(LW[k]>0.005)h=Math.max(h,(LAKE+0.004)*sstep(0.0,0.22,LW[k]));
+      if(LK[k]>0.5)h=LAKE;}
+    hh[k]=h;dispH[k]=Math.max(h,0)*VE;}
+  // 5) 谷の陰影（周囲より低い所を暗く、尾根を明るく）
+  const B1=boxBlur(dispH,NX,NZ,SMALL?2:3,2),B2=boxBlur(dispH,NX,NZ,SMALL?6:12,2),ao=new Float32Array(N);
+  for(let k=0;k<N;k++)ao[k]=clamp(1+(dispH[k]-B1[k])*0.75+(dispH[k]-B2[k])*0.16,0.5,1.22);
+  // 6) 川の距離場：主要河川に、浸食で生まれた支流を加える
+  const lines=RL.map(r=>({pts:r.pts,w0:0.02+r.w*0.012,w1:0.04+r.w*0.065}));
+  {const {rec,A,f}=flow,TH_A=45,head=new Uint8Array(N),seen=new Uint8Array(N);
+    for(let k=0;k<N;k++)if(A[k]>=TH_A&&rec[k]!==k)head[rec[k]]=1;
+    for(let k=0;k<N;k++){if(A[k]<TH_A||head[k]||f[k])continue;let c=k,pts=[];
+      while(true){pts.push([xz[c*2],xz[c*2+1]]);if(seen[c]||f[c]||rec[c]===c)break;seen[c]=1;c=rec[c];}
+      if(pts.length<8)continue;const a1=A[pts.length>1?k:c];
+      for(let s=0;s<4;s++){pts=pts.map((q,i)=>i===0||i===pts.length-1?q:[(pts[i-1][0]+2*q[0]+pts[i+1][0])/4,(pts[i-1][1]+2*q[1]+pts[i+1][1])/4]);}
+      lines.push({pts,w0:0.012,w1:0.035+0.0012*Math.min(40,pts.length),thin:1});}}
+  buildRivers(lines);
   // 法線
   const nr=new Float32Array(N*3);
   for(let j=0;j<NZ;j++)for(let i=0;i<NX;i++){const k=j*NX+i;
@@ -995,13 +1109,13 @@ function buildTerrain(){
   for(let j=0;j<NZ-1;j++)for(let i=0;i<NX-1;i++){const a=j*NX+i,b=a+1,c=a+NX,e=c+1;idx[q++]=a;idx[q++]=c;idx[q++]=b;idx[q++]=b;idx[q++]=c;idx[q++]=e;}
   const vao=gl.createVertexArray();gl.bindVertexArray(vao);
   const bind=(data,loc,size)=>{const b=gl.createBuffer();gl.bindBuffer(gl.ARRAY_BUFFER,b);gl.bufferData(gl.ARRAY_BUFFER,data,gl.STATIC_DRAW);const l=gl.getAttribLocation(P_T.p,loc);gl.enableVertexAttribArray(l);gl.vertexAttribPointer(l,size,gl.FLOAT,false,0,0);};
-  bind(xz,'aXZ',2);bind(hh,'aH',1);bind(nr,'aN',3);bind(ll,'aL',1);
+  bind(xz,'aXZ',2);bind(hh,'aH',1);bind(nr,'aN',3);bind(ll,'aL',1);bind(ao,'aO',1);
   const ib=gl.createBuffer();gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER,ib);gl.bufferData(gl.ELEMENT_ARRAY_BUFFER,idx,gl.STATIC_DRAW);
   gl.bindVertexArray(null);
   terrain={vao,n:idx.length};
   // 高解像度オーバーレイ（海岸・湖・川）
   const TW=2048,TH=Math.round(2048*(ZMAX-ZMIN)/(XMAX-XMIN));
-  const oc=mkCanvas(TW,TH),ox=oc.getContext('2d');drawLand(ox,TW,TH,true);
+  const oc=mkCanvas(TW,TH),ox=oc.getContext('2d');drawLand(ox,TW,TH);
   overTex=gl.createTexture();gl.bindTexture(gl.TEXTURE_2D,overTex);gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA,gl.RGBA,gl.UNSIGNED_BYTE,oc);
   gl.generateMipmap(gl.TEXTURE_2D);gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MIN_FILTER,gl.LINEAR_MIPMAP_LINEAR);gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MAG_FILTER,gl.LINEAR);
   gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_WRAP_S,gl.CLAMP_TO_EDGE);gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_WRAP_T,gl.CLAMP_TO_EDGE);
@@ -1013,6 +1127,13 @@ function buildTerrain(){
   edge(0,0,1,0,NX);edge(0,NZ-1,1,0,NX);edge(0,0,0,1,NZ);edge(NX-1,0,0,1,NZ);
   skirt=meshFromTris(tr,true);
 }
+function buildRivers(lines){const TW=SMALL?2048:4096,TH=Math.round(TW*(ZMAX-ZMIN)/(XMAX-XMIN)),wmin=SMALL?0.15:0.085,px=(XMAX-XMIN)/TW,pz=(ZMAX-ZMIN)/TH,D=new Float32Array(TW*TH).fill(3);
+  for(const ln of lines){const n=ln.pts.length-1,m=ln.thin?0.7:1.3,off=ln.thin?0.12:0;   // 支流は遠景で細く見えるよう差し引く
+    for(let i=0;i<n;i++){const a=ln.pts[i],b=ln.pts[i+1],w=Math.max(wmin,lerp(ln.w0,ln.w1,i/n));
+      const x0=Math.max(0,Math.floor((Math.min(a[0],b[0])-m-XMIN)/px)),x1=Math.min(TW-1,Math.ceil((Math.max(a[0],b[0])+m-XMIN)/px)),y0=Math.max(0,Math.floor((Math.min(a[1],b[1])-m-ZMIN)/pz)),y1=Math.min(TH-1,Math.ceil((Math.max(a[1],b[1])+m-ZMIN)/pz));
+      for(let y=y0;y<=y1;y++)for(let x=x0;x<=x1;x++){let d=segDist(XMIN+(x+0.5)*px,ZMIN+(y+0.5)*pz,a[0],a[1],b[0],b[1])-w;if(off&&d>0)d+=off*Math.min(1,d/0.1);const k=y*TW+x;if(d<D[k])D[k]=d;}}}
+  rivTex=gl.createTexture();gl.bindTexture(gl.TEXTURE_2D,rivTex);gl.texImage2D(gl.TEXTURE_2D,0,gl.R16F,TW,TH,0,gl.RED,gl.FLOAT,D);
+  for(const [a,b] of [[gl.TEXTURE_MIN_FILTER,gl.LINEAR],[gl.TEXTURE_MAG_FILTER,gl.LINEAR],[gl.TEXTURE_WRAP_S,gl.CLAMP_TO_EDGE],[gl.TEXTURE_WRAP_T,gl.CLAMP_TO_EDGE]])gl.texParameteri(gl.TEXTURE_2D,a,b);}
 function heightAt(x,z){const fi=clamp((x-XMIN)/DX,0,NX-1.001),fj=clamp((z-ZMIN)/DZ,0,NZ-1.001);const i=Math.floor(fi),j=Math.floor(fj),u=fi-i,v=fj-j;const k=j*NX+i;
   return (dispH[k]*(1-u)+dispH[k+1]*u)*(1-v)+(dispH[k+NX]*(1-u)+dispH[k+NX+1]*u)*v;}
 
@@ -1112,6 +1233,7 @@ function drawCastle(c,s,dt,isRes){
   if(isRes){ resBeams.push([x,y,z,s]); }
 }
 const resBeams=[];
+const RENGO=densify([[137.524,34.948],[137.5215,34.935],[137.5225,34.922],[137.521,34.910],[137.5225,34.898],[137.519,34.886]].map(p=>W(...p)),0.08);
 
 /* ---- 部隊 ---- */
 function unitPos(un,t){const p=un.path;if(t<p[0][0]-1e-6)return null;if(un.hideAfter!=null&&t>un.hideAfter)return null;
@@ -1253,7 +1375,7 @@ function update(dt){
   // 勢力圏のフェード
   const dd=ev?ev.date:1534;
   for(const D of DOM){const on=D[4]<=dd+1e-6&&!(D[5]!=null&&dd>=D[5]);D.a+=((on?1:0)-D.a)*(1-Math.exp(-dt*2.2));}
-  st.nobuT=Math.min(1,st.nobuT+dt/1.8);
+  st.nobuT=Math.min(1,st.nobuT+dt/1.2);
   // テロップ・雨
   const capEl=document.getElementById('caption');
   if(ev&&ev.steps&&!fly){let s=null;for(const x of ev.steps)if(x[0]<=st.phase+1e-4)s=x;if(s){if(capEl._t!==s[1]){capEl.textContent=s[1];capEl._t=s[1];}capEl.classList.add('show');}else capEl.classList.remove('show');
@@ -1281,7 +1403,7 @@ function render(){
   const dA=new Float32Array(160),aA=new Float32Array(32);let nd=0,na=0;
   for(const D of DOM){if(D.a<0.01)continue;if(D[6]){if(na<8){aA.set([D.w[0],D.w[1],D[3],D.a],na*4);na++;}}else if(nd<40){dA.set([D.w[0],D.w[1],D[3],D.a],nd*4);nd++;}}
   gl.uniform4fv(U.uDom,dA);gl.uniform1i(U.uDomN,nd);gl.uniform4fv(U.uAlly,aA);gl.uniform1i(U.uAllyN,na);
-  gl.activeTexture(gl.TEXTURE0);gl.bindTexture(gl.TEXTURE_2D,overTex);gl.uniform1i(U.uTex,0);
+  gl.activeTexture(gl.TEXTURE0);gl.bindTexture(gl.TEXTURE_2D,overTex);gl.uniform1i(U.uTex,0);gl.activeTexture(gl.TEXTURE1);gl.bindTexture(gl.TEXTURE_2D,rivTex);gl.uniform1i(U.uRiv,1);gl.activeTexture(gl.TEXTURE0);
   gl.bindVertexArray(terrain.vao);gl.drawElements(gl.TRIANGLES,terrain.n,gl.UNSIGNED_INT,0);
   // 物体
   gl.useProgram(P_O.p);U=P_O.U;gl.uniformMatrix4fv(U.uVP,false,VP);gl.uniform3fv(U.uCam,eye);gl.uniform1f(U.uFogD,fogD);gl.uniform3fv(U.uFogC,fogC);
@@ -1328,7 +1450,10 @@ function render(){
   const curTrack=nobuTrack(ev,t);
   if(curTrack){const to=curTrack[curTrack.length-1];const from=st.nobuFrom||to;const k=easeIO(st.nobuT);nobuPos=[lerp(from[0],to[0],k),lerp(from[1],to[1],k)];
     const dead=ev.units&&ev.units.find(x=>/織田信長/.test(x.name)&&x.dead!=null&&t>=x.dead);
-    if(!dead){const s=clamp(cam.dist*0.018,0.06,9);const y=heightAt(nobuPos[0],nobuPos[1])+s*2.2+Math.sin(st.time*2)*s*0.15;
+    if(!dead){const s=clamp(cam.dist*0.018,0.06,9);const y0=heightAt(nobuPos[0],nobuPos[1]),y=y0+s*2.2;
+      // 地面の輪と支柱で、真下の一点が現在地だと分かるようにする
+      for(let i=0;i<20;i++){const a=i/20*Math.PI*2,rx=nobuPos[0]+Math.cos(a)*s*0.8,rz=nobuPos[1]+Math.sin(a)*s*0.8;dm(MBOX,rx,heightAt(rx,rz),rz,-a,s*0.1,s*0.1,s*0.27,GOLDC,0.7);}
+      dm(MCYL,nobuPos[0],y0,nobuPos[1],0,s*0.09,s*2.25,s*0.09,GOLDC,0.7);
       dm(MOCTA,nobuPos[0],y,nobuPos[1],st.time*1.2,s*0.7,s*1.0,s*0.7,GOLDC,0.55);
       const age=Math.floor(ev.date-BORN);lab('nobu',`信長 ${age}歳${ev.absent&&!fly?'（'+ev.absentAt+'）':''}`,'nobu',nobuPos[0],y+s*1.2,nobuPos[1],99);}
   }
@@ -1349,14 +1474,10 @@ function render(){
   // 平面系：軌跡・矢印・水攻め
   gl.useProgram(P_F.p);U=P_F.U;gl.uniformMatrix4fv(U.uVP,false,VP);gl.uniform3fv(U.uCam,eye);gl.uniform1f(U.uFogD,fogD);gl.uniform3fv(U.uFogC,fogC);
   const lift=cam.dist*0.004+0.01;
+  // 連吾川（長篠の戦場の小川）
+  if(cam.dist<40)ribbon(RENGO,0.035,[0.30,0.48,0.55,1],false,0.012);
   // 居城の移転（金の太線）
-  const rp=RES.filter(r=>r[0]<=dt+1e-6).map(r=>CBYID[r[1]].w);if(rp.length>1&&!(ev&&ev.after&&false)){ribbon(densify(rp,1.0),cam.dist*0.006,[0.98,0.72,0.12,0.85],false,lift*1.4);}
-  // 信長の足跡
-  // 過去の出来事は通った道すべて、いまの出来事は信長マーカーの位置まで（マーカーと一緒に伸びる）
-  if(ev){const tr=[];for(let i=0;i<st.idx;i++){const p=nobuTrack(EVENTS[i],1);if(p)tr.push(...p);}
-    if(nobuPos){if(st.nobuT<1||!curTrack)tr.push(nobuPos);else tr.push(...curTrack);}
-    for(let i=tr.length-1;i>0;i--)if(Math.hypot(tr[i][0]-tr[i-1][0],tr[i][1]-tr[i-1][1])<1e-4)tr.splice(i,1);
-    if(tr.length>1)ribbon(densify(tr,1.5),cam.dist*0.0022,[1,0.95,0.8,0.2+0.35*sstep(15,80,cam.dist)],false,lift);}
+  const rp=RES.filter(r=>r[0]<=dt+1e-6).map(r=>CBYID[r[1]].w);if(rp.length>1&&!(ev&&(ev.units||ev.route)&&cam.dist<250)){ribbon(densify(rp,1.0),cam.dist*0.006,[0.98,0.72,0.12,0.85],false,lift*1.4);}
   // 出来事のルート
   if(ev&&ev.route&&!fly){const r=ev.route;const t0=r.t0||0,t1=r.t1||1;const k=clamp((t-t0)/(t1-t0),0,1);if(k>0){const pts=densify(r.pts.map(p=>W(...p)),Math.max(0.2,cam.dist*0.01));const c=FAC[r.side].rgb;
     ribbon(partial(pts,k),cam.dist*0.007,[c[0],c[1],c[2],0.8],k<1,lift*1.2);if(r.label){const m=r.pts[Math.floor(r.pts.length/2)];const w=W(...m);lab('rl',r.label,'struct',w[0],heightAt(...w)+cam.dist*0.02,w[1],55);}}}
@@ -1492,7 +1613,7 @@ setTimeout(()=>{
   buildTimeline();
   $('#loadMsg').textContent=`準備完了（地形生成 ${Math.round(performance.now()-t0)}ms）`;
   $('#infoBody').innerHTML=`<div class="era">はじめに</div><h2>天下布武 3D</h2><p>下のタイムラインの点、または「年表」から出来事を選ぶと、カメラがその場所へ飛び、合戦では部隊が動き出します。「▶ 再生」で生涯を順にたどります。</p>
-  <h3>地図の見方</h3><p>◆ 金色の光柱：そのときの信長の居城<br>◆ 金色の太線：居城の移り変わり<br>◆ 白っぽい細線：信長の足跡<br>◆ 金色に塗られた範囲：織田家の勢力圏（国単位の概略）／水色：同盟者<br>◆ 浮かぶ金の菱形：信長の現在地<br>◆ 城の旗の色：その時点の城主の陣営（城名をクリックで詳細）</p>
+  <h3>地図の見方</h3><p>◆ 金色の光柱：そのときの信長の居城<br>◆ 金色の太線：居城の移り変わり（合戦や行軍の場面では隠れます）<br>◆ 矢印：軍勢の進路（陣営の色。織田は金）<br>◆ 金色に塗られた範囲：織田家の勢力圏（国単位の概略）／水色：同盟者<br>◆ 金の菱形と、その真下の地面の輪：信長の現在地<br>◆ 城の旗の色：その時点の城主の陣営（城名をクリックで詳細）</p>
   <p class="note">地形は主要な山脈・平野・海岸線から生成した概略で、高さは約2.6倍に強調しています。部隊の配置は通説・有力説に基づく概略です。</p>`;
   requestAnimationFrame(frame);
 },30);
