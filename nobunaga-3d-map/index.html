@@ -1120,6 +1120,18 @@ function unitPos(un,t){const p=un.path;if(t<p[0][0]-1e-6)return null;if(un.hideA
   if(i>=p.length-1){lon=p[i][1];lat=p[i][2];if(i>0){dl=p[i][1]-p[i-1][1];dt=p[i][2]-p[i-1][2];}}
   else{const a=p[i],b=p[i+1];let k=(t-a[0])/(b[0]-a[0]);k=k*k*(3-2*k);lon=lerp(a[1],b[1],k);lat=lerp(a[2],b[2],k);dl=b[1]-a[1];dt=b[2]-a[2];mv=(Math.abs(dl)+Math.abs(dt))>1e-7;}
   const w=W(lon,lat);return {x:w[0],z:w[1],dx:dl*KX,dz:-dt*KZ,mv,seg:i};}
+// 信長本人の足取り（その出来事の中で t までに通った点の列）
+const isNobuUnit=x=>x.side==='oda'&&/織田信長/.test(x.name);
+function nobuTrack(e,t){
+  if(!e||!e.nobuW)return null;
+  if(e.absent)return [e.nobuW];
+  const un=e.units&&e.units.find(isNobuUnit);
+  if(un){const P=un.path.map(q=>W(q[1],q[2]));if(t<un.path[0][0])return [P[0]];
+    const p=unitPos(un,Math.min(t,un.hideAfter!=null?un.hideAfter:1));if(!p)return P;return P.slice(0,p.seg+1).concat([[p.x,p.z]]);}
+  const r=e.route;
+  if(r&&r.side==='oda'){const P=r.pts.map(q=>W(...q));const k=clamp((t-(r.t0||0))/((r.t1||1)-(r.t0||0)),0,1);return partial(P,k);}
+  return [e.nobuW];}
+const nobuEnd=e=>{if(!e._end){const tr=nobuTrack(e,1);e._end=tr?tr[tr.length-1]:null;}return e._end;};
 function unitSize(un){return (0.05+0.0055*Math.sqrt(un.troops))*(un.wide?Math.sqrt(un.wide):1);}
 
 function drawUnit(un,ps,dir,f,t){
@@ -1313,9 +1325,8 @@ function render(){
   }
   // 信長マーカー
   let nobuPos=null;
-  if(ev&&ev.nobuW){const to=ev.nobuW;let from=st.nobuFrom||to;const k=easeIO(st.nobuT);nobuPos=[lerp(from[0],to[0],k),lerp(from[1],to[1],k)];
-    // 合戦中は本隊に追従
-    if(!fly&&!ev.absent&&ev.units){const i=ev.units.findIndex(x=>x.side==='oda'&&/織田信長/.test(x.name));if(i>=0&&ups[i]&&st.nobuT>=1){nobuPos=[ups[i].x,ups[i].z];}}
+  const curTrack=nobuTrack(ev,t);
+  if(curTrack){const to=curTrack[curTrack.length-1];const from=st.nobuFrom||to;const k=easeIO(st.nobuT);nobuPos=[lerp(from[0],to[0],k),lerp(from[1],to[1],k)];
     const dead=ev.units&&ev.units.find(x=>/織田信長/.test(x.name)&&x.dead!=null&&t>=x.dead);
     if(!dead){const s=clamp(cam.dist*0.018,0.06,9);const y=heightAt(nobuPos[0],nobuPos[1])+s*2.2+Math.sin(st.time*2)*s*0.15;
       dm(MOCTA,nobuPos[0],y,nobuPos[1],st.time*1.2,s*0.7,s*1.0,s*0.7,GOLDC,0.55);
@@ -1341,7 +1352,11 @@ function render(){
   // 居城の移転（金の太線）
   const rp=RES.filter(r=>r[0]<=dt+1e-6).map(r=>CBYID[r[1]].w);if(rp.length>1&&!(ev&&ev.after&&false)){ribbon(densify(rp,1.0),cam.dist*0.006,[0.98,0.72,0.12,0.85],false,lift*1.4);}
   // 信長の足跡
-  if(ev){const tr=[];for(let i=0;i<=st.idx;i++){const e=EVENTS[i];if(e.nobuW)tr.push(e.nobuW);}if(tr.length>1)ribbon(densify(tr,1.5),cam.dist*0.0022,[1,0.95,0.8,0.2+0.35*sstep(15,80,cam.dist)],false,lift);}
+  // 過去の出来事は通った道すべて、いまの出来事は信長マーカーの位置まで（マーカーと一緒に伸びる）
+  if(ev){const tr=[];for(let i=0;i<st.idx;i++){const p=nobuTrack(EVENTS[i],1);if(p)tr.push(...p);}
+    if(nobuPos){if(st.nobuT<1||!curTrack)tr.push(nobuPos);else tr.push(...curTrack);}
+    for(let i=tr.length-1;i>0;i--)if(Math.hypot(tr[i][0]-tr[i-1][0],tr[i][1]-tr[i-1][1])<1e-4)tr.splice(i,1);
+    if(tr.length>1)ribbon(densify(tr,1.5),cam.dist*0.0022,[1,0.95,0.8,0.2+0.35*sstep(15,80,cam.dist)],false,lift);}
   // 出来事のルート
   if(ev&&ev.route&&!fly){const r=ev.route;const t0=r.t0||0,t1=r.t1||1;const k=clamp((t-t0)/(t1-t0),0,1);if(k>0){const pts=densify(r.pts.map(p=>W(...p)),Math.max(0.2,cam.dist*0.01));const c=FAC[r.side].rgb;
     ribbon(partial(pts,k),cam.dist*0.007,[c[0],c[1],c[2],0.8],k<1,lift*1.2);if(r.label){const m=r.pts[Math.floor(r.pts.length/2)];const w=W(...m);lab('rl',r.label,'struct',w[0],heightAt(...w)+cam.dist*0.02,w[1],55);}}}
@@ -1376,7 +1391,7 @@ const $=s=>document.querySelector(s);
 function fmtAge(e){const m=Math.floor(e.date-BORN);const k=Math.floor(e.date)-1534+1;return e.after?'（没後）':`満${m}歳（数え${k}）`;}
 function select(i,play){
   i=clamp(i,0,EVENTS.length-1);const prev=EVENTS[st.idx];
-  st.nobuFrom=prev&&prev.nobuW?(prev._lastNobu||prev.nobuW):null;st.nobuT=st.nobuFrom?0:1;
+  st.nobuFrom=prev?nobuEnd(prev):null;st.nobuT=st.nobuFrom?0:1;
   st.idx=i;st.phase=0;st.hold=0;userCam=false;if(play!=null)st.playing=play;
   flyTo(camFor(EVENTS[i]));
   updPanel();updTimeline();updHud();updPlayBtn();
