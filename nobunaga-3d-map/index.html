@@ -1,6 +1,6 @@
 <!DOCTYPE html>
 <!--
-AI Model: Claude Opus 5.5
+AI Model: Claude Opus 5.5 / Claude Opus 5.6
 User Prompt: 織田信長の生誕から本能寺の変までの居城の移動や、合戦の歴史を細かく調べたうえで、それを三次元の地図上にアニメーション的に表現してください。
              ただし動画生成ではなく、3Dモデル上で表現し、ユーザが視点を変えることができ、城を描き、合戦の布陣を描き、一生がよくわかるように表現を工夫してください
 AI Approach: 外部ライブラリなしの素の WebGL2 で、手作りの海岸線ポリゴン（本州中部〜近畿・四国北部）と山脈・平野・城山の
@@ -9,7 +9,7 @@ AI Approach: 外部ライブラリなしの素の WebGL2 で、手作りの海�
              約50の出来事を年表として持ち、カメラが各地へ飛び、合戦は時間軸（フェーズ）に沿って部隊が動く。
              織田家の勢力圏を国単位の円で塗り、居城の移り変わりを金色の線で残す。
 Implementation Intent: 信長の一生（尾張の一領主から天下人目前まで）を「場所」と「時間」の両方で直感的に理解できる教育用 3D 絵巻。
-             年表の最後には、年齢ごとの顔の寸法を補間して描くエンディング（幼少期から本能寺までの顔つきの変化）を流す。
+             年表の最後には、頭部を距離関数で立体造形し、骨格・ひげ・しわの数値を補間しながらレイマーチングで描くエンディング（幼少期から本能寺までの顔つきの変化）を流す。
              視点は自由（回転・移動・拡大）、再生・一時停止・年表ジャンプ・戦況スライダーで好きな場面を観察できる。
 -->
 <html lang="ja">
@@ -126,6 +126,9 @@ html,body{margin:0;height:100%;overflow:hidden;background:#0d0b09;color:var(--pa
 #intro button.alt{background:transparent}
 #intro .load{font-size:12px;color:var(--muted);margin-top:10px}
 #ending{position:fixed;inset:0;z-index:35;display:none;background:#080604;overflow:hidden}#ending.on{display:block}
+#endCap .s{text-wrap:balance}
+#endFin p{color:#f3ead6!important;background:rgba(10,7,5,.72);padding:8px 14px;border-radius:4px;max-width:88vw;line-height:1.7}
+#endWait{position:absolute;inset:0;display:none;padding-top:45vh;text-align:center;font-family:var(--mincho);color:#cbbfa6}
 #endCv{position:absolute;inset:0;width:100%;height:100%}
 #endCap{position:absolute;left:0;right:0;bottom:0;text-align:center;font-family:var(--mincho);color:#fff;text-shadow:0 0 5px #000,0 1px 14px #000,0 0 26px rgba(0,0,0,.8);padding:26px 14px 4.5vh;pointer-events:none;background:linear-gradient(transparent,rgba(12,6,3,.62) 45%,rgba(12,6,3,.72))}
 #endCap .y{font-size:clamp(13px,1.9vh,18px);letter-spacing:.1em}#endCap .n{font-size:clamp(26px,5vh,46px);letter-spacing:.16em;margin:.1em 0;color:var(--gold2)}#endCap .s{font-size:clamp(13px,2.1vh,19px)}
@@ -197,9 +200,9 @@ html,body{margin:0;height:100%;overflow:hidden;background:#0d0b09;color:var(--pa
   <button id="bStart">生涯をたどる ▶</button><button id="bFree" class="alt">自由に見る</button>
   <div class="load" id="loadMsg">地形を生成中…</div>
 </div></div>
-<div id="ending"><canvas id="endCv"></canvas><div id="endCap"></div>
+<div id="ending"><canvas id="endCv"></canvas><div id="endWait">肖像を準備中…</div><div id="endCap"></div>
   <div id="endPoem">人間五十年<br>　下天の内をくらぶれば<br>　　夢幻の如くなり</div>
-  <div id="endFin"><div class="t">織田信長</div><div class="d">1534 ― 1582</div><button id="endAgain">もう一度見る</button><button id="endBack">地図へ戻る</button><p>顔つきと装束は、伝わる肖像画の特徴（細面、高い鼻、口ひげ）を参考にした想像図です。</p></div>
+  <div id="endFin"><div class="t">織田信長</div><div class="d">1534 ― 1582</div><button id="endAgain">もう一度見る</button><button id="endBack">地図へ戻る</button><p>顔つきと装束は、伝わる肖像画の特徴（細面、高い鼻、口ひげ）を参考に立体造形した想像図です。刀傷や返り血は、戦国の世を表す演出です。</p></div>
   <button id="endSkip">とばす</button></div>
 <div id="err">この表示には WebGL2 対応のブラウザが必要です。</div>
 
@@ -1623,171 +1626,298 @@ $('#bStart').onclick=()=>{hideIntro();select(0,true);};
 $('#bFree').onclick=()=>{hideIntro();flyTo(OVERVIEW,1.5);};
 
 /* =====================================================================
-   エンディング：顔つきの変化（幼少期 → 本能寺）
-   年齢ごとの顔の寸法を数値で持ち、その間を連続的に補間して描く
+   エンディング：信長の顔（幼少期 → 本能寺）
+   頭部を距離関数で立体造形し、レイマーチングで描く。骨格・肉付き・ひげ・しわなどの
+   数値を年齢ごとに持ち、間を連続補間するので、同じ人物のまま年を取っていく
 ===================================================================== */
-const END={on:false,T:0,done:false};
+const END={on:false,T:0,gl:null,scale:1,slow:0};
+// 顔の数値の並び（シェーダの K[] と対応）
+const FP=['jaw','chin','fat','bone','ridge','sock','ny','nh','nw','er','eo','ey','bt','bk','my','mw','lip','mc','mou','goa','wr','sak','kl','km','gr','dirt','blood','scar','bang','nk','stub','sh'];
 const FACE_KEYS=[
- {y:'天文6年（1537）',n:'吉法師',a:'満3歳',s:'尾張の若君として育つ',fw:73,cw:73,jw:58,ch:80,ey:18,ex:34,ew:17,eh:12.5,by:-26,bt:3.6,bi:1,nl:39,nw:8,my:58,mw:15,lip:3.2,sm:6,mo:0,go:0,wr:0,bob:56,bang:-36,hw:62,kn:20,ms:.5,gr:0,skin:[252,222,196],bl:.55,nk:25,sh:98,sy:116,cl:0,b1:[246,226,206],b2:[196,150,140],fx:'petal'},
- {y:'天文11年（1542）',n:'吉法師',a:'満8歳',s:'那古野城の幼い城主',fw:72,cw:71,jw:54,ch:88,ey:14,ex:33,ew:17,eh:10.2,by:-23,bt:4.4,bi:4,nl:41,nw:9,my:63,mw:17,lip:3.2,sm:4.5,mo:0,go:0,wr:0,bob:24,bang:-44,hw:60,kn:30,ms:.6,gr:0,skin:[247,214,184],bl:.4,nk:27,sh:108,sy:122,cl:1,b1:[222,232,204],b2:[122,152,120],fx:'leaf'},
- {y:'天文15年（1546）',n:'織田三郎信長',a:'満12歳',s:'元服。大人への第一歩',fw:70,cw:70,jw:50,ch:98,ey:8,ex:32,ew:17,eh:8.6,by:-21,bt:3.6,bi:4,nl:43,nw:10,my:67,mw:17,lip:3.5,sm:.5,mo:0,go:0,wr:0,bob:4,bang:-90,hw:46,kn:28,ms:.1,gr:0,skin:[240,205,172],bl:.2,nk:30,sh:126,sy:136,cl:2,b1:[212,224,234],b2:[92,116,150],fx:'none'},
- {y:'天文21年（1552）',n:'「大うつけ」',a:'満17歳',s:'茶筅髷に片肌脱ぎ。父の死、家督を継ぐ',fw:69,cw:67,jw:48,ch:106,ey:4,ex:31,ew:18.5,eh:7.6,by:-19,bt:5,bi:7,nl:45,nw:11,my:72,mw:21,lip:4.4,sm:3.5,mo:0,go:0,wr:0,bob:0,bang:-88,hw:47,kn:62,ms:1,gr:0,skin:[226,184,146],bl:.12,nk:34,sh:148,sy:149,cl:3,b1:[240,214,160],b2:[166,104,52],fx:'dust'},
- {y:'永禄3年（1560）',n:'織田上総介信長',a:'満26歳',s:'桶狭間の戦い。今川義元を討つ',fw:69,cw:66,jw:48,ch:112,ey:2,ex:31,ew:18.5,eh:6.8,by:-17,bt:6.2,bi:9,nl:47,nw:12,my:76,mw:21,lip:3.8,sm:-1.5,mo:.45,go:.15,wr:.08,bob:-4,bang:-99,hw:45,kn:32,ms:.35,gr:0,skin:[222,180,144],bl:.05,nk:38,sh:164,sy:154,cl:4,b1:[168,184,194],b2:[44,58,72],fx:'rain'},
- {y:'永禄11年（1568）',n:'「天下布武」',a:'満34歳',s:'足利義昭を奉じて上洛',fw:69,cw:65,jw:48,ch:115,ey:0,ex:31,ew:18,eh:6.2,by:-17,bt:5.8,bi:8,nl:48,nw:12.5,my:78,mw:21,lip:3.4,sm:-1,mo:.85,go:.6,wr:.28,bob:-4,bang:-101,hw:44,kn:28,ms:0,gr:.03,skin:[226,188,152],bl:.03,nk:38,sh:168,sy:156,cl:5,b1:[232,218,170],b2:[104,112,62],fx:'gold'},
- {y:'天正4年（1576）',n:'安土の天下人',a:'満41歳',s:'湖上にそびえる安土城へ',fw:68,cw:64,jw:47,ch:117,ey:0,ex:31,ew:18,eh:5.7,by:-17,bt:5.4,bi:8,nl:49,nw:13,my:79,mw:21,lip:3,sm:-2,mo:1,go:1,wr:.55,bob:-4,bang:-102,hw:43,kn:27,ms:0,gr:.12,skin:[224,186,152],bl:.02,nk:38,sh:172,sy:157,cl:6,b1:[250,222,140],b2:[136,78,20],fx:'gold'},
- {y:'天正10年6月2日（1582）',n:'本能寺',a:'満48歳',s:'明智光秀、謀反',fw:67,cw:61,jw:45,ch:119,ey:0,ex:31,ew:17.5,eh:5.3,by:-16,bt:5,bi:7,nl:50,nw:13,my:80,mw:20,lip:2.7,sm:-.5,mo:1,go:1,wr:.95,bob:-4,bang:-103,hw:42,kn:25,ms:.35,gr:.32,skin:[220,182,150],bl:0,nk:36,sh:164,sy:157,cl:7,b1:[150,62,28],b2:[22,8,8],fx:'ember'}];
-const END_SEG=3.1, END_H=END_SEG*7, END_CLOSE=END_H+5.2, END_BURN=END_CLOSE+1.6, END_FIN=END_BURN+8;
-const rgba=(a,al=1)=>`rgba(${a[0]|0},${a[1]|0},${a[2]|0},${al})`;
-const shade=(a,k)=>[a[0]*k,a[1]*k,a[2]*k];
-function faceAt(T){const u=clamp(T/END_SEG,0,7),i=Math.min(6,Math.floor(u)),k=sstep(0.42,1,u-i),A=FACE_KEYS[i],B=FACE_KEYS[i+1],P={};
-  for(const q in A){if(typeof A[q]==='number')P[q]=lerp(A[q],B[q],k);else if(Array.isArray(A[q]))P[q]=mixc(A[q],B[q],k);}
-  P.i=i;P.k=k;P.txt=k<0.5?A:B;P.A=A;P.B=B;return P;}
-// 点列をなめらかな閉曲線・開曲線にする
-function curve(c,p,closed){const n=p.length,g=i=>closed?p[(i+n)%n]:p[clamp(i,0,n-1)];c.beginPath();c.moveTo(p[0][0],p[0][1]);
-  for(let i=0;i<(closed?n:n-1);i++){const a=g(i-1),b=g(i),d=g(i+1),e=g(i+2);c.bezierCurveTo(b[0]+(d[0]-a[0])/6,b[1]+(d[1]-a[1])/6,d[0]-(e[0]-b[0])/6,d[1]-(e[1]-b[1])/6,d[0],d[1]);}if(closed)c.closePath();}
-const mirror=r=>r.concat(r.slice(1,-1).reverse().map(q=>[-q[0],q[1]]));   // 右半分（上中央→下中央）から全周をつくる
-function kamon(c,x,y,r,col){c.save();c.translate(x,y);c.strokeStyle=c.fillStyle=col;c.lineWidth=r*0.13;
-  for(let i=0;i<5;i++){c.save();c.rotate(i*Math.PI*2/5);c.beginPath();c.ellipse(0,-r*0.6,r*0.42,r*0.36,0,0,7);c.stroke();c.beginPath();c.ellipse(0,-r*0.58,r*0.16,r*0.14,0,0,7);c.fill();c.restore();}
-  c.beginPath();c.arc(0,0,r*0.2,0,7);c.fill();c.restore();}
-function drawClothes(c,P,type,al){if(al<=0)return;c.save();c.globalAlpha=al;
-  const sh=P.sh,sy=P.sy,nk=P.nk,top=P.ch+4,B=340,skin=P.skin;
-  const body=()=>curve2(c,[[-nk,sy-14],[-nk-16,sy-4],[-sh*0.72,sy+12],[-sh,sy+42],[-sh-16,B],[sh+16,B],[sh,sy+42],[sh*0.72,sy+12],[nk+16,sy-4],[nk,sy-14]]);
-  const C=[['#b5382e','#7d1f1c'],['#2f7f86','#1b4f58'],['#2c4a7c','#182c50'],['#c98f2e','#8a5a18'],['#23211f','#0c0b0b'],['#6f7f3c','#434f22'],['#a51f25','#5a0d14'],['#f1ede2','#b9b2a4']][type];
-  const g=c.createLinearGradient(-sh,sy,sh,B);g.addColorStop(0,C[0]);g.addColorStop(1,C[1]);
-  body();c.fillStyle=g;c.fill();c.save();body();c.clip();
-  if(type===0){c.fillStyle='rgba(255,236,200,.75)';for(let j=0;j<8;j++)for(let i=-6;i<7;i++){const x=i*30+(j%2)*15,y=sy+18+j*24;for(let q=0;q<5;q++){const a=q*1.257;c.beginPath();c.arc(x+Math.cos(a)*4,y+Math.sin(a)*4,3,0,7);c.fill();}}}
-  if(type===1){c.strokeStyle='rgba(230,245,235,.4)';c.lineWidth=1.6;for(let j=0;j<10;j++)for(let i=-7;i<8;i++){const x=i*28+(j%2)*14,y=sy+12+j*16;for(const r of [13,8,4]){c.beginPath();c.arc(x,y+8,r,Math.PI,0);c.stroke();}}}
-  if(type===3){ // 片身替わりの湯帷子。画面左の肩ははだける
-    c.fillStyle='#9d2f2a';c.fillRect(0,sy-30,260,300);c.fillStyle='rgba(255,230,170,.55)';for(let j=0;j<9;j++)for(let i=0;i<8;i++){if((i+j)%2)continue;c.fillRect(i*24,sy+j*24-10,24,24);}
-    c.beginPath();c.moveTo(-250,sy-40);c.lineTo(6,sy-40);c.quadraticCurveTo(24,sy+52,8,B);c.lineTo(-sh*0.35,B);c.quadraticCurveTo(-sh*0.75,sy+130,-250,sy+128);c.closePath();const s=c.createLinearGradient(-sh,0,30,0);s.addColorStop(0,rgba(shade(skin,.98)));s.addColorStop(1,rgba(shade(skin,.78)));c.fillStyle=s;c.fill();
-    c.strokeStyle=rgba(shade(skin,.5),.55);c.lineWidth=2;curve(c,[[-14,sy+18],[-48,sy+14],[-88,sy+20]]);c.stroke();curve(c,[[-20,sy+84],[-58,sy+98],[-96,sy+84]]);c.stroke();}
-  if(type===4){ // 当世具足
-    for(const m of [-1,1]){c.save();c.scale(m,1);for(let j=0;j<8;j++){const y=sy+14+j*19;c.fillStyle=j%2?'#191715':'#2c2724';c.beginPath();c.moveTo(sh*0.60,y);c.lineTo(sh+26,y+13);c.lineTo(sh+28,y+30);c.lineTo(sh*0.60,y+17);c.fill();c.strokeStyle='#b52a24';c.lineWidth=3;for(let i=0;i<7;i++){const x=sh*0.63+i*12;c.beginPath();c.moveTo(x,y+3+i*1.7);c.lineTo(x,y+15+i*1.7);c.stroke();}c.strokeStyle='rgba(214,170,70,.8)';c.lineWidth=1.2;c.beginPath();c.moveTo(sh*0.60,y);c.lineTo(sh+26,y+13);c.stroke();}c.restore();}
-    const m=c.createLinearGradient(-90,0,90,0);m.addColorStop(0,'#4a4640');m.addColorStop(.35,'#2a2724');m.addColorStop(1,'#0d0c0b');c.fillStyle=m;c.beginPath();c.moveTo(-62,sy+6);c.quadraticCurveTo(0,sy+92,62,sy+6);c.lineTo(100,B);c.lineTo(-100,B);c.closePath();c.fill();c.strokeStyle='#d0a040';c.lineWidth=4;c.stroke();
-    c.strokeStyle='rgba(181,42,36,.9)';c.lineWidth=2.4;for(let j=0;j<4;j++){for(let i=-6;i<7;i++){c.beginPath();c.moveTo(i*13,sy+100+j*26);c.lineTo(i*13+5,sy+110+j*26);c.stroke();}}kamon(c,0,sy+76,14,'#d8ac4a');}
-  if(type===6){ // 南蛮の外套
-    c.strokeStyle='rgba(255,190,150,.16)';c.lineWidth=9;for(let i=-6;i<7;i++){curve(c,[[i*16,sy],[i*27,sy+80],[i*33,B]]);c.stroke();}
-    for(const m of [-1,1]){c.strokeStyle='#e0b24a';c.lineWidth=7;curve(c,[[m*30,sy+4],[m*36,sy+90],[m*52,B]]);c.stroke();}c.fillStyle='#1c1a1e';c.beginPath();c.moveTo(-27,sy);c.lineTo(27,sy);c.lineTo(48,B);c.lineTo(-48,B);c.fill();c.fillStyle='#e0b24a';for(let j=0;j<5;j++){c.beginPath();c.arc(0,sy+50+j*28,4.5,0,7);c.fill();}}
-  if(type===5){for(const m of [-1,1]){c.strokeStyle='rgba(30,38,14,.55)';c.lineWidth=2.5;for(let i=0;i<4;i++){c.beginPath();c.moveTo(m*(46+i*13),sy+6+i*3);c.lineTo(m*(30+i*16),B);c.stroke();}kamon(c,m*88,sy+72,17,'#f0e6c4');}}
-  if(type===2){for(const m of [-1,1])kamon(c,m*80,sy+72,15,'#e9eef8');}
-  c.restore();
-  // 首
-  const ng=c.createLinearGradient(-nk,0,nk,0);ng.addColorStop(0,rgba(shade(skin,.93)));ng.addColorStop(1,rgba(shade(skin,.68)));c.fillStyle=ng;
-  c.beginPath();c.moveTo(-nk,P.ch-50);c.lineTo(-nk,sy-12);c.quadraticCurveTo(-nk*.6,sy+22,0,sy+50);c.quadraticCurveTo(nk*.6,sy+22,nk,sy-12);c.lineTo(nk,P.ch-50);c.fill();
-  c.fillStyle=rgba(shade(skin,.45),.42);c.beginPath();c.moveTo(-nk,P.ch-26);c.quadraticCurveTo(0,P.ch+34,nk,P.ch-26);c.lineTo(nk,P.ch-50);c.lineTo(-nk,P.ch-50);c.fill();
-  // 襟：本人の左前身頃（画面右）が上に重なる
-  const collar=(col,w,off,l,r)=>{c.strokeStyle=col;c.lineWidth=w;c.lineJoin='round';if(l){c.beginPath();c.moveTo(-nk-3-off,sy-20);c.quadraticCurveTo(-nk-off,sy+14,26-off,sy+78+off);c.stroke();}if(r){c.beginPath();c.moveTo(nk+3+off,sy-20);c.quadraticCurveTo(nk+off,sy+14,-34+off*.4,sy+92+off);c.stroke();}};
-  if(type===6){c.fillStyle='#f6f2ea';c.strokeStyle='#b7ae9f';c.lineWidth=1.4;for(let i=0;i<27;i++){const a=Math.PI*(-0.04+1.08*i/26),x=Math.cos(a)*(nk+22),y=sy-14+Math.sin(a)*22;c.beginPath();c.ellipse(x,y,5.5,19,a-Math.PI/2,0,7);c.fill();c.stroke();}}
-  else if(type===3){collar('#5e1a18',15,4,false,true);collar('#f3ecdc',5,-4,false,true);}
-  else if(type===4){collar('#c9a24a',10,0,true,true);}
-  else{const cc=['#f0d9a0','#e4efe6','#dfe6f2',0,0,'#3a4420',0,'#d8d1c2'][type];collar(cc,17,8,true,false);collar('#fffaf0',7,-3,true,false);collar(cc,17,8,false,true);collar('#fffaf0',7,-3,false,true);
-    c.strokeStyle='rgba(20,14,10,.35)';c.lineWidth=1.3;c.beginPath();c.moveTo(nk+20,sy-16);c.quadraticCurveTo(nk+17,sy+18,-24,sy+110);c.stroke();}
-  c.restore();}
-function curve2(c,p){curve(c,p,true);}
-const srnd=i=>{const v=Math.sin(i*127.1+3.7)*43758.5453;return v-Math.floor(v);};
-function drawFace(c,P,tm,shut){
-  const hairC=mixc([20,17,18],[132,126,122],P.gr*0.75),sk=P.skin,ink=mixc([58,34,24],[30,18,14],clamp(P.i/4,0,1));
-  const {fw,cw,jw,ch,ey,ex}=P;c.lineCap='round';
-  // 髷（頭の後ろ）
-  if(P.kn>1){const k=P.kn,by=-113;c.save();c.translate(0,by);
-    const n=34;for(let i=0;i<n;i++){const u=i/(n-1)*2-1,j=srnd(i);const spread=lerp(9,34,P.ms),h=k*(0.82+0.3*j*(0.4+P.ms));const sway=Math.sin(tm*1.6+i)*P.ms*2.5;
-      c.strokeStyle=rgba(shade(hairC,0.8+0.7*srnd(i+50)));c.lineWidth=lerp(3.4,2.6,P.ms);c.beginPath();c.moveTo(u*8,6);c.bezierCurveTo(u*7,-h*0.35,u*spread*0.7,-h*0.6,u*spread+sway+(j-.5)*10*P.ms,-h);c.stroke();}
-    c.fillStyle=P.ms>.5?'#c8322a':'#e9e2d0';c.fillRect(-10,-6-k*0.10,20,7+k*0.14);c.strokeStyle='rgba(0,0,0,.3)';c.lineWidth=1;for(let i=0;i<4;i++){c.beginPath();c.moveTo(-10,-4+i*3-k*.06);c.lineTo(10,-5+i*3-k*.06);c.stroke();}c.restore();}
-  // 後ろ髪・頭
-  const hs=fw+8,sk0=[[0,-118],[hs*0.55,-108],[hs*0.92,-74],[hs+2,-30],[hs+lerp(0,6,clamp(P.bob/60,0,1)),lerp(-8,P.bob*0.6,clamp(P.bob/20,0,1))],[hs-2,P.bob],[hs*0.6,P.bob+2],[0,P.bob]];
-  curve(c,mirror(sk0),true);const hg=c.createRadialGradient(-26,-84,6,0,-40,130);hg.addColorStop(0,rgba(mixc(hairC,[120,118,130],.42)));hg.addColorStop(.45,rgba(hairC));hg.addColorStop(1,rgba(shade(hairC,.6)));c.fillStyle=hg;c.fill();
-  // 耳
-  const ea=1-sstep(12,34,P.bob);if(ea>0)for(const m of [-1,1]){c.save();c.globalAlpha*=ea;c.translate(m*(fw+1),ey+15);c.rotate(m*0.12);c.fillStyle=rgba(shade(sk,m<0?.95:.78));c.beginPath();c.ellipse(m*2,0,9,18,0,0,7);c.fill();c.strokeStyle=rgba(ink,.6);c.lineWidth=1.5;c.stroke();c.strokeStyle=rgba(shade(sk,.55),.7);curve(c,[[m*6,-10],[m*1,-6],[m*3,4],[m*-1,9]]);c.stroke();c.restore();}
-  // 顔の輪郭（上端が生え際）
-  const bg=P.bang,F=mirror([[0,bg],[P.hw*0.62,bg+2],[P.hw,bg+lerp(4,24,clamp((-30-bg)/60,0,1))],[fw-5,lerp(-20,-34,clamp((-30-bg)/60,0,1))],[fw,ey],[cw,ey+34],[lerp(cw,jw,.62),lerp(ey+34,ch-24,.6)],[jw,ch-24],[jw*0.52,ch-6],[0,ch]]);
-  curve(c,F,true);const fg=c.createRadialGradient(-22,-14,14,4,10,132);fg.addColorStop(0,rgba(mixc(sk,[255,244,228],.45)));fg.addColorStop(.5,rgba(sk));fg.addColorStop(1,rgba([sk[0]*.80,sk[1]*.68,sk[2]*.60]));c.fillStyle=fg;c.fill();
-  c.save();c.clip();
-  const soft=(x,y,rx,ry,col,al)=>{c.save();c.translate(x,y);c.scale(rx,ry);const g=c.createRadialGradient(0,0,0,0,0,1);g.addColorStop(0,rgba(col,al));g.addColorStop(1,rgba(col,0));c.fillStyle=g;c.fillRect(-1,-1,2,2);c.restore();};
-  const dk=[sk[0]*.62,sk[1]*.46,sk[2]*.38],ad=clamp((P.i+P.k)/5,0,1);
-  soft(fw+4,30,44,100,dk,.55);soft(-fw-10,44,30,86,dk,.30);                       // 側面
-  for(const m of [-1,1]){soft(m*ex,ey-5,27,16,dk,.18+.20*ad);soft(m*(cw-12),ey+56,24,38,dk,.40*ad);soft(m*(cw-26),ey+34,24,18,[232,96,80],P.bl);soft(m*(cw-30),ey+26,20,9,[255,240,220],.22*ad);}
-  soft(0,ch+4,46,20,dk,.35);soft(0,P.my+15,20,6,dk,.35);
-  if(bg<-60){soft(0,-62,38,26,[255,246,232],.30);soft(0,bg+4,56,15,[92,98,104],.28);}   // 月代の青み
-  if(ad>.6){soft(0,P.my-2,34,22,[70,62,60],.12*ad);soft(0,ch-10,42,22,[70,62,60],.14*ad);}
-  // しわ
-  if(P.wr>.02){c.strokeStyle=rgba(shade(sk,.45),.60*P.wr);c.lineWidth=1.5;for(const m of [-1,1]){curve(c,[[m*(P.nw+4),P.nl-4],[m*(P.nw+13),P.my-14],[m*(P.mw+7),P.my+5]]);c.stroke();curve(c,[[m*(ex-15),ey+13],[m*ex,ey+18],[m*(ex+15),ey+12]]);c.stroke();for(let i=0;i<3;i++){c.beginPath();c.moveTo(m*(ex+21),ey-1+i*3);c.lineTo(m*(ex+30),ey-6+i*7);c.stroke();}c.beginPath();c.moveTo(m*4,ey-24);c.lineTo(m*5,ey-12);c.stroke();}
-    for(let i=0;i<3;i++){curve(c,[[-30+i*3,-46-i*11],[-10,-49-i*11],[10,-48-i*11],[30-i*3,-46-i*11]]);c.stroke();}}
-  c.restore();
-  curve(c,F,true);c.strokeStyle=rgba(ink,.75);c.lineWidth=1.8;c.stroke();
-  // 生え際と髪の流れ
-  c.strokeStyle=rgba(mixc(hairC,[150,146,150],.35),.38);c.lineWidth=1.1;
-  for(const m of [-1,1])for(let i=0;i<12;i++){const u=i/11,x0=lerp(P.hw+3,fw,u),y0=lerp(bg+26,-14,u);if(bg<-60){c.beginPath();c.moveTo(m*x0,y0);c.quadraticCurveTo(m*lerp(P.hw+8,hs,u),lerp(-96,-50,u),m*lerp(8,hs*0.72,u),lerp(-116,-90,u));c.stroke();}}
-  const kid=sstep(-60,-36,bg);if(kid>0){c.save();c.globalAlpha*=kid;for(let i=0;i<27;i++){const u=i/26*2-1;c.strokeStyle=rgba(shade(hairC,1+srnd(i)*.8));c.lineWidth=5.4;c.beginPath();c.moveTo(u*20,-112);c.quadraticCurveTo(u*62,-84,u*(P.hw+1),bg+3+srnd(i+9)*3);c.stroke();}
-    c.strokeStyle='rgba(190,190,205,.22)';c.lineWidth=8;curve(c,[[-52,-72],[-22,-82],[14,-82]]);c.stroke();c.restore();}
-  if(P.ms>.05){c.strokeStyle=rgba(hairC,.9*Math.min(1,P.ms*1.4));c.lineWidth=1.8;for(const m of [-1,1])for(let i=0;i<4;i++){const s=Math.sin(tm*1.3+i+m)*2;curve(c,[[m*(P.hw+4+i*4),-68+i*8],[m*(fw+2+i),-30+i*8],[m*(fw-5+i*3)+s,10+i*9]]);c.stroke();}}
-  // 眉
-  for(const m of [-1,1]){c.save();c.scale(m,1);const y=ey+P.by,t=P.bt;c.fillStyle=rgba(hairC,.88);curve(c,[[ex-19,y+P.bi*.55-t*.4],[ex-4,y-P.bi*.25-t*.9],[ex+13,y-P.bi*.55-t*.6],[ex+25,y+P.bi*.10],[ex+12,y-P.bi*.40+t*.4],[ex-5,y+t*.45],[ex-19,y+P.bi*.55+t*.8]],true);c.fill();
-    c.strokeStyle=rgba(hairC,.7);c.lineWidth=1;for(let i=0;i<13;i++){const x=ex-18+i*3.2,yy=y+lerp(P.bi*.55,-P.bi*.45,i/9);c.beginPath();c.moveTo(x,yy+t*.6);c.lineTo(x+4,yy-t*.8);c.stroke();}c.restore();}
-  // 目
-  const bk=Math.pow(Math.max(0,Math.sin(tm*1.75+1)),90);const op=(1-bk)*(1-shut);
-  const gx=Math.sin(tm*.5)*1.2;
-  for(const m of [-1,1]){c.save();c.translate(m*ex,ey);c.scale(m,1);const w=P.ew,h=P.eh*Math.max(op,.02),tl=lerp(0,3,ad);
-    const lid=()=>{c.beginPath();c.moveTo(-w,2.5);c.bezierCurveTo(-w*.45,-h*1.35,w*.45,-h*1.35-tl*.4,w,-tl);c.bezierCurveTo(w*.5,h*.95,-w*.4,h*1.05,-w,2.5);c.closePath();};
-    lid();c.fillStyle='#f7f1e6';c.fill();c.save();lid();c.clip();const r=lerp(9.6,7.2,ad);
-    const ig=c.createRadialGradient(m*gx,0,1,m*gx,0,r);ig.addColorStop(0,'#120b08');ig.addColorStop(.5,'#2b170d');ig.addColorStop(.85,'#5a3620');ig.addColorStop(1,'#24120a');c.fillStyle=ig;c.beginPath();c.arc(m*gx,-.6,r,0,7);c.fill();
-    c.fillStyle='rgba(40,20,14,.30)';c.fillRect(-w,-h*1.6,w*2,h*.95);c.fillStyle='rgba(255,255,255,.95)';c.beginPath();c.arc(m*gx-m*2.6,-h*.30,lerp(2.9,1.7,ad),0,7);c.fill();c.restore();
-    c.strokeStyle='rgb(24,13,10)';c.lineWidth=lerp(2.6,3,ad);c.beginPath();c.moveTo(-w-1,3);c.bezierCurveTo(-w*.45,-h*1.35,w*.45,-h*1.35-tl*.4,w+2.5,-tl-.6);c.stroke();
-    c.strokeStyle=rgba(ink,.45);c.lineWidth=1.1;c.beginPath();c.moveTo(-w*.6,h*.75+1);c.quadraticCurveTo(w*.2,h*1.05+1,w*.9,h*.15);c.stroke();c.strokeStyle=rgba(ink,.5);c.beginPath();c.moveTo(-w*.85,-h*.75-2);c.quadraticCurveTo(0,-P.eh*1.35-4.5,w*1.02,-tl-4);c.stroke();c.restore();}
-  // 鼻（高い鼻筋）
-  soft(P.nw*.55,ey+18,7,30,dk,.42*(.35+.65*ad));soft(-2.5,lerp(ey,P.nl,.55),4,24,[255,248,236],.55);soft(-1,P.nl-5,6,6,[255,248,236],.5);soft(2,P.nl+6,P.nw+4,5,dk,.45);
-  c.strokeStyle=rgba(ink,.62);c.lineWidth=1.6;for(const m of [-1,1]){c.beginPath();c.moveTo(m*P.nw*.80,P.nl-8);c.quadraticCurveTo(m*(P.nw+3.5),P.nl-1,m*P.nw*.72,P.nl+3);c.stroke();c.fillStyle=rgba(ink,.72);c.beginPath();c.ellipse(m*P.nw*.42,P.nl+2.2,P.nw*.22,1.7,m*-.25,0,7);c.fill();}
-  c.beginPath();c.moveTo(-3,P.nl+4.5);c.quadraticCurveTo(0,P.nl+6.5,3,P.nl+4.5);c.stroke();if(ad>.3){c.strokeStyle=rgba(ink,.38*ad);c.lineWidth=1.5;curve(c,[[11,ey-14],[7,ey-1],[7.5,ey+16],[9,P.nl-12]]);c.stroke();}
-  // 口
-  {const y=P.my,w=P.mw,l=P.lip,s=P.sm,lc=mixc([208,122,104],[164,96,82],ad);c.fillStyle=rgba(lc,.85);c.beginPath();c.moveTo(-w,y-s*.7);c.quadraticCurveTo(-w*.45,y-l*.9,-3,y-l);c.quadraticCurveTo(0,y-l*.65,3,y-l);c.quadraticCurveTo(w*.45,y-l*.9,w,y-s*.7);c.quadraticCurveTo(w*.4,y+l*1.75+s*.3,0,y+l*1.75+s*.3);c.quadraticCurveTo(-w*.4,y+l*1.75+s*.3,-w,y-s*.7);c.fill();
-    c.strokeStyle='rgba(66,22,18,.9)';c.lineWidth=2;c.beginPath();c.moveTo(-w-1.5,y-s*.8);c.quadraticCurveTo(-w*.4,y+s*.35+.6,0,y+s*.4);c.quadraticCurveTo(w*.4,y+s*.35+.6,w+1.5,y-s*.8);c.stroke();soft(-3,y+l*.9+s*.3,8,2.4,[255,225,210],.4);}
-  // 口ひげ・あごひげ
-  if(P.mo>.01){const y=P.my-P.lip-3;for(const m of [-1,1])for(let i=0;i<30;i++){const u=i/29;if(srnd(i*3+m)>P.mo+.25)continue;c.strokeStyle=rgba(shade(hairC,1+srnd(i)*.5),.82*Math.min(1,P.mo*1.2));c.lineWidth=1.5;const x=2.5+u*P.mw*.95,q=P.mo;c.beginPath();c.moveTo(m*x,y-3.5+u*3.5);c.quadraticCurveTo(m*(x+5*q),y-1+u*4,m*(x+4+9*q*(.5+u*.5)),y+2.5+u*7*q+srnd(i+7)*2);c.stroke();}}
-  if(P.go>.01){for(let i=0;i<44;i++){const u=srnd(i)*2-1;if(srnd(i+90)>P.go+.2)continue;const y0=ch-15+srnd(i+20)*11-Math.abs(u)*4,l=(9+17*(1-Math.abs(u)))*P.go;c.strokeStyle=rgba(shade(hairC,1+srnd(i+4)*.5),.80);c.lineWidth=1.5;c.beginPath();c.moveTo(u*15,y0);c.quadraticCurveTo(u*13,y0+l*.6,u*5+1,y0+l);c.stroke();}
-    for(let i=0;i<11;i++){c.strokeStyle=rgba(hairC,.7*P.go);c.lineWidth=1.4;const u=i/10*2-1;c.beginPath();c.moveTo(u*6,P.my+P.lip*2+5);c.lineTo(u*4,P.my+P.lip*2+12);c.stroke();}}
-}
-const MW=96,MH=112;let endBuf=null,maskC=null,glowC=null,noiseN=null,paperC=null;
+ {y:'天文6年（1537）',a:'満3歳',n:'吉法師',s:'親兄弟でさえ殺し合う世に生まれる',jaw:.50,chin:-.66,fat:1,bone:.0,ridge:.15,sock:.25,ny:-.13,nh:.10,nw:.066,er:0.98,eo:0.74,ey:.02,bt:-.02,bk:.35,my:-.345,mw:.125,lip:1.15,mc:.004,mou:0,goa:0,wr:0,sak:0,kl:.10,km:.35,gr:0,dirt:.10,blood:0,scar:0,bang:1,nk:.23,stub:0,sh:.72,
+  skin:[.80,.56,.43],c1:[.34,.05,.04],c2:[.75,.66,.48],arm:0,b1:[.20,.16,.13],b2:[.035,.03,.03],key:[1.25,1.10,.95],fire:.15,rain:0,camp:0},
+ {y:'天文16年（1547）',a:'満13歳',n:'初陣',s:'敵地に火を放ち、戦を知る',jaw:.50,chin:-.76,fat:.45,bone:.35,ridge:.4,sock:.5,ny:-.18,nh:.155,nw:.074,er:0.97,eo:0.58,ey:.045,bt:.03,bk:.6,my:-.41,mw:.145,lip:1.0,mc:-.004,mou:0,goa:0,wr:0,sak:.8,kl:.20,km:.35,gr:0,dirt:.35,blood:0,scar:0,bang:0,nk:.27,stub:0,sh:.86,
+  skin:[.74,.50,.37],c1:[.05,.08,.16],c2:[.55,.56,.58],arm:.6,b1:[.17,.18,.20],b2:[.02,.025,.035],key:[1.2,1.1,1.0],fire:.55,rain:0,camp:.6},
+ {y:'天文21年（1552）',a:'満17歳',n:'「大うつけ」',s:'父の葬儀で、位牌に抹香を投げつける',jaw:.51,chin:-.83,fat:.18,bone:.7,ridge:.7,sock:.75,ny:-.21,nh:.20,nw:.080,er:0.96,eo:0.5,ey:.06,bt:.065,bk:.85,my:-.45,mw:.165,lip:.9,mc:.010,mou:0,goa:0,wr:.05,sak:.75,kl:.42,km:1,gr:0,dirt:.45,blood:0,scar:0,bang:0,nk:.30,stub:.15,sh:.98,
+  skin:[.68,.44,.32],c1:[.24,.12,.03],c2:[.30,.05,.04],arm:0,b1:[.22,.16,.09],b2:[.03,.02,.015],key:[1.35,1.12,.85],fire:.25,rain:0,camp:0},
+ {y:'弘治3年（1557）',a:'満23歳',n:'弟を斬る',s:'謀反を企てた実の弟・信勝を、清洲城で殺す',jaw:.52,chin:-.87,fat:.05,bone:.9,ridge:.9,sock:.95,ny:-.225,nh:.225,nw:.082,er:0.96,eo:0.42,ey:.065,bt:.085,bk:.95,my:-.47,mw:.17,lip:.75,mc:-.012,mou:.4,goa:.15,wr:.18,sak:1,kl:.24,km:.2,gr:0,dirt:.25,blood:.45,scar:0,bang:0,nk:.32,stub:.45,sh:1.04,
+  skin:[.65,.43,.32],c1:[.03,.03,.035],c2:[.62,.60,.56],arm:0,b1:[.10,.11,.13],b2:[.010,.010,.014],key:[1.15,1.15,1.2],fire:.12,rain:0,camp:0},
+ {y:'永禄3年（1560）',a:'満26歳',n:'桶狭間',s:'豪雨を突いて大軍へ斬り込み、義元の首を獲る',jaw:.53,chin:-.88,fat:0,bone:1,ridge:1,sock:1,ny:-.23,nh:.235,nw:.084,er:0.96,eo:0.44,ey:.065,bt:.10,bk:1,my:-.475,mw:.175,lip:.7,mc:-.016,mou:.65,goa:.35,wr:.35,sak:1,kl:.26,km:.7,gr:0,dirt:.9,blood:.75,scar:.5,bang:0,nk:.34,stub:.7,sh:1.10,
+  skin:[.62,.41,.31],c1:[.025,.022,.022],c2:[.40,.05,.035],arm:1,b1:[.15,.18,.21],b2:[.018,.022,.03],key:[1.0,1.12,1.28],fire:.18,rain:1,camp:.7},
+ {y:'元亀2年（1571）',a:'満37歳',n:'比叡山焼き討ち',s:'堂塔を焼き、数千ともいう人びとを討つ',jaw:.53,chin:-.89,fat:0,bone:1.05,ridge:1.05,sock:1.05,ny:-.235,nh:.24,nw:.087,er:0.96,eo:0.36,ey:.065,bt:.11,bk:1,my:-.48,mw:.175,lip:.55,mc:-.024,mou:1,goa:.85,wr:.65,sak:1,kl:.23,km:.15,gr:.10,dirt:.8,blood:.35,scar:1,bang:0,nk:.34,stub:.6,sh:1.12,
+  skin:[.60,.39,.29],c1:[.025,.022,.022],c2:[.45,.30,.09],arm:1,b1:[.34,.10,.025],b2:[.05,.012,.006],key:[1.35,.85,.48],fire:.95,rain:0,camp:1},
+ {y:'天正4年（1576）',a:'満41歳',n:'天下布武',s:'恐れられ、抗う者を許さず、安土に君臨する',jaw:.52,chin:-.895,fat:0,bone:1.1,ridge:1.05,sock:1.1,ny:-.24,nh:.245,nw:.088,er:0.96,eo:0.33,ey:.065,bt:.105,bk:.95,my:-.485,mw:.172,lip:.5,mc:-.026,mou:1.1,goa:1,wr:.85,sak:1,kl:.22,km:0,gr:.25,dirt:.10,blood:0,scar:.9,bang:0,nk:.34,stub:.3,sh:1.16,
+  skin:[.62,.41,.31],c1:[.12,.008,.010],c2:[.66,.45,.13],arm:.25,b1:[.20,.135,.05],b2:[.018,.012,.008],key:[1.4,1.15,.80],fire:.2,rain:0,camp:.4},
+ {y:'天正10年6月2日（1582）',a:'満48歳',n:'本能寺',s:'明智光秀、謀反。一万三千の兵が寺を囲む',jaw:.505,chin:-.90,fat:0,bone:1.2,ridge:1.1,sock:1.2,ny:-.245,nh:.25,nw:.089,er:0.95,eo:0.37,ey:.062,bt:.085,bk:.9,my:-.49,mw:.17,lip:.45,mc:-.022,mou:1.1,goa:1.1,wr:1.1,sak:1,kl:.22,km:.65,gr:.5,dirt:.75,blood:.9,scar:.9,bang:0,nk:.32,stub:.6,sh:1.08,
+  skin:[.60,.40,.31],c1:[.50,.47,.42],c2:[.62,.59,.54],arm:0,b1:[.36,.095,.02],b2:[.05,.010,.005],key:[1.45,.80,.40],fire:1.15,rain:0,camp:.5}];
+const END_SEG=3.6, END_H=END_SEG*7, END_CLOSE=END_H+6, END_BURN=END_CLOSE+1.8, END_FIN=END_BURN+8.5;
+const FACE_FS=`#version 300 es
+precision highp float;
+//PRE
+out vec4 O; uniform vec2 R; uniform sampler2D pre; uniform float T,K[32],arm,fire,rain,camp,shut,burn,night,fadeIn,yaw; uniform vec3 skin,c1,c2,b1,b2,keyC;
+#define jaw K[0]
+#define chin K[1]
+#define fat K[2]
+#define bone K[3]
+#define ridge K[4]
+#define sock K[5]
+#define ny K[6]
+#define nh K[7]
+#define nw K[8]
+#define er K[9]
+#define eo K[10]
+#define ey K[11]
+#define bt K[12]
+#define bk K[13]
+#define my K[14]
+#define mw K[15]
+#define lip K[16]
+#define mc K[17]
+#define mou K[18]
+#define goa K[19]
+#define wr K[20]
+#define sak K[21]
+#define kl K[22]
+#define km K[23]
+#define gr K[24]
+#define dirt K[25]
+#define blood K[26]
+#define scar K[27]
+#define bang K[28]
+#define nk K[29]
+#define stub K[30]
+#define sh K[31]
+float h1(float n){return fract(sin(n*91.345)*47453.5453);}
+float h2(vec2 p){vec3 q=fract(vec3(p.xyx)*.1031);q+=dot(q,q.yzx+33.33);return fract((q.x+q.y)*q.z);}
+float h3(vec3 p){p=fract(p*.1031);p+=dot(p,p.zyx+31.32);return fract((p.x+p.y)*p.z);}
+float n2(vec2 p){vec2 i=floor(p),f=fract(p);f=f*f*(3.-2.*f);return mix(mix(h2(i),h2(i+vec2(1,0)),f.x),mix(h2(i+vec2(0,1)),h2(i+vec2(1,1)),f.x),f.y);}
+float n3(vec3 p){vec3 i=floor(p),f=fract(p);f=f*f*(3.-2.*f);return mix(mix(mix(h3(i),h3(i+vec3(1,0,0)),f.x),mix(h3(i+vec3(0,1,0)),h3(i+vec3(1,1,0)),f.x),f.y),mix(mix(h3(i+vec3(0,0,1)),h3(i+vec3(1,0,1)),f.x),mix(h3(i+vec3(0,1,1)),h3(i+vec3(1,1,1)),f.x),f.y),f.z);}
+float fb(vec2 p){float s=0.,a=.5;for(int i=0;i<5;i++){s+=a*n2(p);p=mat2(1.6,1.2,-1.2,1.6)*p;a*=.5;}return s;}
+float smin(float a,float b,float k){float h=max(k-abs(a-b),0.)/k;return min(a,b)-h*h*k*.25;}
+float smax(float a,float b,float k){return -smin(-a,-b,k);}
+float ell(vec3 p,vec3 r){float a=length(p/r),b=length(p/(r*r));return a*(a-1.)/max(b,1e-4);}
+float cap(vec3 p,vec3 a,vec3 b,float r1,float r2){vec3 pa=p-a,ba=b-a;float h=clamp(dot(pa,ba)/dot(ba,ba),0.,1.);return length(pa-ba*h)-mix(r1,r2,h);}
+float sg(vec2 p,vec2 a,vec2 b){vec2 pa=p-a,ba=b-a;return length(pa-ba*clamp(dot(pa,ba)/dot(ba,ba),0.,1.));}
+float ss(float a,float b,float x){return smoothstep(a,b,x);}
+vec3 eyeC(){return vec3(.258,ey,.482);}
+float eyeR(){return .138*er;}
+// まぶたの開き口（負＝開いている）。目頭が低く、目尻がわずかに上がる
+float lidf(vec3 q){vec2 e=(q.xy-eyeC().xy)/eyeR();float x=e.x;float o=eo*(1.-shut);float w=1.-x*x*.98;
+ float tp=ss(.0,.45,w);float up=(.06*tp+.42*o*pow(max(w,0.),.80))+x*.21-.10*(1.-o*.4)*shut*3.;float lo=-.05*tp-.17*pow(max(w,0.),.8)+x*.21;up=mix(up,lo-.02,shut);
+ return max(max(e.y-up,lo-e.y),abs(x)-.98)*eyeR();}
+float hairMask(vec3 q){float w=(n2(q.yz*vec2(60.,22.))-.5)*.035+(n2(q.xy*vec2(9.,14.))-.5)*.02;
+ float side=.40+.10*ss(.2,.6,q.y)-q.z-.55*max(0.,.12-q.y)+w; side=min(side,q.y+.30+w);
+ float pate=min(mix(.0,.40,sak)-q.x+w,q.z+.30);
+ float full=min(side+ .10*ss(.35,.8,q.y),-pate);
+ float fringe=max(min(side,1.),q.y-.36+w*.5);
+ return mix(full,fringe,ss(.3,.7,bang));}
+int M;
+float lift(){return .20+(chin+.88)*.75;}   // 肩の高さ（幼いほど首が短い）
+float skinD(vec3 q){
+ float f=-chin/.88, b=ss(.0,1.,bone);
+ vec3 q0=q;q.x*=1.+(.30-.16*fat)*ss(-.12*f,chin,q.y)*ss(-1.05,-.85,q.y);   // 顎へ向けて細く
+ float d=ell(q-vec3(0,.29,-.13),vec3(.675,.645,.83));
+ d=smin(d,ell(q-vec3(0,-.20*f,.10),vec3(jaw,.68*f,.575)),.16);
+ d=smin(d,length(q-vec3(jaw*.86,chin*.60,.0))-.100,.25);                                   // えら
+ d=smin(d,ell(q-vec3(0,chin+.105+.03*fat,.500-.075*fat),vec3(.150+.05*fat,.110,.145)),.12+.12*fat);                  // 顎先
+ if(fat>.01)d=smin(d,ell(q-vec3(.235,-.27*f,.37),vec3(.255,.235,.235)*fat),.24);
+ d=smin(d,ell(q-vec3(.365,-.070,.375),vec3(.150,.080,.145)*(.72+.26*bone)),.15);            // 頬骨
+ d=smax(d,-ell(q-vec3(.47,-.40*f,.52),vec3(.16,.22,.12)*(.2+.95*b)),.18);                   // こけた頬
+ if(q.z>.16){
+ d=smin(d,cap(q,vec3(.07,.205,.625),vec3(.40,.235,.455),.062,.060)-.028*ridge+.02,.075);    // 眉骨
+ d=smax(d,-ell(q-vec3(.235,ey+.02,.735),vec3(.160,.090,.120)*(.70+.22*sock)),.12);          // 眼窩
+ d=smin(d,ell(q-vec3(0,my-.01,.455),vec3(.235,.165,.195)),.10);                             // 口もと
+ d=smin(d,cap(q,vec3(0,ey+.085,.600),vec3(0,ny+.02,.625+nh*.92),.050,.058),.070);               // 鼻筋
+ d=smin(d,ell(q-vec3(0,ny,.625+nh),vec3(.058,.050,.055)*(.28+nw*10.8)),.040);
+ d=smin(d,ell(q-vec3(nw*.90,ny-.010,.625+nh*.40),vec3(.040,.043,.085)*(.36+nw*8.0)),.055);
+ d=smax(d,-ell(q-vec3(nw*.56,ny-.058,.625+nh*.62),vec3(.022,.020,.042)),.018);              // 鼻孔
+ float lz=.648+.010*fat;
+ d=smin(d,cap(q,vec3(.018,my+.024*lip+.004,lz),vec3(mw,my+mc,lz-.085),.022*lip+.007,.006),.028);
+ d=smin(d,cap(q,vec3(0,my-.034*lip-.004,lz-.004),vec3(mw*.72,my+mc-.012,lz-.055),.028*lip+.008,.008),.030);
+ d=smax(d,-cap(q,vec3(0,my-.001,lz+.034),vec3(mw+.012,my+mc*1.3,lz-.055),.0075,.0065),.014); // 口の線
+ d=smax(d,-ell(q-vec3(0,my-.098*(.6+.4*f),lz+.012),vec3(.13,.024,.040)),.05);
+ float L=lidf(q);vec3 E=eyeC();
+ d=smin(d,length(q-E)-eyeR()-.020,.040);
+ d=smax(d,-max(L,.36-q.z),.012);
+ }
+ if(q.x>.45){vec3 e=q-vec3(.690,.015,-.06);e.xz=mat2(.90,.43,-.43,.90)*e.xz;float ear=ell(e,vec3(.045,.185,.110));ear=smax(ear,-ell(e-vec3(.045,.015,.015),vec3(.040,.125,.066)),.03);d=smin(d,ear,.035);}
+ q=q0;d=smin(d,cap(q,vec3(0,-.50,-.20),vec3(0,-1.6,-.26),nk*.96,nk*1.12),.055);
+ if(nk>.29)d=smin(d,cap(q,vec3(.36,-.48,-.16),vec3(.07,-1.16,.08),.040,.045),.10);           // 首すじ
+ return d;}
+float wrinkle(vec3 q){if(q.z<.15)return 0.;float a=0.;vec2 u=q.xy;
+ a+=1.2*exp(-pow(sg(u,vec2(nw+.050,ny+.035),vec2(mw+.075,my+.02))/.019,2.));a+=.8*exp(-pow(sg(u,vec2(mw+.030,my-.01),vec2(mw+.045,my-.11))/.015,2.));
+ a+=1.1*exp(-pow((u.x-.052-.10*(u.y-.2))/.011,2.))*ss(.08,.15,u.y)*ss(.34,.24,u.y);
+ a+=.7*exp(-pow(sg(u,vec2(.15,ey-.098),vec2(.33,ey-.120))/.014,2.));a+=.45*exp(-pow(sg(u,vec2(.17,ey-.135),vec2(.36,ey-.165))/.016,2.));
+ for(int i=0;i<3;i++){float y=.43+float(i)*.095+.02*sin(u.x*9.+float(i)*2.)-.05*u.x;a+=.55*exp(-pow((u.y-y)/.012,2.))*ss(.42,.18,u.x);
+  a+=.55*exp(-pow(sg(u,vec2(.425,ey+.005),vec2(.53,ey+.06-float(i)*.065))/.008,2.));}
+ return a*wr;}
+float clothB(vec3 p){vec3 q=vec3(abs(p.x),p.yz);float d=ell(q-vec3(0,-2.12,-.22),vec3(1.42*sh,.86,.66));
+ d=smin(d,length(q-vec3(1.02*sh,-1.86,-.2))-.36,.35);
+ d=smin(d,cap(q,vec3(.10,-1.02,-.36),vec3(.62*sh,-1.42,-.22),.24,.22),.25);return d;}
+float clothD(vec3 p){vec3 q=vec3(abs(p.x),p.yz);float d=clothB(p);
+ float fold=sin(p.x*13.+p.y*7.+3.*n2(p.xy*3.))*.012*(1.-arm);
+ if(arm>.05){float x=q.x-.62*sh;float st=fract((q.y+.18*q.x)*6.5);d-=arm*ss(0.,.10,x)*(.045*st+.02);}
+ float v=(p.y+1.62);float open=max(q.x-(v*.62),-(p.z-.02));
+ d=smax(d-fold,-max(open,-v),.02);
+ return d;}
+float collarD(vec3 p){float b=clothB(p),d=1e3;if(p.z<-.35)return d;for(int i=0;i<2;i++){float s=i==0?-1.:1.;vec2 q=p.xy;float l=min(sg(q,vec2(s*.40,-.86),vec2(s*.25,-1.20)),sg(q,vec2(s*.25,-1.20),vec2(-s*.16,-1.95)));d=min(d,smax(smax(b-(i==0?.030:.058),l-.088,.022),-b-.05,.01));}return d*.8;}
+float knotD(vec3 p){vec3 q=p-vec3(0,1.00,-.24);float h=clamp(q.y/max(kl,.05),0.,1.);float a=atan(q.x,q.z);
+ float r=mix(.062,.055+.20*km,h*h)+km*.030*h*(n2(vec2(a*7.,1.))-.3);q.z+=.10*h*(1.-km)-.12*h*h*(1.-km);
+ float top=kl*(.82+.30*n2(vec2(a*6.,q.x*30.))*km);
+ float d=max(length(q.xz)-r,max(q.y-top,-.12-q.y));d+=(n2(vec2(a*22.,h*3.))-.5)*.016;
+ return min(d*.65,max(length(q.xz)-.078,abs(q.y-.035)-.030));}
+float map(vec3 p){vec3 q=vec3(abs(p.x),p.yz);
+ float d=skinD(q);M=0;
+ float e=length(q-eyeC())-eyeR();if(e<d){d=e;M=1;}
+ float hb=ell(q-vec3(0,.29,-.13),vec3(.675,.645,.83));
+ if(hb<d+.12+bang*.6){float hm=hairMask(q);float str=n2(vec2(atan(q.x,q.y-.2)*34.,q.z*4.));
+ float hd=hb-mix(-.012,.022+.010*str,ss(-.02,.20,hm))+.35*ss(-.015,-.10,hm);
+ if(bang>.02){float lk=ell(q-vec3(.625,.02,-.02),vec3(.105,.50,.40)*bang);lk+=(n2(vec2(q.z*40.,q.y*2.))-.5)*.02;hd=smin(hd,lk,.08);
+  float fr=max(ell(q-vec3(0,.29,-.09),vec3(.72,.68,.87)),.30+.03*n2(vec2(q.x*30.,2.))-q.y);hd=min(hd,mix(.3,fr,ss(.35,.75,bang)));}
+ if(hd<d){d=hd;M=2;}}
+ if(p.y>.8){float k=knotD(p);if(k<d){d=k;M=3;}}
+ if(p.y<-.45){vec3 pc=p-vec3(0,lift(),0);float c=clothD(pc);if(c<d){d=c;M=4;}c=collarD(pc);if(c<d){d=c;M=5;}}
+ return d;}
+vec3 nrm(vec3 p,float e){vec3 n=vec3(0);for(int i=min(0,int(T));i<4;i++){vec3 s=.5773*(2.*vec3((((i+3)>>1)&1),((i>>1)&1),(i&1))-1.);vec3 q=p+s*e;float d=map(q);q.x=abs(q.x);d+=.0065*wrinkle(q);n+=s*d;}return normalize(n);}
+float shadow(vec3 o,vec3 l){float r=1.,t=.03;for(int i=min(0,int(T));i<15;i++){float d=map(o+l*t);r=min(r,11.*d/t);t+=clamp(d*1.1,.032,.24);if(r<.01||t>1.9)break;}r=clamp(r,0.,1.);return r*r*(3.-2.*r);}
+float ggx(vec3 n,vec3 v,vec3 l,float a,float f0){vec3 h=normalize(v+l);float nh2=max(dot(n,h),0.),nl=max(dot(n,l),0.),nv=max(dot(n,v),.05);a*=a;float d=nh2*nh2*(a*a-1.)+1.;d=a*a/(3.14159*d*d);float k=a*.5;float g=1./((nl*(1.-k)+k)*(nv*(1.-k)+k)*4.);return d*g*nl*(f0+(1.-f0)*pow(1.-max(dot(v,h),0.),5.));}
+// 毛の筋：向き a に沿って細長い雑音
+float hairs(vec2 u,vec2 dir,float f){vec2 t=normalize(dir),b=vec2(-t.y,t.x);return ss(.38,.75,n2(vec2(dot(u,b)*f,dot(u,t)*f*.10)));}
+vec3 bgc(vec2 u,out float fl){
+ vec2 w=u*vec2(1.3,1.)+vec2(T*.035,-T*.05);float s=fb(w*1.7+fb(w*2.2+T*.03)*1.4);
+ float glow=exp(-pow(length((u-vec2(.12,-.12))*vec2(.85,.75)),2.)*1.4);
+ vec3 c=mix(b2,b1,ss(.30,.80,s)*(.12+.80*glow));
+ // 遠景：林立する槍と旗指物の影
+ float haze=ss(-.75,.35,u.y);float sil=0.;for(int L=0;L<2;L++){float z=L==0?9.:5.5;vec2 q=vec2(u.x*z+float(L)*3.7+T*.05*float(L+1),u.y);float id=floor(q.x);float x=fract(q.x)-.5+(h1(id+float(L)*17.)-.5)*.5;float tp=-.05+.42*h1(id*1.7+float(L)*9.)-(L==0?.0:.12)+.012*sin(T*1.6+id);
+  float lean=(h1(id+5.)-.5)*.35*(q.y+.5);x-=lean;float pole=ss(.045,.015,abs(x))*step(q.y,tp);float fw=step(.45,h1(id*3.1));float wave=.03*sin(q.y*22.+T*4.+id);float flag=fw*step(0.,x+wave*.5)*step(x+wave,.34)*step(tp-.30,q.y)*step(q.y,tp-.01);sil=max(sil,max(pole,flag)*(L==0?.45:.80));}
+ c*=1.-sil*camp*(1.-.35*haze);
+ // 燃える炎
+ vec2 f=vec2(u.x*2.1,u.y*1.1+.62);float n=fb(vec2(f.x*1.5,f.y*1.5-T*1.15)+.7*fb(vec2(f.x*3.,f.y*2.-T*1.9)));fl=clamp(n*2.1-f.y*1.15-.30,0.,1.)*clamp(fire*1.15,0.,1.3);
+ c+=(vec3(1.7,.42,.07)*pow(fl,1.4)+vec3(1.1,.60,.15)*pow(fl,4.))*.95;
+ return c;}
+void cam(vec2 u,out vec3 ro,out vec3 rd){float cy=cos(yaw),sy=sin(yaw);ro=vec3(sy*6.2,.06,cy*6.2);vec3 ta=vec3(0,-.17,.0);
+ vec3 fw=normalize(ta-ro),rt=normalize(cross(fw,vec3(0,1,0))),up=cross(rt,fw);vec2 uu=u-vec2(0,.085);rd=normalize(fw*1.80+rt*uu.x+up*uu.y);}
+#ifdef PRE
+// 下描き：8画素ごとに、面へ届く手前までの距離だけを求める
+void main(){float mr=min(R.y,R.x*1.28);vec2 u=(floor(gl_FragCoord.xy)*8.+4.-.5*R)/mr;vec3 ro,rd;cam(u,ro,rd);float cr=6.4/mr/1.8,t=4.4;
+ for(int i=0;i<70;i++){float d=map(ro+rd*t);if(d<cr*t+.004)break;t+=max(d-cr*t,.004)*.82;if(t>8.4)break;}
+ float v=clamp((t-4.3)/4.2,0.,1.)*255.;O=vec4(floor(v)/255.,fract(v),0,1);}
+#else
+void main(){
+ vec2 u=(gl_FragCoord.xy-.5*R)/min(R.y,R.x*1.28);
+ float fl;vec3 col=bgc(u,fl);float alpha=0.;
+ vec3 ro,rd;cam(u,ro,rd);
+ vec2 pv=texelFetch(pre,ivec2(gl_FragCoord.xy)/8,0).xy;float t=4.3+4.2*(pv.x+pv.y/255.);bool hit=false;
+ if(t<8.35){for(int i=min(0,int(T));i<40;i++){float d=map(ro+rd*t);if(d<.0004*t){hit=true;break;}t+=d*.85;if(t>8.4)break;}}
+ float flick=.82+.13*sin(T*9.1)+.08*sin(T*15.7+1.)+.05*sin(T*27.);
+ if(hit){vec3 p=ro+rd*t,n=nrm(p,.0035);map(p);int m=M;vec3 v=-rd,q=vec3(abs(p.x),p.yz);vec2 f=q.xy;
+  vec3 l1=normalize(vec3(-.80,.66,.42)),l2=normalize(vec3(.90,-.34,.02)),l3=normalize(vec3(.72,.36,-.72));
+  float ao=1.;{float s=0.,w=1.;for(int i=1;i<5;i++){float h=.035*float(i*i)*.55;s+=(h-map(p+n*h))*w;w*=.62;}ao=clamp(1.-1.5*s,.20,1.);}
+  float sd=mix(.07,1.,dot(n,l1)<-.2?0.:shadow(p+n*.016,l1));
+  vec3 alb=skin;float rough=.50,f0=.035,sssK=1.,spK=1.;float front=ss(.05,.30,p.z);
+  vec3 hairCol=mix(vec3(.013,.010,.009),vec3(.30,.29,.28),gr*.55*ss(.35,.75,n2(vec2(atan(q.x,q.y)*60.,q.z*3.))));
+  if(m==0){
+   // 皮膚のきめ
+   vec3 g;float e=.0035;float fr=mix(48.,66.,wr);float a0=n3(p*fr)+.6*n3(p*fr*2.3);g=vec3(n3((p+vec3(e,0,0))*fr)+.6*n3((p+vec3(e,0,0))*fr*2.3),n3((p+vec3(0,e,0))*fr)+.6*n3((p+vec3(0,e,0))*fr*2.3),n3((p+vec3(0,0,e))*fr)+.6*n3((p+vec3(0,0,e))*fr*2.3))-a0;
+   n=normalize(n-g*(.16+.42*min(wr+dirt*.45+stub*.25,1.2)));
+   float mot=fb(p.xy*5.+p.z*3.),fine=n3(p*24.);
+   alb*=mix(.74,1.20,mot);alb*=.84+.32*fine;alb*=1.-.22*ss(.72,.88,n3(p*31.+4.))*min(wr+.15,1.)*ss(.55,.30,p.y);alb=mix(alb,alb*vec3(1.05,.80,.74),ss(.45,.75,fb(p.xy*7.+40.))*.5);
+   alb=mix(alb,alb*vec3(1.12,.76,.70),front*(.55*exp(-pow(length((f-vec2(.33,-.17))/vec2(.17,.13)),2.))+.45*exp(-pow(length((f-vec2(0,ny))/vec2(.09,.08)),2.))));   // 血色
+   alb*=1.-.38*(.3+.7*wr)*front*exp(-pow(length((f-vec2(.25,ey-.075))/vec2(.15,.055)),2.));                                       // 隈
+   alb*=1.-.10*wrinkle(q);
+   // 唇
+   float lm=front*ss(.020,-.004,max(sg(f,vec2(0,my-.008),vec2(mw*.95,my+mc))-.040*lip*(1.-pow(f.x/(mw+.03),2.)*.75)-.004,-1.));alb=mix(alb,vec3(.44,.19,.15)*mix(1.,.72,wr),lm*.62);rough=mix(rough,.36,lm);
+   alb*=1.-.75*front*ss(.016,.003,abs(f.y-my-mc*1.2*pow(f.x/mw,2.)))*ss(mw+.022,mw-.02,f.x);
+   // 月代の剃り跡・無精ひげ
+   float pate=ss(.50,.66,q.y)*sak*(1.-ss(.3,.7,bang));alb=mix(alb,alb*vec3(.70,.74,.80),pate*.55);
+   float dots=ss(.52,.80,n3(vec3(p.xy*150.,p.z*150.)));
+   float bz=front*ss(.10,-.06,length((f-vec2(0,-.66))/vec2(1.25,.85))-.36)*ss(-.24,-.40,f.y);alb=mix(alb,alb*.50,stub*bz*(.35+.65*dots)*.85);
+   // 眉
+   vec2 b0=vec2(.085,ey+.112-bt*.42),bm=vec2(.30,ey+.150+bt*.38),b3=vec2(.445,ey+.122+bt*.55);
+   float bx=clamp((f.x-.085)/.36,0.,1.);float bd=min(sg(f,b0,bm),sg(f,bm,b3));float bw=(.038*bk+.006)*mix(1.05,.35,bx*bx);float br=ss(bw+.014,bw-.014,bd)*front;
+   float bh=hairs(f+vec2(0,.0),vec2(1.,.75-1.1*bx),190.);alb=mix(alb,hairCol*1.2,br*clamp(.62*bk+.60*bh,0.,.98));
+   // 口ひげ・あごひげ
+   if(mou>.01){float x=f.x/(mw*1.28);float yc=my+.060-.018*x-.070*x*x*mou;float th=.032*(1.-x*x*.70);float mm=ss(.014,-.006,abs(f.y-yc)-th)*ss(1.05,.86,x)*ss(.010,.030,f.x)*front;alb=mix(alb,hairCol*.7,mm*clamp(mou*(.84+.4*hairs(f,vec2(1.,-.62-.5*x),170.)),0.,.96));}
+   if(goa>.01){float gy=f.y-(my-.115);float g1=ss(.012,-.008,f.x-.030)*ss(.02,.0,gy)*ss(-.075,-.055,gy);float gw=.105*ss(chin-.02,chin+.05,f.y)*ss(chin+.24,chin+.13,f.y);float g2=ss(.045,-.030,f.x-gw+.03*(n2(f*70.)-.5))*ss(chin+.26,chin+.15,f.y);float gm=max(g1*.8,g2)*front;alb=mix(alb,hairCol*.7,gm*clamp(goa*(.84+.4*hairs(f,vec2(-.10,-1.),165.)),0.,.96));}
+   
+   // 刀傷
+   {float d=sg(p.xy,vec2(.265,-.075),vec2(.415,-.285));float s=scar*front;alb=mix(alb,vec3(.55,.28,.24),s*.75*exp(-pow(d/.010,2.)));alb*=1.-.45*s*exp(-pow((d-.013)/.006,2.));}
+   // 煤と泥、返り血
+   float so=ss(.50,.78,fb(p.xy*vec2(3.2,4.4)+11.)+.12*ss(.1,.5,q.x));alb=mix(alb,vec3(.045,.036,.030),so*dirt*.72);rough=mix(rough,.8,so*dirt*.6);
+   float bl=0.;for(int i=0;i<16;i++){float a=h1(float(i)*1.3+2.),b=h1(float(i)*2.7+5.);vec2 c=vec2(mix(-.52,.12,a*a),mix(-.62,.60,b));vec2 d=p.xy-c;d=mat2(.83,.55,-.55,.83)*d;float r=.006+.030*pow(h1(float(i)*4.1),4.);bl=max(bl,ss(r*1.15,r*.8,length(d*vec2(1.,.55))+.006*n2(p.xy*70.)));float dr=step(.55,h1(float(i)*7.7))*ss(r*.42,r*.2,abs(p.x-c.x+.004*sin(p.y*30.)))*step(p.y,c.y)*step(c.y-.22*h1(float(i)*6.),p.y);bl=max(bl,dr);}
+   bl*=step(.02,blood)*ss(0.,.35,blood)*front;alb=mix(alb,vec3(.16,.006,.004),bl*.92);rough=mix(rough,.22,bl);
+   if(rain>.01)rough=mix(rough,.24,rain*.65);
+   // まぶたの縁
+   float L=lidf(q);if(q.z>.40&&abs(q.x-eyeC().x)<.17){alb*=1.-.82*ss(.016,.002,L)*step(ey-.02+(q.x-.258)*.21,q.y);alb=mix(alb,alb*vec3(.95,.62,.56),.6*ss(.022,.004,L)*step(q.y,ey-.01));alb*=1.-.50*exp(-pow((L-.030)/.0055,2.))*step(ey+.005,q.y);}
+  }else if(m==1){vec3 c=eyeC();vec3 d=normalize(q-c);float sx=sign(p.x);vec3 g=normalize(vec3(sin(yaw)*.9*sx-.035,.0+.015*sin(T*.4),1.));float a=acos(clamp(dot(d,g),-1.,1.));
+   float ir=.430;vec3 sc=vec3(.66,.61,.55)*mix(vec3(1),vec3(1.02,.72,.64),ss(.45,1.1,a)*.75);float vein=ss(.62,.75,n2(d.xy*vec2(9.,34.)+n2(d.xy*20.)*2.));sc=mix(sc,vec3(.42,.10,.08),vein*.35*min(wr+dirt*.4,1.));
+   float an=atan(d.y-g.y,d.x-g.x);vec3 ic=mix(vec3(.030,.013,.007),vec3(.095,.042,.018),n2(vec2(an*9.,a*10.))*ss(.15,.42,a));ic*=ss(ir+.02,ir-.10,a)*.8+.2;
+   alb=mix(ic,sc,ss(ir-.03,ir+.035,a));alb*=ss(.15,.21,a);float L=lidf(q);alb*=mix(.22,1.,ss(.0,-.045,max(q.y-ey-(q.x-.258)*.21-eyeR()*(.06+.42*eo*(1.-shut)),L)));rough=.10;f0=.05;sssK=.35;n=d;n.x*=sx;}
+  else if(m==2||m==3){float ang=m==3?atan(p.x,p.z+.24)*26.:atan(q.x,q.y-.15)*70.;float st=n2(vec2(ang,q.z*5.+q.y*2.))*.6+.4*n2(vec2(ang*2.7,q.z*4.));alb=hairCol*(.6+.8*st);rough=.52;f0=.045;sssK=0.;spK=.15+1.0*st*st;n=normalize(n+.35*(st-.5)*vec3(n.z,0,-n.x));
+   if(m==3&&abs(p.y-1.035)<.032&&length(p.xz-vec2(0,-.24))<.085){alb=mix(vec3(.55,.50,.42),vec3(.42,.03,.02),ss(.6,1.,km)*step(gr,.1));spK=.3;}}
+  else if(m==4){float wv=n2(p.xy*vec2(150.,40.))*.5+n2(p.xy*vec2(40.,150.))*.5;alb=c1*(.70+.6*wv);rough=.85;sssK=0.;spK=.35;
+   float x=abs(p.x)-.62*sh;float row=(p.y+.18*abs(p.x))*6.5;float st=fract(row);float lace=ss(.22,.10,abs(fract(p.x*13.)-.5))*ss(.12,.2,st)*ss(.92,.8,st);vec3 ac=mix(vec3(.030,.028,.028),c2*.8,lace*ss(0.,.08,x));ac=mix(ac,vec3(.42,.28,.09),ss(.07,.03,st)*ss(0.,.08,x)*.8);alb=mix(alb,ac,arm*ss(-.02,.05,x)+arm*.7*(1.-ss(-.02,.05,x))*0.);rough=mix(rough,.34,arm*ss(0.,.05,x));spK=mix(spK,1.6,arm);
+   alb=mix(alb,vec3(.04,.032,.028),ss(.45,.75,fb(p.xy*3.+4.))*dirt*.8);alb=mix(alb,vec3(.15,.006,.004),ss(.60,.68,fb(p.xy*4.5+20.))*ss(.3,.8,blood)*.9);}
+  else{float wv=n2(p.xy*vec2(120.,120.));alb=c2*(.72+.4*wv);rough=.8;sssK=0.;spK=.3;alb=mix(alb,vec3(.05,.04,.035),ss(.45,.8,fb(p.xy*4.))*dirt*.7);alb=mix(alb,vec3(.16,.007,.004),ss(.58,.66,fb(p.xy*5.+9.))*ss(.3,.8,blood)*.9);}
+  float nl=dot(n,l1);vec3 wrap=clamp((vec3(nl)+vec3(.34,.14,.08)*sssK)/(1.+vec3(.34,.14,.08)*sssK),0.,1.);vec3 sh3=mix(vec3(sd),pow(vec3(sd),vec3(.60,.95,1.)),sssK);
+  vec3 lk=keyC*1.62;vec3 fc=vec3(1.05,.27,.05)*fire*flick;vec3 rimC=mix(vec3(.55,.68,.85),vec3(2.0,.65,.18),clamp(fire,0.,1.))*(.9+.4*rain);
+  vec3 c=alb*(lk*wrap*sh3+fc*max(dot(n,l2)*.8+.2,0.)*ao*.62+rimC*max(dot(n,l3),0.)*ao*1.1+(b1*.15+vec3(.011,.013,.018))*(.5+.5*n.y)*ao);
+  float ed=mix(ao,1.,.3);c+=spK*(lk*sd*(ggx(n,v,l1,rough,f0)*.85+ggx(n,v,l1,rough*.6,f0)*.22)+fc*.5*ggx(n,v,l2,rough,f0)*ao+rimC*1.1*ggx(n,v,l3,rough,f0)*ao)*ed;
+  if(m==1){vec3 rr=reflect(rd,n);c+=(lk*.55*ss(.978,.990,dot(rr,normalize(vec3(-.42,.42,.80))))+fc*.6*ss(.96,.99,dot(rr,normalize(vec3(.5,-.28,.8)))))*(1.-shut)*ss(.0,-.02,lidf(q));}
+  if(m!=1)c*=mix(.50,1.,ao);
+  c*=mix(1.,.0,ss(-1.0,-2.2,p.y));
+  // 燃え落ちる
+  float bn=(p.y+2.)/3.4*.70+fb(p.xy*4.+3.)*.42;float th=burn*1.30;alpha=ss(th-.005,th+.012,bn);if(burn>0.){c=mix(c,vec3(.01),ss(th+.16,th+.03,bn)*.95);c+=vec3(4.2,1.05,.12)*ss(th+.040,th+.008,bn)*(.5+n2(p.xy*40.+T*3.));}
+  col=mix(col,c,alpha);
+ }
+ col=mix(col,col*.10,night*(1.-alpha)*ss(-.42,.05,u.y));
+ // 手前の炎・煙
+ {float s=fb(vec2(u.x*1.6-T*.10,u.y*1.8-T*.16)+5.);float d=ss(.42,.85,s)*ss(.25,-.55,u.y);col=mix(col,b1*.55+b2,d*.55*(1.-night));}
+ // 火の粉
+ for(int L=0;L<4;L++){float z=5.+float(L)*3.2;vec2 q=u*z+vec2(sin(T*.6+float(L))*.6,-T*(1.1+.35*float(L)));vec2 id=floor(q);vec2 r=vec2(h2(id+float(L)*7.),h2(id+31.+float(L)*3.));vec2 d=fract(q)-.5-(r-.5)*.7-.10*vec2(sin(T*3.+r.x*20.),0);float on=step(1.-.30*clamp(fire*.8+.06,0.,1.),h2(id+77.));float tw=.5+.5*sin(T*9.+r.y*40.);col+=vec3(2.6,.85,.16)*on*tw*ss(.034,.0,length(d*vec2(1.,.7)))*.9;}
+ // 雨
+ if(rain>.01){for(int L=0;L<3;L++){float z=16.+float(L)*11.;vec2 q=u;q.x+=q.y*.13;q=vec2(q.x*z*2.,q.y*z*.11+T*(4.2-.6*float(L)));vec2 id=floor(q);q.y+=h1(id.x)*7.;id=floor(q);float s=step(.72,h2(id+float(L)*5.));vec2 d=fract(q)-.5;col+=vec3(.55,.62,.70)*s*ss(.16,.0,abs(d.x))*ss(.5,.05,abs(d.y))*.30*rain;}
+  float li=pow(max(0.,sin(T*1.9)*sin(T*5.3+1.)),22.);col*=1.+li*1.6*rain;}
+ col*=1.-.90*ss(-.40,-.74,u.y);
+ col*=1.-.62*pow(length(u*vec2(.95,.85)),1.7);
+ col=col*(2.51*col+.03)/(col*(2.43*col+.59)+.14);
+ float gy=dot(col,vec3(.3,.59,.11));col=mix(vec3(gy),col,.86);col=pow(clamp(col,0.,1.),vec3(1./2.1));
+ col+=(h2(gl_FragCoord.xy+fract(T)*91.)-.5)*.035;
+ O=vec4(col*fadeIn,1.);}
+#endif`;
+function faceAt(T){const u=clamp(T/END_SEG,0,7),i=Math.min(6,Math.floor(u)),k=sstep(0.40,1,u-i),A=FACE_KEYS[i],B=FACE_KEYS[i+1],P={k,txt:k<0.5?A:B};
+  for(const q in A){if(typeof A[q]==='number')P[q]=lerp(A[q],B[q],k);else if(Array.isArray(A[q]))P[q]=mixc(A[q],B[q],k);}return P;}
+// 専用の WebGL を先に用意（シェーダの準備は並行で進み、地図の操作を止めない）
+function initEnding(){if(END.gl||END.fail)return;const g=$('#endCv').getContext('webgl2',{antialias:false,alpha:false,powerPreference:'high-performance'});if(!g){END.fail=true;return;}END.gl=g;END.par=g.getExtension('KHR_parallel_shader_compile');
+  const mk=(t,s)=>{const o=g.createShader(t);g.shaderSource(o,s);g.compileShader(o);return o;};
+  END.vs=mk(g.VERTEX_SHADER,'#version 300 es\nvoid main(){vec2 p=vec2((gl_VertexID<<1)&2,gl_VertexID&2);gl_Position=vec4(p*2.-1.,0,1);}');
+  const pr=src=>{const f=mk(g.FRAGMENT_SHADER,src),p=g.createProgram();g.attachShader(p,END.vs);g.attachShader(p,f);g.linkProgram(p);return {p,f,loc:{}};};
+  END.main=pr(FACE_FS);END.pre=pr(FACE_FS.replace('//PRE','#define PRE'));}
+function endReady(){const g=END.gl;if(!g)return false;if(END.ok)return true;const ps=[END.pre,END.main];if(END.par&&!ps.every(o=>g.getProgramParameter(o.p,END.par.COMPLETION_STATUS_KHR)))return false;
+  for(const o of ps)if(!g.getProgramParameter(o.p,g.LINK_STATUS)){console.error(g.getShaderInfoLog(o.f)||g.getProgramInfoLog(o.p));END.fail=true;END.gl=null;return false;}
+  g.bindVertexArray(g.createVertexArray());END.tex=g.createTexture();g.bindTexture(g.TEXTURE_2D,END.tex);for(const [k,v] of [[g.TEXTURE_MIN_FILTER,g.NEAREST],[g.TEXTURE_MAG_FILTER,g.NEAREST],[g.TEXTURE_WRAP_S,g.CLAMP_TO_EDGE],[g.TEXTURE_WRAP_T,g.CLAMP_TO_EDGE]])g.texParameteri(g.TEXTURE_2D,k,v);END.fb=g.createFramebuffer();return END.ok=true;}
 function drawEnding(dt){
-  const cvE=$('#endCv'),dpr=Math.min(devicePixelRatio||1,2),w=innerWidth,h=innerHeight;if(cvE.width!==Math.round(w*dpr)||cvE.height!==Math.round(h*dpr)){cvE.width=Math.round(w*dpr);cvE.height=Math.round(h*dpr);}
-  END.T=Math.min(END.T+dt,END_FIN+60);const T=END.T,tm=T+2,P=faceAt(T),c=cvE.getContext('2d');
-  const doom=sstep(END_H-1.2,END_H+3,T),shut=sstep(END_CLOSE,END_CLOSE+1.1,T),burn=clamp((T-END_BURN)/4.2,0,1),night=sstep(END_BURN+1,END_BURN+4.5,T);
-  c.setTransform(dpr,0,0,dpr,0,0);
-  const cx=w/2,sc=Math.min(h*0.70/330,w*0.92/330)*(1+0.035*Math.sin(T*.1)),cy=h*0.40;
-  const g=c.createRadialGradient(cx,cy,20,cx,cy,Math.max(w,h)*.72);g.addColorStop(0,rgba(shade(P.b1,1-.94*night)));g.addColorStop(1,rgba(shade(P.b2,1-.8*night)));c.fillStyle=g;c.fillRect(0,0,w,h);
-  if(!paperC){paperC=mkCanvas(256,256);const x=paperC.getContext('2d'),im=x.createImageData(256,256);for(let i=0;i<65536;i++){const v=Math.random()*255;im.data[i*4]=im.data[i*4+1]=im.data[i*4+2]=v;im.data[i*4+3]=13;}x.putImageData(im,0,0);}
-  // 円相：年輪のように一筆で巡る
-  c.strokeStyle=`rgba(255,248,225,${.30*(1-night)})`;c.lineWidth=Math.max(5,sc*7);c.lineCap='round';c.beginPath();c.arc(cx,cy-sc*4,sc*158,-Math.PI/2,-Math.PI/2+Math.PI*2*clamp(T/END_H,0.001,1));c.stroke();
-  const fxA=(name)=>(P.A.fx===name?1-P.k:0)+(P.B.fx===name?P.k:0);
-  const parts=(front)=>{const n=front?16:26;for(let i=0;i<n;i++){const s=i+(front?100:0),r=srnd(s),r2=srnd(s+31),z=(front?1.5:.8)+r2*.6;let a;
-    if((a=fxA('petal')+fxA('leaf')*.9)>0){const x=((r*1.3*w+T*(18+20*r2))%(w*1.1))-w*.05,y=((r2*h+T*(34+26*r))%(h*1.1))-h*.05;c.save();c.globalAlpha=Math.min(1,a)*.8;c.translate(x,y);c.rotate(T*(1+r)+i);c.scale(z,z*Math.cos(T*2+i));c.fillStyle=fxA('petal')>0?'#f7b9c4':'#8fb35a';c.beginPath();c.ellipse(0,0,6,3.6,0,0,7);c.fill();c.restore();}
-    if((a=fxA('rain'))>0){c.strokeStyle=`rgba(225,235,245,${.35*a})`;c.lineWidth=z;for(let q=0;q<3;q++){const x=(srnd(s+q*9)*w*1.2+T*-160)%(w*1.2),y=(srnd(s+q*5+2)*h+T*1150*(.8+r*.4))%(h*1.15);const X=(x+w*1.2)%(w*1.2);c.beginPath();c.moveTo(X,y-20);c.lineTo(X-6,y+22);c.stroke();}}
-    if((a=fxA('gold')+fxA('dust')*.5)>0){const x=r*w+Math.sin(T*.5+i)*24,y=(r2*h+T*14)%h;c.fillStyle=`rgba(255,226,130,${Math.min(1,a)*(.35+.5*Math.abs(Math.sin(T*1.5+i*2)))})`;c.save();c.translate(x,y);c.rotate(i+T*.4);c.fillRect(-3*z,-3*z,6*z,6*z);c.restore();}
-    if((a=doom)>0){for(let q=0;q<3;q++){const e=s+q*41,life=(srnd(e)+T*(.13+.12*srnd(e+1)))%1,x=srnd(e+2)*w+Math.sin(T*1.4+e)*30*life,y=h*(1.02-life*1.05);c.fillStyle=`rgba(255,${120+90*srnd(e+3)|0},50,${a*(1-life)*.95})`;c.beginPath();c.arc(x,y,z*(1+1.6*srnd(e+4))*(1-life*.5),0,7);c.fill();}}}};
-  const flames=(al,ht,seed)=>{if(al<=0)return;c.save();c.globalCompositeOperation='lighter';const n=Math.ceil(w/54)+2;for(let L=0;L<3;L++)for(let i=0;i<n;i++){const x=(i-.5)*54+srnd(i+L*20+seed)*30,H=ht*h*(.55+.45*srnd(i*3+L+seed))*(1-L*.24)*(.86+.14*Math.sin(T*6+i*2.1+L)),wd=46-L*9,s=Math.sin(T*3.1+i*1.3+L)*16;
-      const f=c.createLinearGradient(0,h,0,h-H);const k=[[150,30,8],[215,85,16],[250,165,50]][L];f.addColorStop(0,rgba(k,.55*al));f.addColorStop(.6,rgba(k,.26*al));f.addColorStop(1,rgba(k,0));c.fillStyle=f;c.beginPath();c.moveTo(x-wd,h+4);c.bezierCurveTo(x-wd,h-H*.42,x-8+s*.4,h-H*.5,x+s,h-H);c.bezierCurveTo(x+12+s*.3,h-H*.55,x+wd,h-H*.38,x+wd,h+4);c.fill();}c.restore();};
-  parts(false);flames(doom*(1-night*.55),.62,3);
-  // 肖像を別の画布に描き、最後は下から燃え落ちるように消す
-  if(burn<1){const bw=Math.round(sc*400*dpr),bh=Math.round(sc*470*dpr);if(!endBuf)endBuf=mkCanvas(bw,bh);if(endBuf.width!==bw||endBuf.height!==bh){endBuf.width=bw;endBuf.height=bh;}
-    const o=endBuf.getContext('2d');o.setTransform(1,0,0,1,0,0);o.globalCompositeOperation='source-over';o.clearRect(0,0,bw,bh);const S=sc*dpr;o.setTransform(S,0,0,S,bw/2,190*S);
-    const br=Math.sin(tm*1.5)*1.3;o.save();o.translate(0,br*.6);if(P.k<1)drawClothes(o,P,P.A.cl,1);if(P.k>0)drawClothes(o,P,P.B.cl,P.k);o.restore();
-    o.save();o.translate(0,br+shut*5);o.rotate(Math.sin(tm*.6)*.012+(P.ms>.5?-.03:0)*P.ms);drawFace(o,P,tm,shut);o.restore();
-    if(doom>0){o.setTransform(1,0,0,1,0,0);o.globalCompositeOperation='source-atop';const f=o.createLinearGradient(0,bh,0,bh*.15);const fl=.36+.07*Math.sin(T*9)+.05*Math.sin(T*15);f.addColorStop(0,`rgba(255,110,20,${doom*fl})`);f.addColorStop(1,'rgba(120,20,10,0)');o.fillStyle=f;o.fillRect(0,0,bw,bh);}
-    // 画布の下端を背景になじませる
-    o.setTransform(1,0,0,1,0,0);o.globalCompositeOperation='destination-out';const e=o.createLinearGradient(0,bh*.80,0,bh);e.addColorStop(0,'rgba(0,0,0,0)');e.addColorStop(1,'rgba(0,0,0,1)');o.fillStyle=e;o.fillRect(0,bh*.8,bw,bh*.2);
-    if(burn>0){if(!maskC){maskC=mkCanvas(MW,MH);glowC=mkCanvas(MW,MH);noiseN=new Float32Array(MW*MH);for(let y=0;y<MH;y++)for(let x=0;x<MW;x++)noiseN[y*MW+x]=(1-y/MH)*.62+(fbm(x*.09+4,y*.09+2,4)*.5+.5)*.38;}
-      const mx=maskC.getContext('2d'),gx=glowC.getContext('2d'),a=mx.createImageData(MW,MH),b=gx.createImageData(MW,MH),th=burn*1.12;
-      for(let i=0;i<MW*MH;i++){const v=noiseN[i]-th;a.data[i*4+3]=255*(1-clamp(v/.03,0,1));const q=clamp(1-Math.abs(v-.035)/.05,0,1);b.data[i*4]=255;b.data[i*4+1]=90+130*q;b.data[i*4+2]=30;b.data[i*4+3]=255*q;}
-      mx.putImageData(a,0,0);gx.putImageData(b,0,0);o.globalCompositeOperation='source-atop';o.drawImage(glowC,0,0,bw,bh);o.globalCompositeOperation='destination-out';o.drawImage(maskC,0,0,bw,bh);}
-    o.globalCompositeOperation='source-over';c.drawImage(endBuf,cx-sc*200,cy-sc*190,sc*400,sc*470);}
-  flames(doom*.5*(1-night*.7),.26,17);parts(true);
-  c.fillStyle=c.createPattern(paperC,'repeat');c.fillRect(0,0,w,h);
-  const fade=1-sstep(0,1,T);if(fade>0){c.fillStyle=`rgba(8,6,4,${fade})`;c.fillRect(0,0,w,h);}
-  // 文字
-  const tx=P.txt,cap=$('#endCap');let html=`<div class="y">${tx.y}　${tx.a}</div><div class="n">${tx.n}</div><div class="s">${tx.s}</div>`;if(T>END_H+2.6)html=`<div class="y">天正10年6月2日（1582）　満48歳</div><div class="n">「是非に及ばず」</div><div class="s">燃えさかる本能寺で、自ら生涯を閉じる</div>`;
+  const ok=endReady();$('#endWait').style.display=ok||END.fail?'none':'block';if(!ok&&!END.fail)return;
+  END.T+=dt;const T=END.T,P=faceAt(T);
+  if(ok){const g=END.gl,e=$('#endCv'),w=innerWidth,h=innerHeight;
+    // 重い端末では描画の細かさを自動で下げる
+    if(dt>0){END.slow=lerp(END.slow,dt>0.030?1:0,.05);if(END.slow>.6&&END.scale>.45){END.scale*=.82;END.slow=0;}}
+    const s=Math.min(Math.min(devicePixelRatio||1,1.5),Math.sqrt(760000/(w*h)))*END.scale,W2=Math.max(2,Math.round(w*s)),H2=Math.max(2,Math.round(h*s));if(e.width!==W2||e.height!==H2){e.width=W2;e.height=H2;}
+    const pw=Math.ceil(W2/8),ph=Math.ceil(H2/8);if(END.pw!==pw||END.ph!==ph){END.pw=pw;END.ph=ph;g.bindTexture(g.TEXTURE_2D,END.tex);g.texImage2D(g.TEXTURE_2D,0,g.RGBA8,pw,ph,0,g.RGBA,g.UNSIGNED_BYTE,null);g.bindFramebuffer(g.FRAMEBUFFER,END.fb);g.framebufferTexture2D(g.FRAMEBUFFER,g.COLOR_ATTACHMENT0,g.TEXTURE_2D,END.tex,0);}
+    const bl=T<END_CLOSE?Math.pow(Math.max(0,Math.sin(T*1.37+1.1)),160):0,close=sstep(END_CLOSE,END_CLOSE+1.4,T);
+    const one={arm:P.arm,fire:P.fire+.35*sstep(END_H,END_CLOSE,T),rain:P.rain,camp:P.camp,shut:Math.max(bl,close),burn:clamp((T-END_BURN)/4.6,0,1),night:sstep(END_BURN+1.5,END_BURN+5,T),fadeIn:sstep(0,1.2,T),yaw:Math.sin(T*.42+.6)*.30};
+    for(const o of [END.pre,END.main]){const m=o===END.main,U=n=>n in o.loc?o.loc[n]:(o.loc[n]=g.getUniformLocation(o.p,n));
+    g.useProgram(o.p);g.bindFramebuffer(g.FRAMEBUFFER,m?null:END.fb);g.viewport(0,0,m?W2:pw,m?H2:ph);g.uniform2f(U('R'),W2,H2);g.uniform1f(U('T'),T+3);g.uniform1fv(U('K[0]'),FP.map(q=>P[q]));
+    for(const q in one)g.uniform1f(U(q),one[q]);
+    for(const [n,v] of [['skin',P.skin],['c1',P.c1],['c2',P.c2],['b1',P.b1],['b2',P.b2],['keyC',P.key]])g.uniform3fv(U(n),v);
+    if(!m)g.bindTexture(g.TEXTURE_2D,null);else g.bindTexture(g.TEXTURE_2D,END.tex);
+    g.drawArrays(g.TRIANGLES,0,3);}}
+  const tx=P.txt,cap=$('#endCap');let html=`<div class="y">${tx.y}　${tx.a}</div><div class="n">${tx.n}</div><div class="s">${tx.s}</div>`;if(T>END_H+3)html=`<div class="y">天正10年6月2日（1582）　満48歳</div><div class="n">「是非に及ばず」</div><div class="s">燃えさかる炎の中で、自ら生涯を閉じる</div>`;
   if(cap._h!==html){cap._h=html;cap.innerHTML=html;}cap.style.opacity=T>END_BURN?1-sstep(END_BURN,END_BURN+1.2,T):(T>END_H?1:Math.min(sstep(0,.8,T),clamp(Math.abs(P.k-.5)*5,0,1)));
-  $('#endPoem').style.opacity=sstep(END_BURN+2.4,END_BURN+4.2,T)*(1-sstep(END_FIN-1.2,END_FIN,T));
+  $('#endPoem').style.opacity=sstep(END_BURN+3,END_BURN+4.8,T)*(1-sstep(END_FIN-1.2,END_FIN,T));
   $('#endFin').classList.toggle('show',T>=END_FIN);$('#endSkip').textContent=T>=END_FIN?'閉じる':'とばす';
 }
-function playEnding(){hideIntro();st.playing=false;updPlayBtn();fly=null;END.on=true;END.T=0;$('#ending').classList.add('on');$('#endFin').classList.remove('show');}
+function playEnding(){hideIntro();initEnding();st.playing=false;updPlayBtn();fly=null;END.on=true;END.T=0;$('#ending').classList.add('on');$('#endFin').classList.remove('show');}
 function closeEnding(){END.on=false;$('#ending').classList.remove('on');st.hold=0;}
 $('#bEnd').onclick=playEnding;$('#endAgain').onclick=playEnding;$('#endBack').onclick=()=>{closeEnding();userCam=true;flyTo(OVERVIEW,2.2);};$('#endSkip').onclick=()=>{if(END.T<END_FIN)END.T=END_FIN;else closeEnding();};
 
@@ -1822,6 +1952,7 @@ setTimeout(()=>{
   <h3>地図の見方</h3><p>◆ 金色に輝く城：そのときの信長の居城<br>◆ 金色の太線：居城の移り変わり（合戦や行軍の場面では隠れます）<br>◆ 矢印：軍勢の進路（陣営の色。織田は金）<br>◆ 金色に塗られた範囲：織田家の勢力圏（国単位の概略）／水色：同盟者<br>◆ 金の菱形と、その真下の地面の輪：信長の現在地<br>◆ 城の旗の色：その時点の城主の陣営（城名をクリックで詳細）</p>
   <p class="note">地形は主要な山脈・平野・海岸線から生成した概略で、高さは約2.6倍に強調しています。川・湖・海岸線は、木曽川の1586年の洪水、宇治川・矢作川・大和川の付け替え、巨椋池などの干拓より<b>前の姿</b>を推定したものです。当時の流路には諸説があり、細部は推定です（天竜川など、旧流路を確かめられなかった川は現在の流路に近い形です）。部隊の配置は通説・有力説に基づく概略です。</p>`;
   requestAnimationFrame(frame);
+  setTimeout(initEnding,4000);
 },30);
 </script>
 </body>
