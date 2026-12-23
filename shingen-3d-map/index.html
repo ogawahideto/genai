@@ -1075,16 +1075,19 @@ function buildTerrain(){
   }
   // 2) 主要河川の川床を固定（海や湖から上流へ、だんだん高くなる）
   const bed=new Map();
-  for(const rv of RL){const base=rv.base;let d=0,lv=base,prev=null;
+  for(const rv of RL){const base=rv.base,lvls=[];let d=0,prev=null;
     for(let i=rv.pts.length-1;i>=0;i--){const q=rv.pts[i];if(prev)d+=Math.hypot(q[0]-prev[0],q[1]-prev[1]);prev=q;
       const k=Math.round(AZ.ix(q[1]))*NX+Math.round(AX.ix(q[0]));if(!(k>=0&&k<N)||fix[k])continue;
       if(HI){bed.set(k,Math.max(0.002,Math.min(bed.has(k)?bed.get(k):9,q[2])));continue;}
       let c=base+0.00025*Math.pow(d,1.6);if(rv.cap!=null)c=Math.min(c,rv.cap);
-      lv=Math.max(lv,Math.min(c,T[k]*0.6));bed.set(k,Math.min(bed.has(k)?bed.get(k):9,Math.max(lv,0.002)));}}
+      lvls.push([k,Math.min(c,T[k]*(FLR[k]>0.05&&PW[k]>0.5?0.95:0.6))]);}
+    // 上流から下流へ、いちばん低い値を引き継ぐ（川が途中の盆地や岸より高くならないように）
+    let lv=9;for(let i=lvls.length-1;i>=0;i--){const k=lvls[i][0];lv=Math.min(lv,lvls[i][1]);bed.set(k,Math.min(bed.has(k)?bed.get(k):9,Math.max(lv,base,0.002)));}}
   // 川沿いに谷底の平地をつくる
   if(HI){const m=new Float32Array(N),v=new Float32Array(N);for(const [k,h] of bed){m[k]=1;v[k]=h;}const r=SMALL?2:4,b=boxBlur(m,NX,NZ,r,2),c=boxBlur(v,NX,NZ,r,2);
     for(let k=0;k<N;k++)if(b[k]>1e-4&&!fix[k]){const f=c[k]/b[k]+0.003;T[k]=Math.max(lerp(T[k],f,0.95*Math.min(1,b[k]*9)),f);}}
-  else{const m=new Float32Array(N);for(const k of bed.keys())m[k]=1;const b=boxBlur(m,NX,NZ,SMALL?1:3,2);for(let k=0;k<N;k++)if(b[k]>0)T[k]*=1-0.88*Math.min(1,b[k]*(SMALL?2.5:6));}
+  else{const m=new Float32Array(N),v=new Float32Array(N);for(const [k,h] of bed){m[k]=1;v[k]=h;}const r=SMALL?1:3,b=boxBlur(m,NX,NZ,r,2),c=boxBlur(v,NX,NZ,r,2);
+    for(let k=0;k<N;k++)if(b[k]>1e-5&&!fix[k])T[k]=Math.max(T[k]*(1-0.88*Math.min(1,b[k]*(SMALL?2.5:6))),Math.min(T[k],c[k]/b[k]+0.003));}
   // 3) 粗い格子から順に浸食をかける
   let H=null,flow=null;
   for(const step of [4,2,1]){const nx=(NX-1)/step+1,nz=(NZ-1)/step+1,M=nx*nz;const t=new Float32Array(M),f=new Uint8Array(M),so=new Float32Array(M),fv=new Float32Array(M);
