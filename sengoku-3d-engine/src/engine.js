@@ -403,7 +403,9 @@ let fly=null, userCam=false;
 const st={idx:-1,phase:0,playing:false,speed:1,hold:0,showDom:true,showLab:true,time:0,heroFrom:null,heroT:1};
 let VP=null, eye=[0,0,0], vw=1, vh=1;
 
-function camFor(e){if(e.camKeys){const k=e.camKeys[0];return [k[1],k[2],k[3],k[4],k[5]];}return e.cam||[...e.loc,25,0,0.9];}
+const wide=()=>innerWidth<600?1.6:1;   // 狭い画面では引いて、横に切れる分を補う
+function camFor(e){const k=e.camKeys?e.camKeys[0].slice(1):e.cam||[...e.loc,25,0,0.9];return [k[0],k[1],k[2]*wide(),k[3],k[4]];}
+const overCam=()=>[OVERVIEW[0],OVERVIEW[1],Math.min(MAXDIST,OVERVIEW[2]*wide()),OVERVIEW[3],OVERVIEW[4]];
 function flyTo(c,dur){const [lon,lat,dist,yaw,pitch]=c;const w=W(lon,lat);
   let y0=cam.yaw, y1=yaw; while(y1-y0>Math.PI)y1-=Math.PI*2; while(y1-y0<-Math.PI)y1+=Math.PI*2;
   const travel=Math.hypot(w[0]-cam.tx,w[1]-cam.tz);
@@ -644,13 +646,14 @@ function updLens(dt){
   else if(lens.idx!==st.idx||lens.n++%12===0){lens.idx=st.idx;
     const r=q=>document.querySelector(q).getBoundingClientRect(),H=r('#hud'),I=r('#info'),side=I.left>vw*0.4,R=side&&I.width?I.left:vw,B=side?vh-120:Math.min(vh-120,I.top-62);
     // 旗と札が占める範囲（ずらす前の座標）と重み
-    const Q=unitBoxes.map(b=>[(b[0]+b[2])/2-80,b[1]-20,(b[0]+b[2])/2+80,b[3]+8,1]);if(heroBox){const m=side?70:30;Q.push([heroBox[0]-m,heroBox[1]-34,heroBox[2]+m,heroBox[3]+44,(EVENTS[st.idx]||{}).lens==='units'?1:9]);};
+    const Q=unitBoxes.map(b=>[(b[0]+b[2])/2-80,b[1]-20,(b[0]+b[2])/2+80,b[3]+8,1]);if(heroBox){const m=side?70:30;Q.push([heroBox[0]-m,heroBox[1]-34,heroBox[2]+m,heroBox[3]+44,9]);};
     for(const q of Q){q[0]-=lens.x;q[2]-=lens.x;q[1]-=lens.y;q[3]-=lens.y;}
     const cut=(q,x,y)=>{const a=q[0]+x,b=q[1]+y,c=q[2]+x,d=q[3]+y,S=(c-a)*(d-b);let v=Math.max(0,Math.min(c,R)-Math.max(a,0))*Math.max(0,Math.min(d,B)-Math.max(b,0));
       v-=Math.max(0,Math.min(c,H.right)-Math.max(a,0))*Math.max(0,Math.min(d,H.bottom)-Math.max(b,0));return 1-clamp(v/S,0,1);};
     const cost=(x,y)=>{let c=(Math.abs(x)+Math.abs(y))*0.0012;for(const q of Q)c+=q[4]*cut(q,x,y);return c;};
     let bx=lens.wx,by=lens.wy,bc=cost(bx,by)-0.15;   // 少しの差では動かさない
-    for(let x=-260;x<=260;x+=20)for(let y=-240;y<=240;y+=20){const c=cost(x,y);if(c<bc){bc=c;bx=x;by=y;}}
+    const mx=side?260:360,my=side?240:460;   // 狭い画面では説明欄が下にあるぶん、広く探す
+    for(let x=-mx;x<=mx;x+=20)for(let y=-my;y<=my;y+=20){const c=cost(x,y);if(c<bc){bc=c;bx=x;by=y;}}
     lens.wx=bx;lens.wy=by;}
   const dx=lens.wx-lens.x,dy=lens.wy-lens.y,k=Math.min(1-Math.exp(-dt*2.5),dt*160/(Math.hypot(dx,dy)||1));lens.x+=dx*k;lens.y+=dy*k;}   // 急に動かさない（毎秒160pxまで）
 function update(dt){
@@ -667,7 +670,7 @@ function update(dt){
     }
     if(ev.camKeys&&!userCam){const ks=ev.camKeys;let i=0;while(i<ks.length-1&&st.phase>=ks[i+1][0])i++;let c;
       if(i>=ks.length-1)c=ks[ks.length-1];else{const a=ks[i],b=ks[i+1];let k=(st.phase-a[0])/(b[0]-a[0]);k=k*k*(3-2*k);c=[0,lerp(a[1],b[1],k),lerp(a[2],b[2],k),Math.exp(lerp(Math.log(a[3]),Math.log(b[3]),k)),lerp(a[4],b[4],k),lerp(a[5],b[5],k)];}
-      const w=W(c[1],c[2]);const s=1-Math.exp(-dt*3);cam.tx=lerp(cam.tx,w[0],s);cam.tz=lerp(cam.tz,w[1],s);cam.dist=Math.exp(lerp(Math.log(cam.dist),Math.log(c[3]),s));cam.yaw=lerp(cam.yaw,c[4],s);cam.pitch=lerp(cam.pitch,c[5],s);}
+      const w=W(c[1],c[2]);const s=1-Math.exp(-dt*3);cam.tx=lerp(cam.tx,w[0],s);cam.tz=lerp(cam.tz,w[1],s);cam.dist=Math.exp(lerp(Math.log(cam.dist),Math.log(c[3]*wide()),s));cam.yaw=lerp(cam.yaw,c[4],s);cam.pitch=lerp(cam.pitch,c[5],s);}
   }
   cam.tx=clamp(cam.tx,XMIN,XMAX);cam.tz=clamp(cam.tz,ZMIN,ZMAX);cam.dist=clamp(cam.dist,0.6,MAXDIST);cam.pitch=clamp(cam.pitch,0.1,1.52);
   const ty=heightAt(cam.tx,cam.tz);cam.ty=lerp(cam.ty,ty,1-Math.exp(-dt*6));
@@ -891,7 +894,7 @@ $('#bPlay').onclick=()=>{hideIntro();if(st.idx<0){select(0,true);return;}st.play
 $('#bPrev').onclick=()=>{hideIntro();select(Math.max(0,st.idx-1),st.playing);};
 $('#bNext').onclick=()=>{hideIntro();if(st.idx===EVENTS.length-1)playEnding();else select(st.idx+1,st.playing);};
 const SPEEDS=[1,2,4,0.5];$('#bSpeed').onclick=()=>{const k=(SPEEDS.indexOf(st.speed)+1)%SPEEDS.length;st.speed=SPEEDS[k];$('#bSpeed').textContent='×'+st.speed;};
-$('#bOver').onclick=()=>{userCam=true;flyTo(OVERVIEW,2.2);};
+$('#bOver').onclick=()=>{userCam=true;flyTo(overCam(),2.2);};
 $('#bChron').onclick=()=>{$('#chron').classList.toggle('open');$('#bChron').classList.toggle('on');updTimeline();};
 $('#bDom').onclick=()=>{st.showDom=!st.showDom;$('#bDom').classList.toggle('on',st.showDom);};
 $('#bLab').onclick=()=>{st.showLab=!st.showLab;$('#bLab').classList.toggle('on',st.showLab);};
@@ -902,7 +905,7 @@ addEventListener('keydown',e=>{if(END.on){if(e.key==='Escape')closeEnding();retu
   if(e.code==='Space'){e.preventDefault();$('#bPlay').click();}else if(e.code==='ArrowRight'){$('#bNext').click();}else if(e.code==='ArrowLeft'){$('#bPrev').click();}else if(e.key==='o'||e.key==='O'){$('#bOver').click();}});
 function hideIntro(){$('#intro').style.display='none';}
 $('#bStart').onclick=()=>{hideIntro();select(0,true);};
-$('#bFree').onclick=()=>{hideIntro();flyTo(OVERVIEW,1.5);};
+$('#bFree').onclick=()=>{hideIntro();flyTo(overCam(),1.5);};
 
 // カメラ操作
 const ptrs=new Map();let pinch=null;
@@ -928,7 +931,7 @@ setTimeout(()=>{
   MBOX=meshFromTris(frustumTris(1));MROOF=meshFromTris(frustumTris(0.3));MBASE=meshFromTris(frustumTris(0.82));MCYL=meshFromTris(cylTris(8));MCONE=meshFromTris(cylTris(6,0));
   MOCTA=meshFromTris(octaTris());MBOAT=meshFromTris(boatTris());
   buildTerrain();
-  const w=W(OVERVIEW[0],OVERVIEW[1]);cam.tx=w[0];cam.tz=w[1];cam.dist=OVERVIEW[2];cam.yaw=OVERVIEW[3];cam.pitch=OVERVIEW[4];cam.ty=heightAt(cam.tx,cam.tz);
+  const w=W(OVERVIEW[0],OVERVIEW[1]);cam.tx=w[0];cam.tz=w[1];cam.dist=overCam()[2];cam.yaw=OVERVIEW[3];cam.pitch=OVERVIEW[4];cam.ty=heightAt(cam.tx,cam.tz);
   buildTimeline();
   $('#loadMsg').textContent=`準備完了（地形生成 ${Math.round(performance.now()-t0)}ms）`;
   $('#infoBody').innerHTML=`<div class="era">はじめに</div><h2>${HERO.app}</h2><p>下のタイムラインの点、または「年表」から出来事を選ぶと、カメラがその場所へ飛び、合戦では部隊が動き出します。「▶ 再生」で生涯を順にたどります。</p>

@@ -64,7 +64,8 @@ node build.mjs --check            書き込まず、出力が最新か・デー�
 - `fx`：`fire`（ll,t0,t1,r）、`fence`（pts）、`levee` 土手（pts）、`guns`（pts,t0,t1）、`ring` 包囲（ll,r）、`fort`（ll,name）、`mark`（ll,name）、`flood`（ll,rx,rz,t0,t1）
 - `rain:[開始,終了]`、`steps:[[時刻,字幕],...]`、`sides:[[陣営,名,兵数],...]`、`result`
 - `absent:true` 本人はその場におらず居城にいる / `heroAt:[経,緯]` 本人の居場所を直接指定 / `after:true` 没後
-- `lens:'units'` 本人が合戦の場所から離れているとき、本人の旗より部隊が見えることを優先する
+- 幅600px未満の画面では、カメラの距離が自動で1.6倍になる。`cam` はPCの見え方で決めてよい
+- 本人が合戦の場所から離れているときは、両方が縦に並ぶ向き（`cam` の4つ目）にすると、左右の枠に隠れない
 
 ### 旗印
 
