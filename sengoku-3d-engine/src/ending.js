@@ -5,13 +5,13 @@
 ===================================================================== */
 const END={on:false,T:0,gl:null,scale:1,slow:0};
 // 顔の数値の並び（シェーダの K[] と対応）
-const FP=['jaw','chin','fat','bone','ridge','sock','ny','nh','nw','er','eo','ey','bt','bk','my','mw','lip','mc','mou','goa','wr','sak','kl','km','gr','dirt','blood','scar','bang','nk','stub','sh'];
-const FACE_KEYS=HERO.ending.keys, END_N=FACE_KEYS.length-1, BURN=HERO.ending.finale==='burn';
+const FP=['jaw','chin','fat','bone','ridge','sock','ny','nh','nw','er','eo','ey','bt','bk','my','mw','lip','mc','mou','goa','wr','sak','kl','km','gr','dirt','blood','scar','bang','nk','stub','sh','zen'];
+const FACE_KEYS=HERO.ending.keys.map(k=>({zen:0,...k})), END_N=FACE_KEYS.length-1, BURN=HERO.ending.finale==='burn';
 const END_SEG=3.6, END_H=END_SEG*END_N, END_CLOSE=END_H+6, END_BURN=END_CLOSE+1.8, END_FIN=END_BURN+8.5;
 const FACE_FS=`#version 300 es
 precision highp float;
 //PRE
-out vec4 O; uniform vec2 R; uniform sampler2D pre; uniform float T,K[32],arm,fire,rain,camp,shut,burn,night,fadeIn,yaw; uniform vec3 skin,c1,c2,b1,b2,keyC;
+out vec4 O; uniform vec2 R; uniform sampler2D pre; uniform float T,K[33],arm,fire,rain,camp,shut,burn,night,fadeIn,yaw; uniform vec3 skin,c1,c2,b1,b2,keyC;
 #define jaw K[0]
 #define chin K[1]
 #define fat K[2]
@@ -44,6 +44,7 @@ out vec4 O; uniform vec2 R; uniform sampler2D pre; uniform float T,K[32],arm,fir
 #define nk K[29]
 #define stub K[30]
 #define sh K[31]
+#define zen K[32]
 float h1(float n){return fract(sin(n*91.345)*47453.5453);}
 float h2(vec2 p){vec3 q=fract(vec3(p.xyx)*.1031);q+=dot(q,q.yzx+33.33);return fract((q.x+q.y)*q.z);}
 float h3(vec3 p){p=fract(p*.1031);p+=dot(p,p.zyx+31.32);return fract((p.x+p.y)*p.z);}
@@ -67,7 +68,7 @@ float hairMask(vec3 q){float w=(n2(q.yz*vec2(60.,22.))-.5)*.035+(n2(q.xy*vec2(9.
  float pate=min(mix(.0,.40,sak)-q.x+w,q.z+.30);
  float full=min(side+ .10*ss(.35,.8,q.y),-pate);
  float fringe=max(min(side,1.),q.y-.36+w*.5);
- return mix(full,fringe,ss(.3,.7,bang));}
+ return mix(full,fringe,ss(.3,.7,bang))-1.6*zen;}   // zen=1 で剃髪
 int M;
 float lift(){return .20+(chin+.88)*.75;}   // 肩の高さ（幼いほど首が短い）
 float skinD(vec3 q){
@@ -132,7 +133,7 @@ float map(vec3 p){vec3 q=vec3(abs(p.x),p.yz);
  if(bang>.02){float lk=ell(q-vec3(.625,.02,-.02),vec3(.105,.50,.40)*bang);lk+=(n2(vec2(q.z*40.,q.y*2.))-.5)*.02;hd=smin(hd,lk,.08);
   float fr=max(ell(q-vec3(0,.29,-.09),vec3(.72,.68,.87)),.30+.03*n2(vec2(q.x*30.,2.))-q.y);hd=min(hd,mix(.3,fr,ss(.35,.75,bang)));}
  if(hd<d){d=hd;M=2;}}
- if(p.y>.8){float k=knotD(p);if(k<d){d=k;M=3;}}
+ if(p.y>.8){float k=knotD(p)+.5*zen;if(k<d){d=k;M=3;}}
  if(p.y<-.45){vec3 pc=p-vec3(0,lift(),0);float c=clothD(pc);if(c<d){d=c;M=4;}c=collarD(pc);if(c<d){d=c;M=5;}}
  return d;}
 vec3 nrm(vec3 p,float e){vec3 n=vec3(0);for(int i=min(0,int(T));i<4;i++){vec3 s=.5773*(2.*vec3((((i+3)>>1)&1),((i>>1)&1),(i&1))-1.);vec3 q=p+s*e;float d=map(q);q.x=abs(q.x);d+=.0065*wrinkle(q);n+=s*d;}return normalize(n);}
@@ -187,6 +188,7 @@ void main(){
    alb*=1.-.75*front*ss(.016,.003,abs(f.y-my-mc*1.2*pow(f.x/mw,2.)))*ss(mw+.022,mw-.02,f.x);
    // 月代の剃り跡・無精ひげ
    float pate=ss(.50,.66,q.y)*sak*(1.-ss(.3,.7,bang));alb=mix(alb,alb*vec3(.70,.74,.80),pate*.55);
+   if(zen>.01){float sc=ss(-.02,.07,min(.40+.10*ss(.2,.6,q.y)-q.z-.55*max(0.,.12-q.y),q.y+.30));alb=mix(alb,alb*vec3(.66,.70,.76),zen*sc*(.35+.35*ss(.45,.8,n3(p*130.))));}   // 剃り跡
    float dots=ss(.52,.80,n3(vec3(p.xy*150.,p.z*150.)));
    float bz=front*ss(.10,-.06,length((f-vec2(0,-.66))/vec2(1.25,.85))-.36)*ss(-.24,-.40,f.y);alb=mix(alb,alb*.50,stub*bz*(.35+.65*dots)*.85);
    // 眉

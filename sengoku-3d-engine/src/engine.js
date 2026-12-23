@@ -44,15 +44,15 @@ vec3 fogit(vec3 c, vec3 w){ float d=length(w-uCam); float f=1.0-exp(-pow(d/uFogD
 const vec3 SUN=normalize(vec3(-0.45,0.78,0.42));
 `;
 const TERR_VS=`#version 300 es
-in vec2 aXZ; in float aH; in vec3 aN; in float aL; in float aO;
+in vec2 aXZ; in float aH; in vec3 aN; in float aL; in float aO; in float aF;
 uniform mat4 uVP; uniform float uVE; uniform vec4 uB;
-out vec3 vW; out vec3 vN; out float vH; out float vL; out float vO; out vec2 vUV;
-void main(){ float y=max(aH,0.0)*uVE; vec3 p=vec3(aXZ.x,y,aXZ.y); vW=p; vN=aN; vH=aH; vL=aL; vO=aO;
+out float vF; out vec3 vW; out vec3 vN; out float vH; out float vL; out float vO; out vec2 vUV;
+void main(){ float y=max(aH,0.0)*uVE; vec3 p=vec3(aXZ.x,y,aXZ.y); vW=p; vN=aN; vH=aH; vF=aF; vL=aL; vO=aO;
  vUV=vec2((aXZ.x-uB.x)/uB.z,(aXZ.y-uB.y)/uB.w); gl_Position=uVP*vec4(p,1.0); }`;
 const TERR_FS=`#version 300 es
 precision highp float;
-in vec3 vW; in vec3 vN; in float vH; in float vL; in float vO; in vec2 vUV;
-uniform sampler2D uTex; uniform sampler2D uRiv; uniform vec4 uDom[40]; uniform int uDomN; uniform vec4 uAlly[8]; uniform int uAllyN; uniform float uTime; uniform float uShowDom; uniform float uCamD;
+in float vF; in vec3 vW; in vec3 vN; in float vH; in float vL; in float vO; in vec2 vUV;
+uniform sampler2D uTex; uniform sampler2D uRiv; uniform vec4 uDom[40]; uniform int uDomN; uniform vec4 uAlly[8]; uniform int uAllyN; uniform float uTime; uniform float uShowDom; uniform float uCamD; uniform float uSnow;
 out vec4 o;
 ${COMMON_FS}
 float hash(vec2 p){vec3 q=fract(vec3(p.xyx)*0.1031);q+=dot(q,q.yzx+33.33);return fract((q.x+q.y)*q.z);}
@@ -84,14 +84,14 @@ void main(){
  // 山林：標高と斜面で樹種を変える
  vec3 wood=mix(vec3(0.17,0.29,0.15),vec3(0.30,0.38,0.20),sm);
  wood=mix(wood,vec3(0.36,0.37,0.22),smoothstep(0.7,1.5,h+big*0.4-0.2));
- float forest=clamp(smoothstep(0.05,0.20,h+(big-0.5)*0.10)+hilly,0.0,1.0);
+ float forest=clamp(smoothstep(0.05,0.20,vF+(big-0.5)*0.10)+hilly,0.0,1.0);
  forest=max(forest,smoothstep(0.60,0.66,sm)*0.7*mid);
  vec3 col=mix(grass,wood,forest);
  col*=1.0-0.30*near*forest*vn(vW.xz*22.0);
  // 岩肌と残雪
  vec3 rock=mix(vec3(0.42,0.39,0.34),vec3(0.56,0.53,0.48),sm);
- col=mix(col,rock,smoothstep(1.55,2.15,h+slope*0.5+(sm-0.5)*0.5));
- col=mix(col,vec3(0.94,0.96,0.99),smoothstep(2.15,2.6,h-slope*0.35+(big-0.5)*0.4));
+ col=mix(col,rock,smoothstep(1.55,2.15,h-uSnow+slope*0.5+(sm-0.5)*0.5));
+ col=mix(col,vec3(0.94,0.96,0.99),smoothstep(2.15,2.6,h-uSnow-slope*0.35+(big-0.5)*0.4));
  // 川の砂州
  float sd=texture(uRiv,vUV).r;
  float minw=uCamD*0.0011;
@@ -187,14 +187,15 @@ function fbm(x,y,oct=5){let s=0,a=0.5,f=1;for(let o=0;o<oct;o++){s+=a*vnoise(x*f
 
 function segDist(px,pz,ax,az,bx,bz){const vx=bx-ax,vz=bz-az,wx=px-ax,wz=pz-az;const L=vx*vx+vz*vz;let t=L>0?(wx*vx+wz*vz)/L:0;t=clamp(t,0,1);const dx=wx-vx*t,dz=wz-vz*t;return Math.sqrt(dx*dx+dz*dz);}
 let terrain=null, skirt=null, overTex=null, rivTex=null;
+const HI=!!MAP.highland;   // 盆地の標高が高い地図：川の点を [経,緯,標高km] で持ち、谷底の高さをそこから決める
 /* ---- 川筋：制御点を滑らかにつなぎ、点の間だけ蛇行させる ---- */
 const LAKES=MAP.lakes.map(([a,h])=>{let x0=1e9,x1=-1e9,z0=1e9,z1=-1e9;for(let i=0;i<a.length;i+=2){const w=W(a[i],a[i+1]);x0=Math.min(x0,w[0]);x1=Math.max(x1,w[0]);z0=Math.min(z0,w[1]);z1=Math.max(z1,w[1]);}return {h,x0:x0-3,x1:x1+3,z0:z0-3,z1:z1+3};});
 const lakeH=(x,z)=>{for(const l of LAKES)if(x>l.x0&&x<l.x1&&z>l.z0&&z<l.z1)return l.h;return LAKE;};
-function riverLines(){return MAP.rivers.map(([wd,a,base,cap],ri)=>{const P=[];for(let i=0;i<a.length;i+=2)P.push(W(a[i],a[i+1]));const o=[];
+function riverLines(){return MAP.rivers.map(([wd,a,base,cap],ri)=>{const P=[];for(let i=0;i<a.length;i+=HI?3:2){const w=W(a[i],a[i+1]);if(HI)w.push(a[i+2]);P.push(w);}const o=[];
   for(let i=0;i<P.length-1;i++){const p0=P[Math.max(0,i-1)],p1=P[i],p2=P[i+1],p3=P[Math.min(P.length-1,i+2)];const len=Math.hypot(p2[0]-p1[0],p2[1]-p1[1]),n=Math.max(2,Math.ceil(len/0.25));
     const tx=(p2[0]-p1[0])/len,tz=(p2[1]-p1[1])/len,amp=Math.min(1.7,len*0.09);
     for(let k=0;k<n;k++){const t=k/n,t2=t*t,t3=t2*t;const c=d=>0.5*(2*p1[d]+(p2[d]-p0[d])*t+(2*p0[d]-5*p1[d]+4*p2[d]-p3[d])*t2+(3*p1[d]-p0[d]-3*p2[d]+p3[d])*t3);
-      const q=Math.sin(Math.PI*t)*amp*2.2*fbm(t*len*0.16+ri*17.3,i*5.1+ri,3);o.push([c(0)-tz*q,c(1)+tx*q]);}}
+      const q=Math.sin(Math.PI*t)*amp*2.2*fbm(t*len*0.16+ri*17.3,i*5.1+ri,3);o.push([c(0)-tz*q,c(1)+tx*q]);if(HI)o[o.length-1].push(lerp(p1[2],p2[2],t));}}
   o.push(P[P.length-1]);return {w:wd,pts:o,ri,base:base||0,cap};});}
 /* ---- 浸食：雨水の集まる所ほど深く削れる、という規則で尾根と谷を彫る ----
    h を目標の高さ T へ持ち上げつつ、下流のマスへ向けて流量に応じて削る（陰解法なので安定）。 */
@@ -216,7 +217,16 @@ function erode(h,T,fix,soft,nx,nz,dx,iters){
 function upsample(a,nx,nz){const mx=nx*2-1,mz=nz*2-1,o=new Float32Array(mx*mz);
   for(let j=0;j<mz;j++)for(let i=0;i<mx;i++){const i0=i>>1,j0=j>>1,i1=i0+(i&1),j1=j0+(j&1);o[j*mx+i]=(a[j0*nx+i0]+a[j0*nx+i1]+a[j1*nx+i0]+a[j1*nx+i1])*0.25;}
   return o;}
+// 谷底の高さの面：川の標高・海岸（0m）・湖面を、距離の重みで滑らかにつなぐ（高地の地図だけ）
+function floorField(RL){
+  const S=[];for(const r of RL)for(let i=0;i<r.pts.length;i+=10)S.push(r.pts[i]);
+  for(const p of MAP.land)roughen(p).forEach((q,i)=>{if(i%8===0&&q[0]>XMIN-25&&q[0]<XMAX+25&&q[1]>ZMIN-25&&q[1]<ZMAX+25&&!(MAP.dryEdge||[]).some(e=>q[0]>W(e[0],0)[0]&&q[0]<W(e[1],0)[0]&&q[1]>W(0,e[3])[1]&&q[1]<W(0,e[2])[1]))S.push([q[0],q[1],0]);});
+  for(const [p,h] of MAP.lakes)for(let i=0;i<p.length;i+=2)S.push([...W(p[i],p[i+1]),h]);
+  const c=3,gx=Math.ceil((XMAX-XMIN)/c)+2,gz=Math.ceil((ZMAX-ZMIN)/c)+2,G=new Float32Array(gx*gz);
+  for(let j=0;j<gz;j++)for(let i=0;i<gx;i++){const x=XMIN+i*c,z=ZMIN+j*c;let a=0,b=0;for(const s of S){const dx=s[0]-x,dz=s[1]-z,q=dx*dx+dz*dz+3,w=1/(q*Math.sqrt(q));a+=w*s[2];b+=w;}G[j*gx+i]=a/b;}
+  return (x,z)=>{const u=(x-XMIN)/c,v=(z-ZMIN)/c,i=Math.min(gx-2,Math.floor(u)),j=Math.min(gz-2,Math.floor(v)),p=u-i,q=v-j,k=j*gx+i;return (G[k]*(1-p)+G[k+1]*p)*(1-q)+(G[k+gx]*(1-p)+G[k+gx+1]*p)*q;};}
 function buildTerrain(){
+  const RL=riverLines(),floorAt=HI?floorField(RL):null;
   // 低解像度マスク（高さ用）
   const mc=mkCanvas(NX,NZ),mx=mc.getContext('2d',{willReadFrequently:true});drawLand(mx,NX,NZ);
   const img=mx.getImageData(0,0,NX,NZ).data;const N=NX*NZ;const land=new Float32Array(N),lake=new Float32Array(N);
@@ -227,6 +237,7 @@ function buildTerrain(){
     const m=r[2]*3;return {pts,h:r[1],w:r[2],cone:r[3]==='cone',x0:x0-m,x1:x1+m,z0:z0-m,z1:z1+m};});
   const PL=MAP.plains.map(p=>{const w=W(p[0],p[1]);return {x:w[0],z:w[1],rx:p[2],rz:p[3],fl:p[4],b:p[5]||0};});
   const HL=MAP.hills.map(p=>{const w=W(p[0],p[1]);return {x:w[0],z:w[1],h:p[2],r:p[3]};});
+  const FB=new Float32Array(N);   // 谷底の高さ（高地の地図以外は 0）
   const xz=new Float32Array(N*2),hh=new Float32Array(N),ll=new Float32Array(N);
   const T=new Float32Array(N),fix=new Uint8Array(N),soft=new Float32Array(N),PW=new Float32Array(N),FLR=new Float32Array(N);
   // 1) 目標の高さ（山脈の大きな形）
@@ -239,12 +250,12 @@ function buildTerrain(){
     for(const g of R){ if(x<g.x0||x>g.x1||z<g.z0||z>g.z1) continue; let dm=1e9;
       if(g.pts.length===1){dm=Math.hypot(x-g.pts[0][0],z-g.pts[0][1]);}
       else for(let s=0;s<g.pts.length-1;s++){const dd=segDist(x,z,g.pts[s][0],g.pts[s][1],g.pts[s+1][0],g.pts[s+1][1]);if(dd<dm)dm=dd;}
-      if(g.cone)cone=g.h*Math.pow(Math.max(0,1-dm/g.w),1.6); else r+=g.h*Math.exp(-(dm*dm)/(g.w*g.w)); }
+      if(g.cone)cone=Math.max(cone,g.h*Math.pow(Math.max(0,1-dm/g.w),1.6)); else r+=g.h*Math.exp(-(dm*dm)/(g.w*g.w)); }
     const n=fbm(x*0.045+11,z*0.045-7), n2=fbm(x*0.16+31,z*0.16+17,4), n3=vnoise(x*0.9,z*0.9);
     let h=(0.03+0.21*Iv)*(0.45+1.2*Math.max(0,n+0.2))+0.05*n2+r*(0.80+0.30*n+0.36*n2+0.10*n3);
-    h=Math.max(0,h);
+    h=Math.max(0,h);const fb=HI?floorAt(x,z):0;FB[k]=fb;
     let p=0,fl=0.006;for(const q of PL){const dx=(x-q.x)/q.rx,dz=(z-q.z)/q.rz;const e=dx*dx+dz*dz+n2*0.40;const wgt=1-sstep(0.60,1.20,e);if(wgt>p){p=wgt;fl=q.fl;}}
-    h=h*(1-p*0.95)+p*(fl+0.010*Math.max(0,n2+0.5));
+    h=h*(1-p*0.95)+p*(fl+0.010*Math.max(0,n2+0.5))+fb;fl+=fb;
     for(const q of PL)if(q.b){const e=((x-q.x)/q.rx)**2+((z-q.z)/q.rz)**2;if(e<1.2)h+=q.b*(1-sstep(0.5,1.2,e))*Math.max(0,0.25+fbm(x*0.55+3,z*0.55+8,3)*1.5);}   // 低い丘の連なり
     PW[k]=p;FLR[k]=fl;
     h=Math.max(h*sstep(0.5,0.85,Lv),0.004);
@@ -252,14 +263,17 @@ function buildTerrain(){
     T[k]=h;
   }
   // 2) 主要河川の川床を固定（海や湖から上流へ、だんだん高くなる）
-  const RL=riverLines();const bed=new Map();
+  const bed=new Map();
   for(const rv of RL){const base=rv.base;let d=0,lv=base,prev=null;
     for(let i=rv.pts.length-1;i>=0;i--){const q=rv.pts[i];if(prev)d+=Math.hypot(q[0]-prev[0],q[1]-prev[1]);prev=q;
       const k=Math.round((q[1]-ZMIN)/DZ)*NX+Math.round((q[0]-XMIN)/DX);if(!(k>=0&&k<N)||fix[k])continue;
+      if(HI){bed.set(k,Math.max(0.002,Math.min(bed.has(k)?bed.get(k):9,q[2])));continue;}
       let c=base+0.00025*Math.pow(d,1.6);if(rv.cap!=null)c=Math.min(c,rv.cap);
       lv=Math.max(lv,Math.min(c,T[k]*0.6));bed.set(k,Math.min(bed.has(k)?bed.get(k):9,Math.max(lv,0.002)));}}
   // 川沿いに谷底の平地をつくる
-  {const m=new Float32Array(N);for(const k of bed.keys())m[k]=1;const b=boxBlur(m,NX,NZ,SMALL?1:3,2);for(let k=0;k<N;k++)if(b[k]>0)T[k]*=1-0.88*Math.min(1,b[k]*(SMALL?2.5:6));}
+  if(HI){const m=new Float32Array(N),v=new Float32Array(N);for(const [k,h] of bed){m[k]=1;v[k]=h;}const r=SMALL?2:4,b=boxBlur(m,NX,NZ,r,2),c=boxBlur(v,NX,NZ,r,2);
+    for(let k=0;k<N;k++)if(b[k]>1e-4&&!fix[k]){const f=c[k]/b[k]+0.003;T[k]=Math.max(lerp(T[k],f,0.95*Math.min(1,b[k]*9)),f);}}
+  else{const m=new Float32Array(N);for(const k of bed.keys())m[k]=1;const b=boxBlur(m,NX,NZ,SMALL?1:3,2);for(let k=0;k<N;k++)if(b[k]>0)T[k]*=1-0.88*Math.min(1,b[k]*(SMALL?2.5:6));}
   // 3) 粗い格子から順に浸食をかける
   let H=null,flow=null;
   for(const step of [4,2,1]){const nx=(NX-1)/step+1,nz=(NZ-1)/step+1,M=nx*nz;const t=new Float32Array(M),f=new Uint8Array(M),so=new Float32Array(M),fv=new Float32Array(M);
@@ -274,7 +288,7 @@ function buildTerrain(){
   for(let j=0;j<NZ;j++)for(let i=0;i<NX;i++){const k=j*NX+i,x=xz[k*2],z=xz[k*2+1],Lv=L[k];let h;
     if(Lv<0.5)h=-0.003-(0.5-Lv)*0.3;
     else{h=flow.f[k]===2?H[k]:lerp(H[k],SMO[k],0.45);h=Math.max(h,0.003);
-      for(const q of HL){const ax=x-q.x,az=z-q.z;if(Math.abs(ax)<q.r*3&&Math.abs(az)<q.r*3){const dd=(ax*ax+az*az)*(1+0.75*fbm(x*0.9/q.r+q.x,z*0.9/q.r,3));h=Math.max(h,q.h*Math.exp(-dd/(q.r*q.r))+(FLR[k]>0.05&&PW[k]>0.3?FLR[k]:0.004));}}
+      for(const q of HL){const ax=x-q.x,az=z-q.z;if(Math.abs(ax)<q.r*3&&Math.abs(az)<q.r*3){const dd=(ax*ax+az*az)*(1+0.75*fbm(x*0.9/q.r+q.x,z*0.9/q.r,3));h=Math.max(h,q.h*Math.exp(-dd/(q.r*q.r))+(HI?FB[k]:FLR[k]>0.05&&PW[k]>0.3?FLR[k]:0.004));}}
       if(flow.f[k]!==2)for(const q of PL)if(q.b){const e=((x-q.x)/q.rx)**2+((z-q.z)/q.rz)**2;if(e<1.2)h+=0.075*(1-sstep(0.5,1.2,e))*Math.max(0,fbm(x*0.7+3,z*0.7+8,3)+0.05)*2;}
       if(LW[k]>0.005)h=Math.max(h,(lakeH(x,z)+0.003)*sstep(0.0,0.22,LW[k]));
       if(LK[k]>0.5)h=lakeH(x,z);}
@@ -301,7 +315,7 @@ function buildTerrain(){
   for(let j=0;j<NZ-1;j++)for(let i=0;i<NX-1;i++){const a=j*NX+i,b=a+1,c=a+NX,e=c+1;idx[q++]=a;idx[q++]=c;idx[q++]=b;idx[q++]=b;idx[q++]=c;idx[q++]=e;}
   const vao=gl.createVertexArray();gl.bindVertexArray(vao);
   const bind=(data,loc,size)=>{const b=gl.createBuffer();gl.bindBuffer(gl.ARRAY_BUFFER,b);gl.bufferData(gl.ARRAY_BUFFER,data,gl.STATIC_DRAW);const l=gl.getAttribLocation(P_T.p,loc);gl.enableVertexAttribArray(l);gl.vertexAttribPointer(l,size,gl.FLOAT,false,0,0);};
-  bind(xz,'aXZ',2);bind(hh,'aH',1);bind(nr,'aN',3);bind(ll,'aL',1);bind(ao,'aO',1);
+  bind(xz,'aXZ',2);bind(hh,'aH',1);bind(nr,'aN',3);bind(ll,'aL',1);bind(ao,'aO',1);bind(HI?hh.map((v,k)=>v-FB[k]):hh,'aF',1);
   const ib=gl.createBuffer();gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER,ib);gl.bufferData(gl.ELEMENT_ARRAY_BUFFER,idx,gl.STATIC_DRAW);
   gl.bindVertexArray(null);
   terrain={vao,n:idx.length};
@@ -592,7 +606,7 @@ function render(){
   // 地形
   gl.useProgram(P_T.p);let U=P_T.U;
   gl.uniformMatrix4fv(U.uVP,false,VP);gl.uniform1f(U.uVE,VE);gl.uniform4f(U.uB,XMIN,ZMIN,XMAX-XMIN,ZMAX-ZMIN);
-  gl.uniform3fv(U.uCam,eye);gl.uniform1f(U.uFogD,fogD);gl.uniform3fv(U.uFogC,fogC);gl.uniform1f(U.uTime,st.time);gl.uniform1f(U.uShowDom,st.showDom?1:0);gl.uniform1f(U.uCamD,cam.dist);
+  gl.uniform3fv(U.uCam,eye);gl.uniform1f(U.uFogD,fogD);gl.uniform3fv(U.uFogC,fogC);gl.uniform1f(U.uTime,st.time);gl.uniform1f(U.uShowDom,st.showDom?1:0);gl.uniform1f(U.uCamD,cam.dist);gl.uniform1f(U.uSnow,MAP.snow||0);
   const dA=new Float32Array(160),aA=new Float32Array(32);let nd=0,na=0;
   for(const D of DOM){if(D.a<0.01)continue;if(D[6]){if(na<8){aA.set([D.w[0],D.w[1],D[3],D.a],na*4);na++;}}else if(nd<40){dA.set([D.w[0],D.w[1],D[3],D.a],nd*4);nd++;}}
   gl.uniform4fv(U.uDom,dA);gl.uniform1i(U.uDomN,nd);gl.uniform4fv(U.uAlly,aA);gl.uniform1i(U.uAllyN,na);
@@ -624,6 +638,7 @@ function render(){
         dm(MBOX,mx,y+s*0.42,mz,Math.atan2(b[0]-a[0],b[1]-a[1]),s*0.03,s*0.05,l,WOOD);}}
     else if(fx.type==='ring'){const w=W(...fx.ll);const n=Math.round(clamp(fx.r*2*Math.PI/Math.max(0.05,cam.dist*0.006),24,140));const s=clamp(cam.dist*0.006,0.03,1.2);
       for(let i=0;i<n;i++){const a=i/n*Math.PI*2;const x=w[0]+Math.cos(a)*fx.r,z=w[1]+Math.sin(a)*fx.r;dm(MBOX,x,heightAt(x,z),z,-a,s*0.08,s*0.5,s*0.08,WOOD);}}
+    else if(fx.type==='levee'){for(const q of densify(fx.pts.map(p=>W(...p)),0.05))dm(MBOX,q[0],heightAt(...q)-0.02,q[1],0.5,0.10,0.07,0.10,[0.66,0.58,0.42]);}
     else if(fx.type==='mark'){const w=W(...fx.ll);lab('fx_'+fx.name,fx.name,'struct',w[0],heightAt(...w)+cam.dist*0.01,w[1],48);}
   }}
   if(ev&&ev.units){

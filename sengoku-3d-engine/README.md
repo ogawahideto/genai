@@ -7,13 +7,14 @@
 - `src/` 共通の仕組み。特定の武将の名前は書かない
   - `page.html` 画面の骨組みと見た目 / `engine.js` 地形・城・部隊・年表・操作 / `ending.js` 顔のエンディング / `prelude.js` 小道具
 - `data/` 使い回すデータ
-  - `map-central-japan.js` 地図（岡山あたり〜甲府・駿河） / `castles.js` 城の台帳 / `factions.js` 陣営の名前と色
+  - `map-central-japan.js` 地図（岡山あたり〜甲府・駿河） / `map-koshin.js` 地図（美濃〜江戸、越後〜遠江。信濃の盆地の標高つき） / `castles.js` 城の台帳 / `factions.js` 陣営の名前と色
 - `heroes/` 武将ごとのデータ。1人1ファイル
   - `nobunaga.js` → `../nobunaga-3d-map/index.html`
+  - `shingen.js` → `../shingen-3d-map/index.html`
   - `_sample-shingen.js` 書き方の見本（4場面だけ。公開しない）
 - `build.mjs` 組み立てと検査
 
-**`nobunaga-3d-map/index.html` は自動で作られるので直接編集しない。** 直しても次の組み立てで消える。
+**`nobunaga-3d-map/index.html` と `shingen-3d-map/index.html` は自動で作られるので直接編集しない。** 直しても次の組み立てで消える。
 
 ## 組み立て
 
@@ -57,7 +58,7 @@ node build.mjs --check            書き込まず、出力が最新か・デー�
 - `units:[u(陣営,名,兵数,経路,オプション)]`　経路は `[[時刻,経,緯],...]` か、動かないなら `[[経,緯]]`
   - オプション：`rout` 崩れる時刻、`dead` 討死の時刻、`deadName`、`hideAfter`、`ship`、`iron`、`wide` 横長、`team` 0味方/1敵
 - `route:{pts,side,t0,t1,label}` 移動の線
-- `fx`：`fire`（ll,t0,t1,r）、`fence`（pts）、`guns`（pts,t0,t1）、`ring` 包囲（ll,r）、`fort`（ll,name）、`mark`（ll,name）、`flood`（ll,rx,rz,t0,t1）
+- `fx`：`fire`（ll,t0,t1,r）、`fence`（pts）、`levee` 土手（pts）、`guns`（pts,t0,t1）、`ring` 包囲（ll,r）、`fort`（ll,name）、`mark`（ll,name）、`flood`（ll,rx,rz,t0,t1）
 - `rain:[開始,終了]`、`steps:[[時刻,字幕],...]`、`sides:[[陣営,名,兵数],...]`、`result`
 - `absent:true` 本人はその場におらず居城にいる / `heroAt:[経,緯]` 本人の居場所を直接指定 / `after:true` 没後
 
@@ -73,12 +74,20 @@ node build.mjs --check            書き込まず、出力が最新か・デー�
 - 色 `[赤,緑,青]`：`skin` 肌、`c1` 着物、`c2` 襟と縅、`b1` `b2` 背景の明暗、`key` 主な光
 - 場面 0〜1：`arm` 鎧、`fire` 炎、`rain` 雨、`camp` 背後の旗と槍
 
-剃髪、兜、眼帯はまだ作れない。必要になったら `src/ending.js` に部品を足す。
+出家した人物は `zen:1`（省略すると 0）で剃髪になる。
+兜と眼帯はまだ作れない。必要になったら `src/ending.js` に部品を足す。
 
 ## 地図を広げるとき
 
 `data/map-別名.js` に同じ形の `MAP` を作り、武将ファイルの先頭のコメントに `@map 別名` と書く。
-今の地図は信長の舞台に合わせて作り込んである。北信濃や甲斐などは大まかで、川中島の千曲川・犀川や善光寺平は入っていない。
+`central-japan` は信長の舞台に合わせてあり、北信濃や甲斐は大まか。そちらが舞台なら `koshin` を使う（謙信・北条・勝頼・真田など）。
+地図の外の城は、`shingen.js` の `inMap` のように除く。
+
+標高の高い盆地がある地図は `highland:true` にする。次の点が変わる。
+- 川を `[経,緯,標高km]` の3つ組で書く。谷底と盆地の高さは、川・海岸・湖の標高から自動で決まる
+- `RANGES` と `HILLS`、`PLAINS` の高さは「谷底から」の値になる（`'cone'` の単独峰だけは標高）
+- `snow` 雪線を上げる量km。`dryEdge` 陸地の線のうち、海岸ではなく地図の外で閉じただけの範囲
+
 `grid` は `4で割り切れる数＋1` にし、範囲を広げたら1マス約0.4kmを目安に増やす（重くなるので実機で確かめる）。
 
 ## 共通の仕組みを直したとき
