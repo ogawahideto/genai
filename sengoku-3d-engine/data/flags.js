@@ -12,7 +12,9 @@ const FLAGS={
   akechi:{m:'kikyo',bg:'#8fc4dc',fg:'#ffffff'}, hojo:{m:'uroko',bg:'#f2eee2',fg:'#1c1712'}, murakami:{m:'maruue',bg:'#f2eee2',fg:'#1c1712'},
   ogasawara:{m:'sangaibishi',bg:'#5f4796',fg:'#f4ecd8'}, suwa:{m:'kaji',bg:'#2f746d',fg:'#f4ecd8'}, nagano:{m:'hiogi',bg:'#7a5a30',fg:'#f4ecd8'},
   sanada:{m:'rokumon',bg:'#f2eee2',fg:'#1c1712'}, yamagata:{m:'kikyo',bg:'#1d1a18',fg:'#ffffff'}, baba:{m:'yamamichi',bg:'#f2eee2',fg:'#1c1712'},
-  hashiba:{m:'kiri',bg:'#f2eee2',fg:'#1c1712'}, niwa:{m:'sujikai',bg:'#f2eee2',fg:'#1c1712'}
+  hashiba:{m:'kiri',bg:'#f2eee2',fg:'#1c1712'}, niwa:{m:'sujikai',bg:'#f2eee2',fg:'#1c1712'},
+  hyotan:{m:'hyotan',bg:'#7d1420',fg:'#f3c544'}, shibata:{m:'karigane',bg:'#f2eee2',fg:'#1c1712'}, chosokabe:{m:'katabami',bg:'#f2eee2',fg:'#1c1712'}, shimazu:{m:'juji',bg:'#f2eee2',fg:'#1c1712'},
+  maeda:{m:'umebachi',bg:'#f2eee2',fg:'#1c1712'}, kato:{m:'janome',bg:'#f2eee2',fg:'#1c1712'}, ukita:{t:['児'],bg:'#f2eee2',fg:'#1c1712'}, ishida:{t:['大一大','万大吉'],bg:'#f2eee2',fg:'#1c1712'}, amago:{m:'yotsume',bg:'#f2eee2',fg:'#1c1712'}
 };
 // 自分の旗印を持つ部将。部隊名がこの名で始まるとき（「一番 」などの前置きは可）、陣営の旗の代わりに使う
 const PERSON_FLAGS=[['明智','akechi'],['羽柴','hashiba'],['丹羽長秀','niwa'],['松平元康','tokugawa'],['山県昌景','yamagata'],['馬場信春','baba'],['真田','sanada']];
@@ -50,6 +52,12 @@ const MOTIF=(()=>{
     rokumon(c,f,b){for(const y of [-.36,.36])for(const x of [-.68,0,.68]){disc(c,x,y,.32,f);disc(c,x,y,.23,b);disc(c,x,y,.18,f);c.fillStyle=b;c.fillRect(x-.08,y-.08,.16,.16);}},
     kiri(c,f,b){const lf=(x,y,a,s)=>{c.save();c.translate(x,y);c.rotate(a);c.scale(s,s);c.fillStyle=f;c.beginPath();c.moveTo(0,-.1);c.bezierCurveTo(-.6,-.35,-.75,.25,-.42,.40);c.quadraticCurveTo(-.3,.75,0,1);c.quadraticCurveTo(.3,.75,.42,.40);c.bezierCurveTo(.75,.25,.6,-.35,0,-.1);c.fill();c.strokeStyle=b;c.lineWidth=.05;c.beginPath();c.moveTo(0,0);c.lineTo(0,.85);c.stroke();c.restore();};
       lf(-.18,.08,1.05,.80);lf(.18,.08,-1.05,.80);lf(0,.12,0,.86);for(const [x,n,h] of [[-.5,3,.52],[0,5,.92],[.5,3,.52]])for(let i=0;i<n;i++)disc(c,x+(i%2?.09:-.09)*(i<n-1?1:0),-.08-i*h/n,.105,f);},
+    hyotan(c,f){disc(c,0,.42,.54,f);disc(c,0,-.34,.36,f);poly(c,[[-.24,-.12],[.24,-.12],[.30,.10],[-.30,.10]],f);c.fillStyle=f;c.fillRect(-.10,-.86,.20,.26);c.fillRect(-.17,-.95,.34,.12);},
+    karigane(c,f,b){for(const [x,y,s] of [[-.12,-.42,1],[.12,.46,1]]){c.save();c.translate(x,y);c.strokeStyle=f;c.lineWidth=.20;c.lineCap='round';c.beginPath();c.moveTo(-.80,.26);c.quadraticCurveTo(-.42,-.30,0,.06);c.quadraticCurveTo(.42,-.30,.80,.26);c.stroke();disc(c,0,-.10,.21,f);poly(c,[[.14,-.18],[.40,-.10],[.14,-.01]],f);disc(c,.05,-.14,.05,b);c.restore();}},
+    katabami(c,f,b){const leaf=c=>{c.fillStyle=f;c.beginPath();c.moveTo(0,0);c.bezierCurveTo(-.62,-.30,-.62,-1.02,-.24,-1);c.quadraticCurveTo(-.05,-.98,0,-.80);c.quadraticCurveTo(.05,-.98,.24,-1);c.bezierCurveTo(.62,-1.02,.62,-.30,0,0);c.fill();};const one=c=>{spin(c,3,leaf);disc(c,0,0,.14,b);};at(c,0,0,.34,one);spin(c,6,c=>at(c,0,-.68,.31,one));},
+    juji(c,f){ring(c,0,0,.84,.22,f);c.fillStyle=f;c.fillRect(-.80,-.12,1.6,.24);c.fillRect(-.12,-.80,.24,1.6);},
+    umebachi(c,f){spin(c,5,c=>{disc(c,0,-.62,.31,f);c.fillStyle=f;c.fillRect(-.035,-.36,.07,.30);});disc(c,0,0,.17,f);},
+    janome(c,f,b){disc(c,0,0,.92,f);disc(c,0,0,.46,b);},
     sujikai(c,f){for(const s of [-1,1]){c.save();c.rotate(s*.62);c.fillStyle=f;c.fillRect(-.17,-1.05,.34,2.1);c.restore();}},
     yamamichi(c,f){for(const y of [-.75,.35]){const z=[[-1.6,.35],[-.8,-.25],[0,.35],[.8,-.25],[1.6,.35]];poly(c,[...z.map(p=>[p[0],p[1]+y]),...z.slice().reverse().map(p=>[p[0],p[1]+y+.42])],f);}}
   };
