@@ -1321,6 +1321,16 @@ function heroFlag(dt){let f=null;for(const b of HERO.banner||[])if(b[0]<=dt+1e-6
 function flagUp(tilt){const k=0.5,sy=Math.sin(cam.yaw),cy=Math.cos(cam.yaw),sp=Math.sin(cam.pitch),cp=Math.cos(cam.pitch);let u=[-sp*sy*k,1-k+cp*k,-sp*cy*k];
   if(tilt){const c=Math.cos(tilt),s=Math.sin(tilt);u=[u[0]*c+cy*s,u[1]*c,u[2]*c-sy*s];}const l=Math.hypot(...u);return u.map(v=>v/l);}
 // x,z に竿の長さ len の旗を立て、竿の先の位置を返す
+// 近い旗どうしを左右に離し、後ろの旗も読めるようにする。un._ox は画面の右方向へのずれ(km)
+let flagT=0,unitBoxes=[];
+function spreadFlags(L,hero){const dt=clamp(st.time-flagT,0,5);flagT=st.time;const k=1-Math.exp(-dt*3),rx=Math.cos(cam.yaw),rz=-Math.sin(cam.yaw),B=[];
+  for(const q of L){const u=flagUp(0),y=heightAt(q.x,q.z),a=project(q.x,y,q.z),b=project(q.x+u[0]*q.len,y+u[1]*q.len,q.z+u[2]*q.len),c=project(q.x+rx,y,q.z+rz);if(!a||!b||!c)continue;
+    const h=a[1]-b[1],w=h*0.76/getFlag(q.id,q.hem).r;B.push({q,x:b[0]+w/2,x0:b[0]+w/2,y0:b[1],y1:b[1]+h*0.76,w,px:Math.abs(c[0]-a[0])||1,fix:q.un===hero});}
+  for(let n=0;n<14;n++)for(let i=0;i<B.length;i++)for(let j=i+1;j<B.length;j++){const a=B[i],b=B[j],ov=Math.min(a.y1,b.y1)-Math.max(a.y0,b.y0);if(ov<0.3*Math.min(a.y1-a.y0,b.y1-b.y0))continue;
+    const need=(a.w+b.w)/2*1.04,d=b.x-a.x,g=need-Math.abs(d);if(g<=0)continue;const s=(Math.abs(b.x0-a.x0)>2?b.x0>a.x0:true)?1:-1;
+    if(!a.fix)a.x-=s*g*(b.fix?1:0.5);if(!b.fix)b.x+=s*g*(a.fix?1:0.5);}
+  unitBoxes=B.filter(b=>!b.fix).map(b=>[b.x-b.w/2,b.y0,b.x+b.w/2,b.y1]);
+  for(const b of B)if(!b.fix){const m=b.w*1.5,t=clamp(b.x-b.x0,-m,m)/b.px;b.q.un._ox=b.q.un._ox==null?t:lerp(b.q.un._ox,t,k);}}
 function putFlag(id,x,z,len,hem,fall=0){const u=flagUp(fall*1.1),y=heightAt(x,z);flagQ.push({id,o:[x,y,z],u,len,hem,fall});return [x+u[0]*len,y+u[1]*len,z+u[2]*len];}
 function drawFlags(){
   if(!flagQ.length)return;gl.useProgram(P_B.p);const U=P_B.U;
@@ -1404,18 +1414,23 @@ function flushLabels(){
    フレーム
 ===================================================================== */
 let last=performance.now();
-// 本人の旗が左上の枠や右の説明欄に隠れそうなとき、画面の中心を少しずらす（手で視点を動かしている間は変えない。遠く離れた場所にいるときは追わない）
-const lens={x:0,y:0,n:0,hud:null,info:null};
+// 本人の旗と各隊の旗・札が、左上の枠や説明欄に隠れにくい位置へ画面の中心をずらす（手で視点を動かしている間は変えない）
+const lens={x:0,y:0,wx:0,wy:0,n:0,idx:-1,hud:null,info:null};
 function updLens(dt){
-  if(userCam&&!fly)return;let wx=0,wy=0;
-  if(heroBox&&!fly){
-    if(!lens.hud||lens.n++%20===0){const r=q=>document.querySelector(q).getBoundingClientRect();lens.hud=r('#hud');lens.info=r('#info');}
-    const [a,t,b,d]=heroBox,x0=a-lens.x-30,x1=b-lens.x+30,y0=t-lens.y-34,y1=d-lens.y+30,I=lens.info,side=I.left>vw*0.4,R=side&&I.width?I.left:vw,B=side?vh-120:Math.min(vh-120,I.top-62),H=lens.hud;   // 旗と札が占める範囲（ずらす前）
-    if(x1>R)wx=R-x1;else if(x0<8)wx=8-x0;
-    if(y0<8)wy=8-y0;else if(y1>B)wy=B-y1;
-    if(x0+wx<H.right&&y0+wy<H.bottom){const r=H.right-x0,l=H.bottom-y0;if(r<l&&x1+r<R)wx=r;else if(y1+l<=B)wy=l;}
-    if(Math.abs(wx)>260||Math.abs(wy)>240)wx=wy=0;}
-  const k=1-Math.exp(-dt*2.5);lens.x+=(wx-lens.x)*k;lens.y+=(wy-lens.y)*k;}
+  if(userCam&&!fly)return;
+  if(fly)lens.wx=lens.wy=0;
+  else if(lens.idx!==st.idx||lens.n++%12===0){lens.idx=st.idx;
+    const r=q=>document.querySelector(q).getBoundingClientRect(),H=r('#hud'),I=r('#info'),side=I.left>vw*0.4,R=side&&I.width?I.left:vw,B=side?vh-120:Math.min(vh-120,I.top-62);
+    // 旗と札が占める範囲（ずらす前の座標）と重み
+    const Q=unitBoxes.map(b=>[(b[0]+b[2])/2-80,b[1]-20,(b[0]+b[2])/2+80,b[3]+8,1]);if(heroBox){const m=side?70:30;Q.push([heroBox[0]-m,heroBox[1]-34,heroBox[2]+m,heroBox[3]+44,9]);};
+    for(const q of Q){q[0]-=lens.x;q[2]-=lens.x;q[1]-=lens.y;q[3]-=lens.y;}
+    const cut=(q,x,y)=>{const a=q[0]+x,b=q[1]+y,c=q[2]+x,d=q[3]+y,S=(c-a)*(d-b);let v=Math.max(0,Math.min(c,R)-Math.max(a,0))*Math.max(0,Math.min(d,B)-Math.max(b,0));
+      v-=Math.max(0,Math.min(c,H.right)-Math.max(a,0))*Math.max(0,Math.min(d,H.bottom)-Math.max(b,0));return 1-clamp(v/S,0,1);};
+    const cost=(x,y)=>{let c=(Math.abs(x)+Math.abs(y))*0.0012;for(const q of Q)c+=q[4]*cut(q,x,y);return c;};
+    let bx=lens.wx,by=lens.wy,bc=cost(bx,by)-0.15;   // 少しの差では動かさない
+    for(let x=-260;x<=260;x+=20)for(let y=-240;y<=240;y+=20){const c=cost(x,y);if(c<bc){bc=c;bx=x;by=y;}}
+    lens.wx=bx;lens.wy=by;}
+  const dx=lens.wx-lens.x,dy=lens.wy-lens.y,k=Math.min(1-Math.exp(-dt*2.5),dt*160/(Math.hypot(dx,dy)||1));lens.x+=dx*k;lens.y+=dy*k;}   // 急に動かさない（毎秒160pxまで）
 function update(dt){
   st.time+=dt;updLens(dt);
   const ev=EVENTS[st.idx];
@@ -1480,7 +1495,8 @@ function render(){
       lab('c_'+c.id,castleName(c,dt),'castle'+(isRes?' res':''),c.w[0],y,c.w[1],isRes?95:(c.imp===1?60:40),{id:c.id+ownerAt(c,dt),color:FAC[ownerAt(c,dt)].c,click:()=>showCastle(c)});}}}
   // 合戦の部隊・構造物
   const unitF=clamp(cam.dist/6.5,0.8,40);
-  const ups=[],flagD=clamp(cam.dist,4,300);
+  const curTrack=heroTrack(ev,t);
+  unitBoxes=[];const ups=[],flagD=clamp(cam.dist,4,300);
   const heroUn=ev&&ev.units&&!ev.absent&&!ev.after?ev.units.find(isHeroUnit):null;   // 本人の部隊には、下で本人の旗を立てる
   if(ev&&ev.units){for(const un of ev.units){const p=unitPos(un,t);ups.push(p);}}
   if(ev&&ev.fx){for(const fx of ev.fx){if(fx.t0!=null&&t<fx.t0)continue;
@@ -1498,6 +1514,10 @@ function render(){
     else if(fx.type==='mark'){const w=W(...fx.ll);lab('fx_'+fx.name,fx.name,'struct',w[0],heightAt(...w)+cam.dist*0.01,w[1],48);}
   }}
   if(ev&&ev.units){
+    const flagLen=un=>flagD*(0.066+0.026*Math.min(1,un.troops/8000)),L=[];
+    ev.units.forEach((un,i)=>{const p=ups[i],id=p&&unitFlag(un);if(!id||(un.rout!=null&&t>=un.rout))return;
+      L.push(un===heroUn?{un,x:p.x,z:p.z,id:heroFlag(dt),len:clamp(cam.dist*0.018,0.06,9)*7.4,hem:FAC[un.side].c}:{un,x:p.x,z:p.z,id,len:flagLen(un),hem:FAC[un.side].c});});
+    if(!heroUn&&curTrack&&!ev.absent){const h=curTrack[curTrack.length-1];const q={un:{},x:h[0],z:h[1],id:heroFlag(dt),len:clamp(cam.dist*0.018,0.06,9)*7.4,hem:FAC[HERO.sides[0]].c};L.push(q);spreadFlags(L,q.un);}else spreadFlags(L,heroUn);
     // 敵方向
     const cen=[[0,0,0],[0,0,0],[0,0,0]];ev.units.forEach((un,i)=>{const p=ups[i];if(!p)return;const tm=un.team!=null?un.team:teamOf(un.side);cen[tm][0]+=p.x;cen[tm][1]+=p.z;cen[tm][2]++;});
     ev.units.forEach((un,i)=>{const p=ups[i];if(!p)return;const tm=un.team!=null?un.team:teamOf(un.side);let dir;
@@ -1506,14 +1526,13 @@ function render(){
       un._dir=dir;drawUnit(un,p,dir,unitF,t);
       const routed=un.rout!=null&&t>=un.rout;const S=unitSize(un)*unitF;let tip=[p.x,heightAt(p.x,p.z)+S*0.75,p.z];
       const fall=un.rout!=null?clamp((t-un.rout)/0.08,0,1):0,fid=unitFlag(un);
-      if(fid&&fall<1&&un!==heroUn)tip=putFlag(fid,p.x,p.z,flagD*(0.066+0.026*Math.min(1,un.troops/8000)),FAC[un.side].c,fall);
+      if(fid&&fall<1&&un!==heroUn)tip=putFlag(fid,p.x+(un._ox||0)*Math.cos(cam.yaw),p.z-(un._ox||0)*Math.sin(cam.yaw),flagLen(un),FAC[un.side].c,fall);
       lab('u_'+st.idx+'_'+i,`<b>${un.name}</b><small>${un.troops>=100&&!un.ship?un.troops.toLocaleString()+'人':''}</small>`,'unit'+(routed?' rout':''),...tip,isHeroSide(un.side)?72:70,{id:un.side,color:FAC[un.side].c,base:[p.x,heightAt(p.x,p.z),p.z]});
       if(un.dead!=null&&t>=un.dead){lab('d_'+st.idx+'_'+i,'✖ '+(un.deadName||un.name+' 討死'),'dead',p.x,heightAt(p.x,p.z)+S*1.4,p.z,92);}
     });
   }
   // 主人公の現在地
   let heroPos=null;heroBox=null;
-  const curTrack=heroTrack(ev,t);
   if(curTrack){const to=curTrack[curTrack.length-1];const from=st.heroFrom||to;const k=easeIO(st.heroT);heroPos=[lerp(from[0],to[0],k),lerp(from[1],to[1],k)];
     const dead=ev.units&&ev.units.find(x=>isHeroUnit(x)&&x.dead!=null&&t>=x.dead);
     if(!dead){const s=clamp(cam.dist*0.018,0.06,9);
@@ -1598,7 +1617,7 @@ function updHud(){const e=EVENTS[st.idx];if(!e)return;
 function updPanel(){const e=EVENTS[st.idx];if(!e)return;const ty=TYPES[e.type];
   let h=`<div class="era">${ERAS[e.era]?ERAS[e.era].n:''}　｜　${st.idx+1} / ${EVENTS.length}</div><h2>${e.title}</h2><div class="date">${e.jp}　・　${fmtAge(e)}</div>
   <div class="tags"><span class="tag" style="background:${ty.c};color:#111">${ty.n}</span><span class="tag">${e.place}</span></div>`;
-  if(e.absent)h+=`<div class="absent">このとき${HERO.short}は<b>${e.absentAt}</b>にあり、戦場にはいない（地図上の大きな旗印）。</div>`;
+  if(e.absent)h+=`<div class="absent">このとき${HERO.short}は<b>${e.absentAt}</b>にあり、この場にはいない（地図上の大きな旗印）。</div>`;
   h+=`<p>${e.text}</p>`;
   if(e.sides){h+=`<h3>布陣・兵力</h3><table>`;for(const [s,n,tr] of e.sides)h+=`<tr><td><span class="chip" style="background:${FAC[s].c}"></span>${FAC[s].n}</td><td>${n}</td><td>${tr}</td></tr>`;h+=`</table>`;}
   if(e.result)h+=`<h3>結果と意味</h3><p>${e.result}</p>`;
