@@ -1467,8 +1467,10 @@ const LB=new Map();let labQ=[];
 function lab(key,html,cls,x,y,z,pri,extra){labQ.push({key,html,cls,x,y,z,pri,extra});}
 function project(x,y,z){const m=VP;const cx=m[0]*x+m[4]*y+m[8]*z+m[12],cy=m[1]*x+m[5]*y+m[9]*z+m[13],cw=m[3]*x+m[7]*y+m[11]*z+m[15];
   if(cw<=0.01)return null;return [(cx/cw*0.5+0.5)*vw,(1-(cy/cw*0.5+0.5))*vh];}
+const titleEl=document.querySelector('#hud h1');let titleBox=null,titleVw=-1;
 function flushLabels(){
-  labQ.sort((a,b)=>b.pri-a.pri);const placed=[];const used=new Set();
+  if(titleVw!==vw){titleVw=vw;const r=titleEl.getBoundingClientRect();titleBox=[r.left,r.top,r.right,r.bottom];}   // 題字の下に地名を出さない
+  labQ.sort((a,b)=>b.pri-a.pri);const placed=[titleBox];const used=new Set();
   for(const q of labQ){const p=project(q.x,q.y,q.z);if(!p)continue;if(p[0]<-50||p[0]>vw+50||p[1]<-20||p[1]>vh+20)continue;
     let el=LB.get(q.key);
     if(!el){el=document.createElement('div');LB.set(q.key,el);labRoot.appendChild(el);el._h='';el._c='';}
@@ -1477,7 +1479,9 @@ function flushLabels(){
     if(q.extra&&el._x!==q.extra.id){el._x=q.extra.id;if(q.extra.color)el.style.setProperty('--c',q.extra.color);if(q.extra.title)el.dataset.t=q.extra.title;el.onclick=q.extra.click||null;}
     if(!el._w){el.style.display='block';el._w=el.offsetWidth;el._hh=el.offsetHeight;}
     const center=q.cls.startsWith('pin');
-    const lx=center?p[0]-el._w/2:p[0]-el._w/2, ly=center?p[1]-el._hh/2:p[1]-el._hh-4;
+    const lx=p[0]-el._w/2;let ly=center?p[1]-el._hh/2:p[1]-el._hh-4;
+    // 討死の札は必ず見せる。重なるときは上へ積む
+    if(q.cls==='dead')for(let n=0;n<8;n++){const r=placed.find(r=>lx<r[2]&&lx+el._w>r[0]&&ly<r[3]&&ly+el._hh>r[1]);if(!r)break;ly=r[1]-el._hh-1;}
     if(q.pri<90){let hit=false;for(const r of placed){if(lx<r[2]&&lx+el._w>r[0]&&ly<r[3]&&ly+el._hh>r[1]){hit=true;break;}}if(hit)continue;}
     placed.push([lx-2,ly-1,lx+el._w+2,ly+el._hh+1]);
     el.style.transform=`translate(${lx.toFixed(1)}px,${ly.toFixed(1)}px)`;el.style.display='block';used.add(q.key);}
