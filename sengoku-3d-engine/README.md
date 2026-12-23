@@ -141,7 +141,9 @@ node build-sekigahara.mjs --check   検査だけ
 - `sekigahara/data.js` 隊・場面・地名。時刻は小数の時（8.5＝8時30分）、位置は `[時刻, 経度, 緯度]`
   - 隊の `path` 動き、`eng` 戦う相手と時間、`turn` 寝返り、`rout` 敗走、`dead` 討死、`b` 新説で変わる項目だけ
   - `SCENES.a` が通説、`SCENES.b` が新説
+  - `CUTS` 案内つきの再生中に合戦へ寄る時間帯 `[始, 終, 隊]`。その隊がずっと戦っている時間に置く（検査あり）
 - `sekigahara/app.js` 描画と操作 / `sekigahara/page.html` 画面の骨組み
+  - 合戦：`frontOf` ぶつかる線の位置、`fillMen` 斬り結ぶ兵と倒れた兵、`fillSmoke` 一斉撃ち・土ぼこり・煙、`battleView` 寄る視点、`SND` 音。`eng` から自動で決まるので、隊ごとの設定はいらない
 - `sekigahara/terrain.js` 地形・川・道。`make-terrain.py` で作ったもので、手では直さない
 
 検査では、隊の名前、地図の範囲、時刻の順、時速9kmを超える動き、旗の有無を見る。

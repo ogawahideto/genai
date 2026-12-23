@@ -2,7 +2,7 @@
 import fs from 'node:fs';import path from 'node:path';import vm from 'node:vm';import {fileURLToPath} from 'node:url';
 const H=path.dirname(fileURLToPath(import.meta.url)),rd=f=>fs.readFileSync(path.join(H,f),'utf8').replace(/\r\n/g,'\n').trim();
 const terr=rd('sekigahara/terrain.js'),flags=rd('data/flags.js'),data=rd('sekigahara/data.js'),out=path.join(path.dirname(H),'sekigahara-3d-map','index.html');
-const {UNITS,SCENES,MARKS,PLACES,FLAGS,MOTIF,TERRAIN}=vm.runInNewContext([terr,flags,data].join('\n')+'\n;({UNITS,SCENES,MARKS,PLACES,FLAGS,MOTIF,TERRAIN})');
+const {UNITS,SCENES,MARKS,PLACES,FLAGS,MOTIF,TERRAIN,CUTS}=vm.runInNewContext([terr,flags,data].join('\n')+'\n;({UNITS,SCENES,MARKS,PLACES,FLAGS,MOTIF,TERRAIN,CUTS})');
 const err=[],ids=new Set(UNITS.map(u=>u.id)),[x0,x1,y0,y1]=TERRAIN.core.b;
 if(ids.size!==UNITS.length)err.push('部隊の id が重複');
 for(const u of UNITS){for(const [th,v] of [['通説',u],['新説',{...u,...u.b}]]){const a=`${u.n}（${th}）`;
@@ -11,6 +11,7 @@ for(const u of UNITS){for(const [th,v] of [['通説',u],['新説',{...u,...u.b}]
   if(!u.fl.startsWith('t:')&&!FLAGS[u.fl])err.push(`${u.n}: 旗 ${u.fl} がない`);for(const k of ['n','side','tr','place','txt'])if(!u[k])err.push(`${u.id}: ${k} がない`);}
 for(const k of Object.keys(FLAGS))if(FLAGS[k].m&&!MOTIF[FLAGS[k].m])err.push(`旗 ${k} の紋がない`);
 for(const k of 'ab')SCENES[k].forEach((s,i)=>{if(i&&s.t<=SCENES[k][i-1].t)err.push(`場面「${s.ti}」の時刻`);});
+for(const th of 'ab')for(const [t0,t1,id] of CUTS[th]){const u=UNITS.find(u=>u.id===id),E=u&&((th==='b'&&u.b&&u.b.eng)||u.eng)||[];if(!E.some(e=>e[0]<=t0&&e[1]>=t1))err.push(`寄る時間帯 ${th} ${t0} ${id}: その間ずっと戦ってはいない`);}
 if(err.length){err.forEach(e=>console.error('  誤り '+e));process.exit(1);}
 const doc=`<!DOCTYPE html>
 <!--
