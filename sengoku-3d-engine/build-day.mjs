@@ -11,8 +11,8 @@ const names=process.argv.slice(2).filter(a=>!a.startsWith('--')),CHECK=process.a
 for(const n of names)if(!APPS[n]){console.error('知らない名前 '+n);process.exit(1);}
 for(const app of names.length?names:Object.keys(APPS))build(app,APPS[app]);process.exit(bad);
 function build(app,A){
-const terr=rd(app+'/terrain.js'),flags=rd('data/flags.js'),data=rd(app+'/data.js'),out=path.join(path.dirname(H),app+'-3d-map','index.html');
-const {UNITS,SCENES,MARKS,PLACES,FLAGS,MOTIF,TERRAIN,CUTS,DAY,EAST,WEST}=vm.runInNewContext([terr,flags,data].join('\n')+'\n;({UNITS,SCENES,MARKS,PLACES,FLAGS,MOTIF,TERRAIN,CUTS,DAY,EAST,WEST})');
+const terr=rd(app+'/terrain.js'),flags=rd('data/flags.js'),data=rd(app+'/data.js')+'\n\n'+rd(app+'/voice.js'),out=path.join(path.dirname(H),app+'-3d-map','index.html');
+const {UNITS,SCENES,VOICE,MARKS,PLACES,FLAGS,MOTIF,TERRAIN,CUTS,DAY,EAST,WEST}=vm.runInNewContext([terr,flags,data].join('\n')+'\n;({UNITS,SCENES,VOICE,MARKS,PLACES,FLAGS,MOTIF,TERRAIN,CUTS,DAY,EAST,WEST})');
 const err=[],ids=new Set(UNITS.map(u=>u.id)),[x0,x1,y0,y1]=app==='sekigahara'?TERRAIN.core.b:TERRAIN.far.b;
 if(ids.size!==UNITS.length)err.push('部隊の id が重複');
 for(const u of UNITS){for(const [th,v] of [[DAY.th[0],u],[DAY.th[1],{...u,...u.b}]]){const a=`${u.n}（${th}）`;
@@ -21,6 +21,7 @@ for(const u of UNITS){for(const [th,v] of [[DAY.th[0],u],[DAY.th[1],{...u,...u.b
   if(!u.fl.startsWith('t:')&&!FLAGS[u.fl])err.push(`${u.n}: 旗 ${u.fl} がない`);for(const k of ['n','side','tr','place','txt'])if(!u[k])err.push(`${u.id}: ${k} がない`);}
 for(const k of Object.keys(FLAGS))if(FLAGS[k].m&&!MOTIF[FLAGS[k].m])err.push(`旗 ${k} の紋がない`);
 for(const k of 'ab')SCENES[k].forEach((s,i)=>{if(i&&s.t<=SCENES[k][i-1].t)err.push(`場面「${s.ti}」の時刻`);});
+for(const k of 'ab'){if(VOICE[k].length!==SCENES[k].length)err.push(`語り ${k}: ${VOICE[k].length}本、場面は${SCENES[k].length}`);VOICE[k].forEach((v,i)=>{if(v.length>95)err.push(`語り ${k}${i+1}: ${v.length}字。95字までにする`);});}
 for(const th of 'ab')for(const [t0,t1,id] of CUTS[th]){const u=UNITS.find(u=>u.id===id),E=u&&((th==='b'&&u.b&&u.b.eng)||u.eng)||[];if(!E.some(e=>e[0]<=t0&&e[1]>=t1))err.push(`寄る時間帯 ${th} ${t0} ${id}: その間ずっと戦ってはいない`);}
 if(err.length){err.forEach(e=>console.error('  誤り '+e));bad=1;return;}
 const doc=`<!DOCTYPE html>

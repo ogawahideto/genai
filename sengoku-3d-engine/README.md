@@ -139,7 +139,7 @@ node build-day.mjs okehazama           一つだけ組み立て
 node build-day.mjs --check             検査だけ
 ```
 
-`day/` が共通の仕組み、`sekigahara/` と `okehazama/` がそれぞれの中身。新しい合戦は、`data.js`・`card.html`・`terrain.js` を入れたフォルダを作り、`build-day.mjs` の `APPS` に題名などを足す。`day/` を直したら、両方を組み立てて見比べる。
+`day/` が共通の仕組み、`sekigahara/` と `okehazama/` がそれぞれの中身。新しい合戦は、`data.js`・`voice.js`・`card.html`・`terrain.js` を入れたフォルダを作り、`build-day.mjs` の `APPS` に題名などを足す。`day/` を直したら、両方を組み立てて見比べる。
 
 - `○○/data.js` 隊・場面・地名。時刻は小数の時（8.5＝8時30分）、位置は `[時刻, 経度, 緯度]`
   - 隊の `path` 動き、`eng` 戦う相手と時間、`turn` 寝返り、`rout` 敗走、`dead` 討死、`b` 新説で変わる項目だけ
@@ -150,6 +150,9 @@ node build-day.mjs --check             検査だけ
   - `sun` 太陽の赤緯と南中の時刻、`fog rain wet cloud` 天気、`tide` 潮の高さ（m。あると海を描く）、`ground` 森になる高さと田の有無、`paddy` 谷の田、`tree clear` 木を植える条件と空ける場所
   - `build` 城・砦・社、`guns` 鉄砲の多さ、`arrows` 矢、`hud` 左上の表示、`look` 武将の目の向き、`where` 居場所の名
   - 隊の `grow` 兵のふえ方、`min` 騎馬で必ず描く数、場面の `fo` 追いかける隊
+- `○○/voice.js` 語りの文。`SCENES` と同じ数・同じ順で、1場面95字まで（検査あり）。画面の説明とは別に持ち、短くまとめ、読み間違えやすい名前はかなで書く。場面の文を直したら、こちらも見直す
+  - 声はブラウザの読み上げ（Web Speech API）。端末の日本語の声から、自然な声を優先して選ぶ。日本語の声がなければ「語り」のボタンは押せず、文字だけで進む
+  - ×1以下では、読み終わるまで時計をゆるめて次の場面を待つ。×2以上では待たずに次の語りへ移る。声の知らせが来ない端末では、一定の時間で待つのをやめる
 - `day/app.js` 描画と操作 / `day/page.html` 画面の骨組み / `○○/card.html` はじめの案内
   - 合戦：`frontOf` ぶつかる線の位置、`fillMen` 斬り結ぶ兵と倒れた兵、`fillSmoke` 一斉撃ち・土ぼこり・煙、`battleView` 寄る視点、`SND` 音。`eng` から自動で決まるので、隊ごとの設定はいらない
 - `○○/terrain.js` 地形・川・道。`make-terrain.py` で作ったもので、手では直さない
