@@ -15,7 +15,8 @@ const FACE_RGB='skin c1 c2 b1 b2 key'.split(' ');
 
 function load(id){
   const hero=read(`heroes/${id}.js`), map=(hero.match(/@map\s+([\w-]+)/)||[])[1]||'central-japan';
-  const data=[read('src/prelude.js'),read(`data/map-${map}.js`),read('data/factions.js'),read('data/flags.js'),read('data/castles.js'),hero];
+  const mapSrc=read(`data/map-${map}.js`),base=(mapSrc.match(/@base\s+([\w-]+)/)||[])[1];   // @base 別名：その地図を MAP_BASE として読み込み、違う所だけ書く
+  const data=[read('src/prelude.js'),...(base?[read(`data/map-${base}.js`).replace('const MAP=','const MAP_BASE=')]:[]),mapSrc,read('data/factions.js'),read('data/flags.js'),read('data/castles.js'),hero];
   const {MAP,HERO,FLAGS,MOTIF,PERSON_FLAGS}=vm.runInNewContext(data.join('\n')+'\n;({MAP,HERO,FLAGS,MOTIF,PERSON_FLAGS})',{},{filename:id});
   return {data,MAP,HERO,FLAGS,MOTIF,PERSON_FLAGS};
 }

@@ -14,7 +14,8 @@ const FLAGS={
   sanada:{m:'rokumon',bg:'#f2eee2',fg:'#1c1712'}, yamagata:{m:'kikyo',bg:'#1d1a18',fg:'#ffffff'}, baba:{m:'yamamichi',bg:'#f2eee2',fg:'#1c1712'},
   hashiba:{m:'kiri',bg:'#f2eee2',fg:'#1c1712'}, niwa:{m:'sujikai',bg:'#f2eee2',fg:'#1c1712'},
   hyotan:{m:'hyotan',bg:'#7d1420',fg:'#f3c544'}, shibata:{m:'karigane',bg:'#f2eee2',fg:'#1c1712'}, chosokabe:{m:'katabami',bg:'#f2eee2',fg:'#1c1712'}, shimazu:{m:'juji',bg:'#f2eee2',fg:'#1c1712'},
-  maeda:{m:'umebachi',bg:'#f2eee2',fg:'#1c1712'}, kato:{m:'janome',bg:'#f2eee2',fg:'#1c1712'}, ukita:{t:['児'],bg:'#f2eee2',fg:'#1c1712'}, ishida:{t:['大一大','万大吉'],bg:'#f2eee2',fg:'#1c1712'}, amago:{m:'yotsume',bg:'#f2eee2',fg:'#1c1712'}
+  maeda:{m:'umebachi',bg:'#f2eee2',fg:'#1c1712'}, kato:{m:'janome',bg:'#f2eee2',fg:'#1c1712'}, ukita:{t:['児'],bg:'#f2eee2',fg:'#1c1712'}, ishida:{t:['大一大','万大吉'],bg:'#f2eee2',fg:'#1c1712'}, amago:{m:'yotsume',bg:'#f2eee2',fg:'#1c1712'},
+  onri:{t:['厭離穢土','欣求浄土'],bg:'#f2eee2',fg:'#1c1712'}, ii:{t:['井'],bg:'#b3231c',fg:'#f3c544'}, sakakibara:{t:['無'],bg:'#1d1a18',fg:'#f4ecd8'}, honda:{t:['本'],bg:'#f2eee2',fg:'#1c1712'}
 };
 // 自分の旗印を持つ部将。部隊名がこの名で始まるとき（「一番 」などの前置きは可）、陣営の旗の代わりに使う
 const PERSON_FLAGS=[['明智','akechi'],['羽柴','hashiba'],['丹羽長秀','niwa'],['松平元康','tokugawa'],['山県昌景','yamagata'],['馬場信春','baba'],['真田','sanada']];

@@ -7,15 +7,16 @@
 - `src/` 共通の仕組み。特定の武将の名前は書かない
   - `page.html` 画面の骨組みと見た目 / `engine.js` 地形・城・部隊・年表・操作 / `ending.js` 顔のエンディング / `prelude.js` 小道具
 - `data/` 使い回すデータ
-  - `map-central-japan.js` 地図（岡山あたり〜甲府・駿河） / `map-koshin.js` 地図（美濃〜江戸、越後〜遠江。信濃の盆地の標高つき） / `map-japan-west.js` 地図（九州〜関東・会津。近畿・東海・山陽は細かく、遠方は粗い） / `castles.js` 城の台帳 / `factions.js` 陣営の名前と色 / `flags.js` 旗印の図柄
+  - `map-central-japan.js` 地図（岡山あたり〜甲府・駿河） / `map-koshin.js` 地図（美濃〜江戸、越後〜遠江。信濃の盆地の標高つき） / `map-japan-west.js` 地図（九州〜関東・会津。近畿・東海・山陽は細かく、遠方は粗い） / `map-japan-east.js` 東を犬吠埼・磐城まで広げ、近畿〜関東を細かくしたもの / `castles.js` 城の台帳 / `factions.js` 陣営の名前と色 / `flags.js` 旗印の図柄
 - `heroes/` 武将ごとのデータ。1人1ファイル
   - `nobunaga.js` → `../nobunaga-3d-map/index.html`
   - `shingen.js` → `../shingen-3d-map/index.html`
   - `hideyoshi.js` → `../hideyoshi-3d-map/index.html`
+  - `ieyasu.js` → `../ieyasu-3d-map/index.html`
   - `_sample-shingen.js` 書き方の見本（4場面だけ。公開しない）
 - `build.mjs` 組み立てと検査
 
-**`nobunaga-3d-map`・`shingen-3d-map`・`hideyoshi-3d-map` の `index.html` は自動で作られるので直接編集しない。** 直しても次の組み立てで消える。
+**`nobunaga-3d-map`・`shingen-3d-map`・`hideyoshi-3d-map`・`ieyasu-3d-map` の `index.html` は自動で作られるので直接編集しない。** 直しても次の組み立てで消える。
 
 ## 組み立て
 
@@ -59,7 +60,7 @@ node build.mjs --check            書き込まず、出力が最新か・デー�
 - `cam:[経,緯,距離km,向き,仰角]`、または `camKeys:[[時刻,経,緯,距離,向き,仰角],...]`
 - `dur` 秒数。時刻はすべて 0〜1（その場面の始まり〜終わり）
 - `units:[u(陣営,名,兵数,経路,オプション)]`　経路は `[[時刻,経,緯],...]` か、動かないなら `[[経,緯]]`
-  - オプション：`rout` 崩れる時刻、`dead` 討死の時刻、`deadName`、`hideAfter`、`ship`、`iron`、`wide` 横長、`team` 0味方/1敵、`flag` 旗印（`FLAGS` の名。`false` なら立てない）
+  - オプション：`rout` 崩れる時刻、`dead` 討死の時刻、`deadName`、`hideAfter` その時刻で消える（本人の部隊なら、旗は次の本人の部隊へ移る。陸から舟への乗り換えなど）、`ship`、`iron`、`wide` 横長、`team` 0味方/1敵、`flag` 旗印（`FLAGS` の名。`false` なら立てない）
 - `route:{pts,side,t0,t1,label}` 移動の線
 - `fx`：`fire`（ll,t0,t1,r）、`fence`（pts）、`levee` 土手（pts）、`guns`（pts,t0,t1）、`ring` 包囲（ll,r）、`fort`（ll,name）、`mark`（ll,name）、`flood`（ll,rx,rz,t0,t1）
 - `rain:[開始,終了]`、`steps:[[時刻,字幕],...]`、`sides:[[陣営,名,兵数],...]`、`result`
@@ -104,6 +105,8 @@ node build.mjs --check            書き込まず、出力が最新か・デー�
 - `snow` 雪線を上げる量km。`dryEdge` 陸地の線のうち、海岸ではなく地図の外で閉じただけの範囲
 
 `grid` は `4で割り切れる数＋1` にし、範囲を広げたら1マス約0.4kmを目安に増やす（重くなるので実機で確かめる）。
+
+ほかの地図と範囲や細かさだけが違うときは、先頭に `@base 別名` と書いて `const MAP={...MAP_BASE,違う項目}` とする（`map-japan-east` が例）。
 
 範囲がとても広い地図は `warp` で格子の細かさを場所ごとに変える（`map-japan-west` が例）。
 `warp:{lon:[[ここまでの経度, 粗さ],...], lat:[[ここまでの緯度, 粗さ],...]}`。経度は西から、緯度は北から並べ、最後は地図の端にそろえる。粗さは比で、小さいほど細かい。

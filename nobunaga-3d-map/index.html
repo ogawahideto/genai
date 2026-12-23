@@ -395,7 +395,8 @@ const FLAGS={
   sanada:{m:'rokumon',bg:'#f2eee2',fg:'#1c1712'}, yamagata:{m:'kikyo',bg:'#1d1a18',fg:'#ffffff'}, baba:{m:'yamamichi',bg:'#f2eee2',fg:'#1c1712'},
   hashiba:{m:'kiri',bg:'#f2eee2',fg:'#1c1712'}, niwa:{m:'sujikai',bg:'#f2eee2',fg:'#1c1712'},
   hyotan:{m:'hyotan',bg:'#7d1420',fg:'#f3c544'}, shibata:{m:'karigane',bg:'#f2eee2',fg:'#1c1712'}, chosokabe:{m:'katabami',bg:'#f2eee2',fg:'#1c1712'}, shimazu:{m:'juji',bg:'#f2eee2',fg:'#1c1712'},
-  maeda:{m:'umebachi',bg:'#f2eee2',fg:'#1c1712'}, kato:{m:'janome',bg:'#f2eee2',fg:'#1c1712'}, ukita:{t:['児'],bg:'#f2eee2',fg:'#1c1712'}, ishida:{t:['大一大','万大吉'],bg:'#f2eee2',fg:'#1c1712'}, amago:{m:'yotsume',bg:'#f2eee2',fg:'#1c1712'}
+  maeda:{m:'umebachi',bg:'#f2eee2',fg:'#1c1712'}, kato:{m:'janome',bg:'#f2eee2',fg:'#1c1712'}, ukita:{t:['児'],bg:'#f2eee2',fg:'#1c1712'}, ishida:{t:['大一大','万大吉'],bg:'#f2eee2',fg:'#1c1712'}, amago:{m:'yotsume',bg:'#f2eee2',fg:'#1c1712'},
+  onri:{t:['厭離穢土','欣求浄土'],bg:'#f2eee2',fg:'#1c1712'}, ii:{t:['井'],bg:'#b3231c',fg:'#f3c544'}, sakakibara:{t:['無'],bg:'#1d1a18',fg:'#f4ecd8'}, honda:{t:['本'],bg:'#f2eee2',fg:'#1c1712'}
 };
 // 自分の旗印を持つ部将。部隊名がこの名で始まるとき（「一番 」などの前置きは可）、陣営の旗の代わりに使う
 const PERSON_FLAGS=[['明智','akechi'],['羽柴','hashiba'],['丹羽長秀','niwa'],['松平元康','tokugawa'],['山県昌景','yamagata'],['馬場信春','baba'],['真田','sanada']];
@@ -1461,11 +1462,14 @@ function unitPos(un,t){const p=un.path;if(t<p[0][0]-1e-6)return null;if(un.hideA
   const w=W(lon,lat);return {x:w[0],z:w[1],dx:dl*KX,dz:-dt*KZ,mv,seg:i};}
 // 主人公本人の足取り（その出来事の中で t までに通った点の列）
 const isHeroUnit=x=>isHeroSide(x.side)&&HERO.names.some(n=>x.name.includes(n));
+// 本人の部隊。hideAfter で消えたら、次の本人の部隊に乗り換える（陸から舟へ、など）
+function heroUnits(e,t){const a=e.units?e.units.filter(isHeroUnit):[];let i=0;while(i<a.length-1&&a[i].hideAfter!=null&&t>a[i].hideAfter)i++;return a.slice(0,i+1);}
 function heroTrack(e,t){
   if(!e||!e.heroW)return null;
   if(e.absent)return [e.heroW];
-  const un=e.units&&e.units.find(isHeroUnit);
-  if(un){const P=un.path.map(q=>W(q[1],q[2]));if(t<un.path[0][0])return [P[0]];
+  const us=heroUnits(e,t),un=us.pop();
+  if(un){if(us.length){const p=unitPos(un,t);return us.flatMap(u=>u.path.map(q=>W(q[1],q[2]))).concat(p?un.path.slice(0,p.seg+1).map(q=>W(q[1],q[2])).concat([[p.x,p.z]]):[]);}
+    const P=un.path.map(q=>W(q[1],q[2]));if(t<un.path[0][0])return [P[0]];
     const p=unitPos(un,Math.min(t,un.hideAfter!=null?un.hideAfter:1));if(!p)return P;return P.slice(0,p.seg+1).concat([[p.x,p.z]]);}
   const r=e.route;
   if(r&&isHeroSide(r.side)){const P=r.pts.map(q=>W(...q));const k=clamp((t-(r.t0||0))/((r.t1||1)-(r.t0||0)),0,1);return partial(P,k);}
@@ -1717,7 +1721,7 @@ function render(){
   const unitF=clamp(cam.dist/6.5,0.8,40);
   const curTrack=heroTrack(ev,t);
   unitBoxes=[];const ups=[],flagD=clamp(cam.dist,4,300);
-  const heroUn=ev&&ev.units&&!ev.absent&&!ev.after?ev.units.find(isHeroUnit):null;   // 本人の部隊には、下で本人の旗を立てる
+  const heroUn=ev&&ev.units&&!ev.absent&&!ev.after?heroUnits(ev,t).pop():null;   // 本人の部隊には、下で本人の旗を立てる
   if(ev&&ev.units){for(const un of ev.units){const p=unitPos(un,t);ups.push(p);}}
   if(ev&&ev.fx){for(const fx of ev.fx){if(fx.t0!=null&&t<fx.t0)continue;
     if(fx.type==='fort'){const w=W(...fx.ll);const y=heightAt(...w);const s=clamp(cam.dist*0.008,0.08,3);

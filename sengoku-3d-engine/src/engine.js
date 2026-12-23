@@ -466,11 +466,14 @@ function unitPos(un,t){const p=un.path;if(t<p[0][0]-1e-6)return null;if(un.hideA
   const w=W(lon,lat);return {x:w[0],z:w[1],dx:dl*KX,dz:-dt*KZ,mv,seg:i};}
 // 主人公本人の足取り（その出来事の中で t までに通った点の列）
 const isHeroUnit=x=>isHeroSide(x.side)&&HERO.names.some(n=>x.name.includes(n));
+// 本人の部隊。hideAfter で消えたら、次の本人の部隊に乗り換える（陸から舟へ、など）
+function heroUnits(e,t){const a=e.units?e.units.filter(isHeroUnit):[];let i=0;while(i<a.length-1&&a[i].hideAfter!=null&&t>a[i].hideAfter)i++;return a.slice(0,i+1);}
 function heroTrack(e,t){
   if(!e||!e.heroW)return null;
   if(e.absent)return [e.heroW];
-  const un=e.units&&e.units.find(isHeroUnit);
-  if(un){const P=un.path.map(q=>W(q[1],q[2]));if(t<un.path[0][0])return [P[0]];
+  const us=heroUnits(e,t),un=us.pop();
+  if(un){if(us.length){const p=unitPos(un,t);return us.flatMap(u=>u.path.map(q=>W(q[1],q[2]))).concat(p?un.path.slice(0,p.seg+1).map(q=>W(q[1],q[2])).concat([[p.x,p.z]]):[]);}
+    const P=un.path.map(q=>W(q[1],q[2]));if(t<un.path[0][0])return [P[0]];
     const p=unitPos(un,Math.min(t,un.hideAfter!=null?un.hideAfter:1));if(!p)return P;return P.slice(0,p.seg+1).concat([[p.x,p.z]]);}
   const r=e.route;
   if(r&&isHeroSide(r.side)){const P=r.pts.map(q=>W(...q));const k=clamp((t-(r.t0||0))/((r.t1||1)-(r.t0||0)),0,1);return partial(P,k);}
@@ -722,7 +725,7 @@ function render(){
   const unitF=clamp(cam.dist/6.5,0.8,40);
   const curTrack=heroTrack(ev,t);
   unitBoxes=[];const ups=[],flagD=clamp(cam.dist,4,300);
-  const heroUn=ev&&ev.units&&!ev.absent&&!ev.after?ev.units.find(isHeroUnit):null;   // 本人の部隊には、下で本人の旗を立てる
+  const heroUn=ev&&ev.units&&!ev.absent&&!ev.after?heroUnits(ev,t).pop():null;   // 本人の部隊には、下で本人の旗を立てる
   if(ev&&ev.units){for(const un of ev.units){const p=unitPos(un,t);ups.push(p);}}
   if(ev&&ev.fx){for(const fx of ev.fx){if(fx.t0!=null&&t<fx.t0)continue;
     if(fx.type==='fort'){const w=W(...fx.ll);const y=heightAt(...w);const s=clamp(cam.dist*0.008,0.08,3);
