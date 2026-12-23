@@ -7,7 +7,7 @@
 - `src/` 共通の仕組み。特定の武将の名前は書かない
   - `page.html` 画面の骨組みと見た目 / `engine.js` 地形・城・部隊・年表・操作 / `ending.js` 顔のエンディング / `prelude.js` 小道具
 - `data/` 使い回すデータ
-  - `map-central-japan.js` 地図（岡山あたり〜甲府・駿河） / `map-koshin.js` 地図（美濃〜江戸、越後〜遠江。信濃の盆地の標高つき） / `castles.js` 城の台帳 / `factions.js` 陣営の名前と色
+  - `map-central-japan.js` 地図（岡山あたり〜甲府・駿河） / `map-koshin.js` 地図（美濃〜江戸、越後〜遠江。信濃の盆地の標高つき） / `castles.js` 城の台帳 / `factions.js` 陣営の名前と色 / `flags.js` 旗印の図柄
 - `heroes/` 武将ごとのデータ。1人1ファイル
   - `nobunaga.js` → `../nobunaga-3d-map/index.html`
   - `shingen.js` → `../shingen-3d-map/index.html`
@@ -43,6 +43,7 @@ node build.mjs --check            書き込まず、出力が最新か・デー�
 - `names` この名を含む部隊を本人とみなし、金の印が付いて動く。改名した人は並べる
 - `born` 誕生日。年齢はここから計算
 - `factions` 陣営の上書き。**主人公の家は `{c:HERO_GOLD}`** にする
+- `banner` 本人の旗印 `[[年, FLAGS の名],...]`（省略可）。最初の年より前と、省略したときは家の旗
 - `castles` 城。台帳をそのまま使うなら `CASTLE_BOOK`。1534年より前から始まる人は `castlesFrom(年)`（1534年時点の城主を仮にさかのぼらせるだけなので、違う城は書き直す）。足りない城は配列に足す
 - `domains` `[名称, 経, 緯, 半径km, 開始年, 終了年, 同盟なら1]`。自家は40件、同盟は8件まで
 - `places` 地名ラベルの追加（省略可） / `overview` 全体表示のカメラ（省略可）
@@ -56,11 +57,20 @@ node build.mjs --check            書き込まず、出力が最新か・デー�
 - `cam:[経,緯,距離km,向き,仰角]`、または `camKeys:[[時刻,経,緯,距離,向き,仰角],...]`
 - `dur` 秒数。時刻はすべて 0〜1（その場面の始まり〜終わり）
 - `units:[u(陣営,名,兵数,経路,オプション)]`　経路は `[[時刻,経,緯],...]` か、動かないなら `[[経,緯]]`
-  - オプション：`rout` 崩れる時刻、`dead` 討死の時刻、`deadName`、`hideAfter`、`ship`、`iron`、`wide` 横長、`team` 0味方/1敵
+  - オプション：`rout` 崩れる時刻、`dead` 討死の時刻、`deadName`、`hideAfter`、`ship`、`iron`、`wide` 横長、`team` 0味方/1敵、`flag` 旗印（`FLAGS` の名。`false` なら立てない）
 - `route:{pts,side,t0,t1,label}` 移動の線
 - `fx`：`fire`（ll,t0,t1,r）、`fence`（pts）、`levee` 土手（pts）、`guns`（pts,t0,t1）、`ring` 包囲（ll,r）、`fort`（ll,name）、`mark`（ll,name）、`flood`（ll,rx,rz,t0,t1）
 - `rain:[開始,終了]`、`steps:[[時刻,字幕],...]`、`sides:[[陣営,名,兵数],...]`、`result`
 - `absent:true` 本人はその場におらず居城にいる / `heroAt:[経,緯]` 本人の居場所を直接指定 / `after:true` 没後
+
+### 旗印
+
+本人の位置には大きな旗印、各部隊には家の旗が自動で立つ。図柄は `data/flags.js`。
+
+- 部隊の旗は、`flag` の指定 → 部将の旗 `PERSON_FLAGS`（明智の桔梗など） → 陣営と同じ名の `FLAGS` → 無地、の順に決まる
+- 旗を足すには `FLAGS` に1行書く。紋は `m:'紋の名'`、文字の旗は `t:['毘']` のように書く。新しい紋は `MOTIF` に描く関数を足す
+- 縁の色は陣営の色になる。布の色は、当時の色が分からないものが多く、見分けやすさで決めている
+- 本人の旗が左上の枠や説明欄に隠れそうなときは、画面が自動で少しずれる（`src/engine.js` の `updLens`）
 
 ### 顔の数値
 

@@ -15,13 +15,13 @@ const FACE_RGB='skin c1 c2 b1 b2 key'.split(' ');
 
 function load(id){
   const hero=read(`heroes/${id}.js`), map=(hero.match(/@map\s+([\w-]+)/)||[])[1]||'central-japan';
-  const data=[read('src/prelude.js'),read(`data/map-${map}.js`),read('data/factions.js'),read('data/castles.js'),hero];
-  const {MAP,HERO}=vm.runInNewContext(data.join('\n')+'\n;({MAP,HERO})',{},{filename:id});
-  return {data,MAP,HERO};
+  const data=[read('src/prelude.js'),read(`data/map-${map}.js`),read('data/factions.js'),read('data/flags.js'),read('data/castles.js'),hero];
+  const {MAP,HERO,FLAGS,MOTIF,PERSON_FLAGS}=vm.runInNewContext(data.join('\n')+'\n;({MAP,HERO,FLAGS,MOTIF,PERSON_FLAGS})',{},{filename:id});
+  return {data,MAP,HERO,FLAGS,MOTIF,PERSON_FLAGS};
 }
 
 // データの誤りを、画面を開く前に見つける
-function validate({MAP,HERO:H}){
+function validate({MAP,HERO:H,FLAGS,MOTIF,PERSON_FLAGS}){
   const err=[],warn=[],[x0,x1]=MAP.bounds.lon,[y0,y1]=MAP.bounds.lat;
   const need=(o,ks,at)=>ks.forEach(k=>o?.[k]==null&&err.push(`${at}: ${k} がない`));
   need(H,['out','name','short','house','born','sides','names','pageTitle','app','subtitle','introTitle','intro','start','timeline','factions','legend','castles','residences','domains','eras','events','ending','doc'],'HERO');
@@ -31,6 +31,9 @@ function validate({MAP,HERO:H}){
   const inside=(r,x,y)=>{let c=false;for(let i=0,j=r.length-2;i<r.length;j=i,i+=2)if((r[i+1]>y)!==(r[j+1]>y)&&x<(r[j]-r[i])*(y-r[i+1])/(r[j+1]-r[i+1])+r[i])c=!c;return c;};
   const dry=(lo,la,at)=>{if(pos(lo,la,at)&&!MAP.land.some(r=>inside(r,lo,la)))warn.push(`${at}: [${lo},${la}] は海の上かもしれない（海岸線は概略）`);};
   [...H.sides,...(H.allies||[]),...H.legend.map(l=>l[0])].forEach(s=>fac(s,'HERO'));
+  const flag=(f,at)=>{if(f&&!FLAGS[f])err.push(`${at}: 旗印 '${f}' が FLAGS にない`);};
+  Object.entries(FLAGS).forEach(([k,f])=>{if(f.m&&!MOTIF[f.m])err.push(`旗印 ${k}: 紋 '${f.m}' が MOTIF にない`);});
+  PERSON_FLAGS.forEach(q=>flag(q[1],`部将の旗 ${q[0]}`));(H.banner||[]).forEach((b,i)=>{flag(b[1],'banner');if(i&&b[0]<H.banner[i-1][0])err.push('banner が年の順でない');});
   const ids=new Set();
   for(const c of H.castles){const at=`城 ${c.id}`;if(ids.has(c.id))err.push(`${at}: id が重複`);ids.add(c.id);dry(...c.ll,at);c.own.forEach((o,i)=>{fac(o[1],at);if(i&&o[0]<c.own[i-1][0])err.push(`${at}: own が年の順でない`);});}
   H.residences.forEach((r,i)=>{const c=H.castles.find(c=>c.id===r[1]);if(!c)err.push(`居城 ${r[1]}: castles にない`);else if(c.own[0][0]>r[0]+1e-6||(c.to&&c.to<r[0]))err.push(`居城 ${r[1]}: ${r[0]} 年には城が表示されない（own / to を確認）`);if(i&&r[0]<H.residences[i-1][0])err.push('residences が年の順でない');});
@@ -41,7 +44,7 @@ function validate({MAP,HERO:H}){
     if(!types.includes(e.type))err.push(`${at}: type '${e.type}' は使えない`);if(i&&e.date<H.events[i-1].date)err.push(`${at}: 前の出来事より日付が古い`);
     if(e.date<H.timeline[0]||e.date>H.timeline[1])err.push(`${at}: timeline の外`);if(!H.eras.some(x=>e.date>=x.a&&e.date<x.b))err.push(`${at}: どの章にも入らない`);
     if(e.loc)pos(...e.loc,at);(e.sides||[]).forEach(s=>fac(s[0],at));if(e.route){fac(e.route.side,at);e.route.pts.forEach(p=>pos(...p,at+' route'));}
-    (e.units||[]).forEach(n=>{const a=`${at} ${n.name}`;fac(n.side,a);n.path.forEach((p,k)=>{(n.ship?pos:dry)(p[1],p[2],a);if(k&&p[0]<n.path[k-1][0])err.push(`${a}: 経路の時刻が戻っている`);});});
+    (e.units||[]).forEach(n=>{const a=`${at} ${n.name}`;fac(n.side,a);flag(n.flag,a);n.path.forEach((p,k)=>{(n.ship?pos:dry)(p[1],p[2],a);if(k&&p[0]<n.path[k-1][0])err.push(`${a}: 経路の時刻が戻っている`);});});
     (e.fx||[]).forEach(f=>{if(f.ll)pos(...f.ll,at+' fx');(f.pts||[]).forEach(p=>pos(...p,at+' fx'));});
     (e.steps||[]).forEach((s,k)=>{if(k&&s[0]<e.steps[k-1][0])err.push(`${at}: steps の時刻が戻っている`);});});
   need(H.ending,['keys','finale','years','note'],'ending');

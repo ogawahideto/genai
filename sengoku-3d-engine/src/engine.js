@@ -491,12 +491,57 @@ function drawUnit(un,ps,dir,f,t){
     const nb=cols;for(let c=0;c<nb;c++){const ox=(c-(nb-1)/2)*Wd/nb,oz=-Dp*0.75;const o=rot(ox,oz,dir);const bx=ps.x+o[0],bz=ps.z+o[1];const by=heightAt(bx,bz);
       const hp=S*0.42*(1-routA);dm(MBOX,bx,by,bz,dir,S*0.012,hp,S*0.012,DARK);
       const sw=Math.sin(st.time*3+c)*0.08;dm(MBOX,bx+Math.cos(dir)*S*0.035,by+hp*0.55,bz-Math.sin(dir)*S*0.035,dir+sw,S*0.06,hp*0.42,S*0.008,ban,0.25);}
-    // 馬印
+    // 馬印（旗印を立てない部隊だけ）
+    if(unitFlag(un))return y0;
     const o=rot(0,-Dp*0.2,dir);const bx=ps.x+o[0],bz=ps.z+o[1];const by=heightAt(bx,bz);
     dm(MBOX,bx,by,bz,dir,S*0.016,S*0.6,S*0.016,DARK);dm(MOCTA,bx,by+S*0.6,bz,st.time,S*0.09,S*0.09,S*0.09,isHeroSide(un.side)?GOLDC:ban,0.5);
   }
   return y0;
 }
+
+/* ---- 旗印（図柄は data/flags.js） ---- */
+const P_B=prog(`#version 300 es
+in vec2 aQ; uniform mat4 uVP; uniform vec3 uO,uR,uL; uniform vec4 uD; uniform float uT; out vec2 vQ; out vec3 vW; out float vS;
+void main(){ vQ=aQ; float a=aQ.x*3.4-uT*3.0+aQ.y*1.6+uD.w, k=uD.w<0.0?0.0:aQ.x;   // uD: 幅, 上端, 丈, 揺れの位相（負なら竿）
+ vec3 p=uO+uR*((k==0.0&&uD.w<0.0?aQ.x-0.5:aQ.x)*uD.x)+uL*(uD.y-aQ.y*uD.z)+cross(uR,uL)*sin(a)*k*uD.x*0.16;
+ vS=1.0-cos(a)*k*0.16; vW=p; gl_Position=uVP*vec4(p,1.0); }`,`#version 300 es
+precision highp float;
+in vec2 vQ; in vec3 vW; in float vS; uniform sampler2D uTex; uniform vec3 uHem; uniform float uG,uAs; uniform int uPole; out vec4 o;
+${COMMON_FS}
+void main(){ if(uPole==1){o=vec4(fogit(uHem,vW),1.0);return;}
+ vec3 c=texture(uTex,vQ).rgb; float e=min(min(vQ.x,1.0-vQ.x),min(vQ.y,1.0-vQ.y)*uAs);
+ c=mix(uHem,c,smoothstep(0.055,0.085,e)); c=mix(c,vec3(dot(c,vec3(0.33))),uG); o=vec4(fogit(c*vS,vW),1.0); }`);
+const flagTex={};let flagVao=null,flagQ=[];
+function getFlag(id,plain){const key=id+(FLAGS[id].bg?'':plain);if(flagTex[key])return flagTex[key];
+  const F=FLAGS[id],r=F.r||(F.t&&F.t[0].length>2||F.n>1?2.9:1.9),h=384,w=Math.round(h/r),c=mkCanvas(w,h),x=c.getContext('2d'),fg=F.fg||'#1c1712',bg=F.bg||plain;
+  x.fillStyle=bg;x.fillRect(0,0,w,h);
+  if(F.m){const n=F.n||1,R=Math.min(w*0.39,h/n*0.43);for(let i=0;i<n;i++){x.save();x.translate(w/2,h*(n>1?0.04+0.92*(i+0.5)/n:0.47));x.scale(R,R);MOTIF[F.m](x,fg,bg);x.restore();}}
+  if(F.t){x.fillStyle=fg;x.textAlign='center';x.textBaseline='middle';F.t.forEach((s,i)=>{const cw=w*0.84/F.t.length,sz=Math.min(cw*(F.t.length>1?0.98:0.90),h*0.92/s.length);x.font=`700 ${sz}px ${FLAG_FONT}`;
+    [...s].forEach((q,j)=>x.fillText(q,w*0.92-cw*(i+0.5),s.length>1?h*0.04+h*0.92*(j+0.5)/s.length:h*0.45));});}
+  const t=gl.createTexture();gl.activeTexture(gl.TEXTURE0);gl.bindTexture(gl.TEXTURE_2D,t);gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA,gl.RGBA,gl.UNSIGNED_BYTE,c);gl.generateMipmap(gl.TEXTURE_2D);
+  for(const [a,b] of [[gl.TEXTURE_MIN_FILTER,gl.LINEAR_MIPMAP_LINEAR],[gl.TEXTURE_MAG_FILTER,gl.LINEAR],[gl.TEXTURE_WRAP_S,gl.CLAMP_TO_EDGE],[gl.TEXTURE_WRAP_T,gl.CLAMP_TO_EDGE]])gl.texParameteri(gl.TEXTURE_2D,a,b);
+  return flagTex[key]={t,r};}
+// 部隊の旗：個別の指定 → 部将の旗 → 陣営の旗 → 無地。flag:false なら立てない
+function unitFlag(un){if(un._fl!==undefined)return un._fl;let f=un.flag;
+  if(f==null){const n=un.name.replace(/^\S+ (?=\S)/,m=>/^[一二三四五]番 $/.test(m)?'':m),q=PERSON_FLAGS.find(q=>n.startsWith(q[0]));f=q?q[1]:(FLAGS[un.side]?un.side:'plain');}
+  return un._fl=f;}
+function heroFlag(dt){let f=null;for(const b of HERO.banner||[])if(b[0]<=dt+1e-6)f=b[1];return f||(FLAGS[HERO.sides[0]]?HERO.sides[0]:'plain');}
+// 旗はいつもこちらを向き、見下ろしても読めるように竿を少し奥へ寝かせる
+function flagUp(tilt){const k=0.5,sy=Math.sin(cam.yaw),cy=Math.cos(cam.yaw),sp=Math.sin(cam.pitch),cp=Math.cos(cam.pitch);let u=[-sp*sy*k,1-k+cp*k,-sp*cy*k];
+  if(tilt){const c=Math.cos(tilt),s=Math.sin(tilt);u=[u[0]*c+cy*s,u[1]*c,u[2]*c-sy*s];}const l=Math.hypot(...u);return u.map(v=>v/l);}
+// x,z に竿の長さ len の旗を立て、竿の先の位置を返す
+function putFlag(id,x,z,len,hem,fall=0){const u=flagUp(fall*1.1),y=heightAt(x,z);flagQ.push({id,o:[x,y,z],u,len,hem,fall});return [x+u[0]*len,y+u[1]*len,z+u[2]*len];}
+function drawFlags(){
+  if(!flagQ.length)return;gl.useProgram(P_B.p);const U=P_B.U;
+  if(!flagVao){const v=[],a=8,b=4;for(let i=0;i<a;i++)for(let j=0;j<b;j++){const p=(m,n)=>v.push(m/a,n/b);p(i,j);p(i,j+1);p(i+1,j);p(i+1,j);p(i,j+1);p(i+1,j+1);}
+    flagVao=gl.createVertexArray();gl.bindVertexArray(flagVao);gl.bindBuffer(gl.ARRAY_BUFFER,gl.createBuffer());gl.bufferData(gl.ARRAY_BUFFER,new Float32Array(v),gl.STATIC_DRAW);const l=gl.getAttribLocation(P_B.p,'aQ');gl.enableVertexAttribArray(l);gl.vertexAttribPointer(l,2,gl.FLOAT,false,0,0);}
+  gl.uniformMatrix4fv(U.uVP,false,VP);gl.uniform3fv(U.uCam,eye);gl.uniform1f(U.uFogD,cam.dist*7+260);gl.uniform3f(U.uFogC,0.80,0.85,0.88);gl.uniform1f(U.uT,st.time);gl.uniform1i(U.uTex,0);
+  gl.uniform3f(U.uR,Math.cos(cam.yaw),0,-Math.sin(cam.yaw));
+  const F=flagQ.map((q,i)=>({...q,g:getFlag(q.id,q.hem),i}));gl.activeTexture(gl.TEXTURE0);gl.bindVertexArray(flagVao);
+  for(const q of F){const h=q.len*0.76;gl.uniform3fv(U.uO,q.o);gl.uniform3fv(U.uL,q.u);
+    gl.uniform1i(U.uPole,1);gl.uniform3fv(U.uHem,DARK);gl.uniform4f(U.uD,q.len*0.028,q.len,q.len,-1);gl.drawArrays(gl.TRIANGLES,0,192);
+    gl.uniform1i(U.uPole,0);gl.uniform3fv(U.uHem,rgb(q.hem));gl.uniform1f(U.uG,q.fall*0.7);gl.uniform1f(U.uAs,q.g.r);gl.bindTexture(gl.TEXTURE_2D,q.g.t);gl.uniform4f(U.uD,h/q.g.r,q.len*0.98,h,q.i*1.7);gl.drawArrays(gl.TRIANGLES,0,192);}
+  flagQ=[];}
 
 /* ---- 動的な平面ジオメトリ（矢印・帯・水面） ---- */
 const FL={pos:[],col:[]};
@@ -540,10 +585,12 @@ const LB=new Map();let labQ=[];
 function lab(key,html,cls,x,y,z,pri,extra){labQ.push({key,html,cls,x,y,z,pri,extra});}
 function project(x,y,z){const m=VP;const cx=m[0]*x+m[4]*y+m[8]*z+m[12],cy=m[1]*x+m[5]*y+m[9]*z+m[13],cw=m[3]*x+m[7]*y+m[11]*z+m[15];
   if(cw<=0.01)return null;return [(cx/cw*0.5+0.5)*vw,(1-(cy/cw*0.5+0.5))*vh];}
-const titleEl=document.querySelector('#hud h1');let titleBox=null,titleVw=-1;
+const titleEl=document.querySelector('#hud h1');let titleBox=null,titleVw=-1,heroBox=null;
 function flushLabels(){
   if(titleVw!==vw){titleVw=vw;const r=titleEl.getBoundingClientRect();titleBox=[r.left,r.top,r.right,r.bottom];}   // 題字の下に地名を出さない
-  labQ.sort((a,b)=>b.pri-a.pri);const placed=[titleBox];const used=new Set();
+  labQ.sort((a,b)=>b.pri-a.pri);const placed=[titleBox];
+  if(heroBox)placed.push(heroBox);   // 本人の旗を札で隠さない
+  const used=new Set();
   for(const q of labQ){const p=project(q.x,q.y,q.z);if(!p)continue;if(p[0]<-50||p[0]>vw+50||p[1]<-20||p[1]>vh+20)continue;
     let el=LB.get(q.key);
     if(!el){el=document.createElement('div');LB.set(q.key,el);labRoot.appendChild(el);el._h='';el._c='';}
@@ -552,10 +599,11 @@ function flushLabels(){
     if(q.extra&&el._x!==q.extra.id){el._x=q.extra.id;if(q.extra.color)el.style.setProperty('--c',q.extra.color);if(q.extra.title)el.dataset.t=q.extra.title;el.onclick=q.extra.click||null;}
     if(!el._w){el.style.display='block';el._w=el.offsetWidth;el._hh=el.offsetHeight;}
     const center=q.cls.startsWith('pin');
-    const lx=p[0]-el._w/2;let ly=center?p[1]-el._hh/2:p[1]-el._hh-4;
+    let lx=p[0]-el._w/2,ly=center?p[1]-el._hh/2:p[1]-el._hh-4;
     // 討死の札は必ず見せる。重なるときは上へ積む
-    if(q.cls==='dead')for(let n=0;n<8;n++){const r=placed.find(r=>lx<r[2]&&lx+el._w>r[0]&&ly<r[3]&&ly+el._hh>r[1]);if(!r)break;ly=r[1]-el._hh-1;}
-    if(q.pri<90){let hit=false;for(const r of placed){if(lx<r[2]&&lx+el._w>r[0]&&ly<r[3]&&ly+el._hh>r[1]){hit=true;break;}}if(hit)continue;}
+    if(q.cls==='dead')for(let n=0;n<8;n++){const r=placed.find(r=>r!==heroBox&&lx<r[2]&&lx+el._w>r[0]&&ly<r[3]&&ly+el._hh>r[1]);if(!r)break;ly=r[1]-el._hh-1;}
+    if(q.pri<90){const free=()=>!placed.some(r=>lx<r[2]&&lx+el._w>r[0]&&ly<r[3]&&ly+el._hh>r[1]);
+      if(!free()){const b=q.extra&&q.extra.base&&project(...q.extra.base);if(!b)continue;lx=b[0]-el._w/2;ly=b[1]+10;if(!free())continue;}}   // 部隊の札は、ふさがっていれば足元へ
     placed.push([lx-2,ly-1,lx+el._w+2,ly+el._hh+1]);
     el.style.transform=`translate(${lx.toFixed(1)}px,${ly.toFixed(1)}px)`;el.style.display='block';used.add(q.key);}
   for(const [k,el] of LB){if(!used.has(k)&&el.style.display!=='none')el.style.display='none';}
@@ -565,8 +613,20 @@ function flushLabels(){
    フレーム
 ===================================================================== */
 let last=performance.now();
+// 本人の旗が左上の枠や右の説明欄に隠れそうなとき、画面の中心を少しずらす（手で視点を動かしている間は変えない。遠く離れた場所にいるときは追わない）
+const lens={x:0,y:0,n:0,hud:null,info:null};
+function updLens(dt){
+  if(userCam&&!fly)return;let wx=0,wy=0;
+  if(heroBox&&!fly){
+    if(!lens.hud||lens.n++%20===0){const r=q=>document.querySelector(q).getBoundingClientRect();lens.hud=r('#hud');lens.info=r('#info');}
+    const [a,t,b,d]=heroBox,x0=a-lens.x-30,x1=b-lens.x+30,y0=t-lens.y-34,y1=d-lens.y+30,I=lens.info,side=I.left>vw*0.4,R=side&&I.width?I.left:vw,B=side?vh-120:Math.min(vh-120,I.top-62),H=lens.hud;   // 旗と札が占める範囲（ずらす前）
+    if(x1>R)wx=R-x1;else if(x0<8)wx=8-x0;
+    if(y0<8)wy=8-y0;else if(y1>B)wy=B-y1;
+    if(x0+wx<H.right&&y0+wy<H.bottom){const r=H.right-x0,l=H.bottom-y0;if(r<l&&x1+r<R)wx=r;else if(y1+l<=B)wy=l;}
+    if(Math.abs(wx)>260||Math.abs(wy)>240)wx=wy=0;}
+  const k=1-Math.exp(-dt*2.5);lens.x+=(wx-lens.x)*k;lens.y+=(wy-lens.y)*k;}
 function update(dt){
-  st.time+=dt;
+  st.time+=dt;updLens(dt);
   const ev=EVENTS[st.idx];
   if(fly){fly.t+=dt/fly.dur;const k=easeIO(Math.min(1,fly.t));const a=fly.from,b=fly.to;
     cam.tx=lerp(a.tx,b.tx,k);cam.tz=lerp(a.tz,b.tz,k);cam.yaw=lerp(a.yaw,b.yaw,k);cam.pitch=lerp(a.pitch,b.pitch,k);
@@ -603,7 +663,7 @@ function render(){
   gl.viewport(0,0,W2,H2);gl.clearColor(0,0,0,0);gl.clear(gl.COLOR_BUFFER_BIT|gl.DEPTH_BUFFER_BIT);
   const cp=Math.cos(cam.pitch);eye=[cam.tx+cam.dist*cp*Math.sin(cam.yaw),cam.ty+cam.dist*Math.sin(cam.pitch),cam.tz+cam.dist*cp*Math.cos(cam.yaw)];
   const minY=heightAt(eye[0],eye[2])+0.08;if(eye[1]<minY)eye[1]=minY;
-  const P=persp(0.78,vw/vh,Math.max(0.02,cam.dist*0.02),cam.dist*10+700);const V=lookAt(eye,[cam.tx,cam.ty,cam.tz],[0,1,0]);VP=mul(P,V);
+  const P=persp(0.78,vw/vh,Math.max(0.02,cam.dist*0.02),cam.dist*10+700);P[8]-=lens.x/vw*2;P[9]+=lens.y/vh*2;const V=lookAt(eye,[cam.tx,cam.ty,cam.tz],[0,1,0]);VP=mul(P,V);
   const fogD=cam.dist*7+260, fogC=[0.80,0.85,0.88];
   gl.enable(gl.DEPTH_TEST);gl.disable(gl.BLEND);gl.depthMask(true);gl.enable(gl.CULL_FACE);gl.cullFace(gl.BACK);
   const ev=EVENTS[st.idx];const dt=ev?ev.date:HERO.start;const t=st.phase;
@@ -629,7 +689,8 @@ function render(){
       lab('c_'+c.id,castleName(c,dt),'castle'+(isRes?' res':''),c.w[0],y,c.w[1],isRes?95:(c.imp===1?60:40),{id:c.id+ownerAt(c,dt),color:FAC[ownerAt(c,dt)].c,click:()=>showCastle(c)});}}}
   // 合戦の部隊・構造物
   const unitF=clamp(cam.dist/6.5,0.8,40);
-  const ups=[];
+  const ups=[],flagD=clamp(cam.dist,4,300);
+  const heroUn=ev&&ev.units&&!ev.absent&&!ev.after?ev.units.find(isHeroUnit):null;   // 本人の部隊には、下で本人の旗を立てる
   if(ev&&ev.units){for(const un of ev.units){const p=unitPos(un,t);ups.push(p);}}
   if(ev&&ev.fx){for(const fx of ev.fx){if(fx.t0!=null&&t<fx.t0)continue;
     if(fx.type==='fort'){const w=W(...fx.ll);const y=heightAt(...w);const s=clamp(cam.dist*0.008,0.08,3);
@@ -652,23 +713,27 @@ function render(){
       if(p.mv)dir=Math.atan2(p.dx,p.dz);
       else{const o=cen[tm===0?1:0];if(o[2]){dir=Math.atan2(o[0]/o[2]-p.x,o[1]/o[2]-p.z);}else if(p.dx||p.dz)dir=Math.atan2(p.dx,p.dz);else dir=0;}
       un._dir=dir;drawUnit(un,p,dir,unitF,t);
-      const routed=un.rout!=null&&t>=un.rout;const S=unitSize(un)*unitF;
-      lab('u_'+st.idx+'_'+i,`<b>${un.name}</b><small>${un.troops>=100&&!un.ship?un.troops.toLocaleString()+'人':''}</small>`,'unit'+(routed?' rout':''),p.x,heightAt(p.x,p.z)+S*0.75,p.z,isHeroSide(un.side)?72:70,{id:un.side,color:FAC[un.side].c});
+      const routed=un.rout!=null&&t>=un.rout;const S=unitSize(un)*unitF;let tip=[p.x,heightAt(p.x,p.z)+S*0.75,p.z];
+      const fall=un.rout!=null?clamp((t-un.rout)/0.08,0,1):0,fid=unitFlag(un);
+      if(fid&&fall<1&&un!==heroUn)tip=putFlag(fid,p.x,p.z,flagD*(0.066+0.026*Math.min(1,un.troops/8000)),FAC[un.side].c,fall);
+      lab('u_'+st.idx+'_'+i,`<b>${un.name}</b><small>${un.troops>=100&&!un.ship?un.troops.toLocaleString()+'人':''}</small>`,'unit'+(routed?' rout':''),...tip,isHeroSide(un.side)?72:70,{id:un.side,color:FAC[un.side].c,base:[p.x,heightAt(p.x,p.z),p.z]});
       if(un.dead!=null&&t>=un.dead){lab('d_'+st.idx+'_'+i,'✖ '+(un.deadName||un.name+' 討死'),'dead',p.x,heightAt(p.x,p.z)+S*1.4,p.z,92);}
     });
   }
   // 主人公の現在地
-  let heroPos=null;
+  let heroPos=null;heroBox=null;
   const curTrack=heroTrack(ev,t);
   if(curTrack){const to=curTrack[curTrack.length-1];const from=st.heroFrom||to;const k=easeIO(st.heroT);heroPos=[lerp(from[0],to[0],k),lerp(from[1],to[1],k)];
     const dead=ev.units&&ev.units.find(x=>isHeroUnit(x)&&x.dead!=null&&t>=x.dead);
-    if(!dead){const s=clamp(cam.dist*0.018,0.06,9);const y0=heightAt(heroPos[0],heroPos[1]),y=y0+s*2.2;
-      // 地面の輪と支柱で、真下の一点が現在地だと分かるようにする
+    if(!dead){const s=clamp(cam.dist*0.018,0.06,9);
+      // 地面の輪と竿で、真下の一点が現在地だと分かるようにする
       for(let i=0;i<20;i++){const a=i/20*Math.PI*2,rx=heroPos[0]+Math.cos(a)*s*0.8,rz=heroPos[1]+Math.sin(a)*s*0.8;dm(MBOX,rx,heightAt(rx,rz),rz,-a,s*0.1,s*0.1,s*0.27,GOLDC,0.7);}
-      dm(MCYL,heroPos[0],y0,heroPos[1],0,s*0.09,s*2.25,s*0.09,GOLDC,0.7);
-      dm(MOCTA,heroPos[0],y,heroPos[1],st.time*1.2,s*0.7,s*1.0,s*0.7,GOLDC,0.55);
-      const age=Math.floor(ev.date-BORN);lab('hero',`${HERO.short} ${age}歳${ev.absent&&!fly?'（'+ev.absentAt+'）':''}`,'hero',heroPos[0],y+s*1.2,heroPos[1],99);}
+      const tip=putFlag(heroFlag(dt),heroPos[0],heroPos[1],s*7.4,FAC[HERO.sides[0]].c);
+      {const a=project(...tip),b=project(heroPos[0],heightAt(...heroPos),heroPos[1]);if(a&&b){const h=(b[1]-a[1])*0.76;heroBox=[a[0]-3,a[1],a[0]+h/1.9,a[1]+h];}}
+      dm(MOCTA,tip[0],tip[1]-s*0.1,tip[2],st.time*1.2,s*0.42,s*0.6,s*0.42,GOLDC,0.55);
+      const age=Math.floor(ev.date-BORN);lab('hero',`${HERO.short} ${age}歳${ev.absent&&!fly?'（'+ev.absentAt+'）':''}`,'hero',tip[0],tip[1]+s*0.5,tip[2],99);}
   }
+  drawFlags();gl.useProgram(P_O.p);U=P_O.U;
   // ---- 半透明パス ----
   gl.enable(gl.BLEND);gl.blendFunc(gl.SRC_ALPHA,gl.ONE_MINUS_SRC_ALPHA);gl.depthMask(false);
   // 炎・硝煙
@@ -742,12 +807,12 @@ function updHud(){const e=EVENTS[st.idx];if(!e)return;
 function updPanel(){const e=EVENTS[st.idx];if(!e)return;const ty=TYPES[e.type];
   let h=`<div class="era">${ERAS[e.era]?ERAS[e.era].n:''}　｜　${st.idx+1} / ${EVENTS.length}</div><h2>${e.title}</h2><div class="date">${e.jp}　・　${fmtAge(e)}</div>
   <div class="tags"><span class="tag" style="background:${ty.c};color:#111">${ty.n}</span><span class="tag">${e.place}</span></div>`;
-  if(e.absent)h+=`<div class="absent">このとき${HERO.short}は<b>${e.absentAt}</b>にあり、戦場にはいない（地図上の金色の印）。</div>`;
+  if(e.absent)h+=`<div class="absent">このとき${HERO.short}は<b>${e.absentAt}</b>にあり、戦場にはいない（地図上の大きな旗印）。</div>`;
   h+=`<p>${e.text}</p>`;
   if(e.sides){h+=`<h3>布陣・兵力</h3><table>`;for(const [s,n,tr] of e.sides)h+=`<tr><td><span class="chip" style="background:${FAC[s].c}"></span>${FAC[s].n}</td><td>${n}</td><td>${tr}</td></tr>`;h+=`</table>`;}
   if(e.result)h+=`<h3>結果と意味</h3><p>${e.result}</p>`;
   if(e.steps){h+=`<h3>戦況の推移（クリックで移動）</h3><div class="steps">`;e.steps.forEach((s,k)=>{h+=`<div data-t="${s[0]}" data-k="${k}">${Math.round(s[0]*100)}%　${s[1]}</div>`;});h+=`</div>`;}
-  if(e.units){h+=`<p class="note">地図上の四角い隊列が各部隊、色つきの矢印がその進路。旗の色が陣営、✖は討死・自害を示します。</p>`;}
+  if(e.units){h+=`<p class="note">地図上の四角い隊列が各部隊、色つきの矢印がその進路。旗印はその家や部将のもの（縁の色が陣営）、✖は討死・自害を示します。</p>`;}
   if(st.idx>=EVENTS.length-2)h+=`<p><button id="evEnd">終幕：${HERO.short}の顔でたどる生涯 ▶</button></p>`;
   $('#infoBody').innerHTML=h;$('#info').scrollTop=0;if($('#evEnd'))$('#evEnd').onclick=playEnding;
   $('#infoBody').querySelectorAll('.steps div').forEach(el=>el.onclick=()=>{st.phase=+el.dataset.t;st.hold=0;fly=null;});
@@ -830,7 +895,7 @@ setTimeout(()=>{
   buildTimeline();
   $('#loadMsg').textContent=`準備完了（地形生成 ${Math.round(performance.now()-t0)}ms）`;
   $('#infoBody').innerHTML=`<div class="era">はじめに</div><h2>${HERO.app}</h2><p>下のタイムラインの点、または「年表」から出来事を選ぶと、カメラがその場所へ飛び、合戦では部隊が動き出します。「▶ 再生」で生涯を順にたどります。</p>
-  <h3>地図の見方</h3><p>◆ 金色に輝く城：そのときの${HERO.short}の居城<br>◆ 金色の太線：居城の移り変わり（合戦や行軍の場面では隠れます）<br>◆ 矢印：軍勢の進路（陣営の色。${HERO.house}は金）<br>◆ 金色に塗られた範囲：${HERO.house}家の勢力圏（国単位の概略）／水色：同盟者<br>◆ 金の菱形と、その真下の地面の輪：${HERO.short}の現在地<br>◆ 城の旗の色：その時点の城主の陣営（城名をクリックで詳細）</p>
+  <h3>地図の見方</h3><p>◆ 金色に輝く城：そのときの${HERO.short}の居城<br>◆ 金色の太線：居城の移り変わり（合戦や行軍の場面では隠れます）<br>◆ 矢印：軍勢の進路（陣営の色。${HERO.house}は金）<br>◆ 金色に塗られた範囲：${HERO.house}家の勢力圏（国単位の概略）／水色：同盟者<br>◆ 大きな旗印と、その足元の金の輪：${HERO.short}の現在地<br>◆ 部隊の旗：その家や部将の旗印（縁の色が陣営。布の色は見分けやすさで決めたもの）<br>◆ 城の旗の色：その時点の城主の陣営（城名をクリックで詳細）</p>
   <p class="note">${MAP.note}</p>`;
   requestAnimationFrame(frame);
   setTimeout(initEnding,4000);
