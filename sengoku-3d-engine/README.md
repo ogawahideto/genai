@@ -5,18 +5,19 @@
 公開されるのは組み立てた後のファイルだけで、外部ライブラリは使わない。
 
 - `src/` 共通の仕組み。特定の武将の名前は書かない
-  - `page.html` 画面の骨組みと見た目 / `engine.js` 地形・城・部隊・年表・操作 / `ending.js` 顔のエンディング / `prelude.js` 小道具
+  - `page.html` 画面の骨組みと見た目 / `engine.js` 地形・城・部隊・年表・操作 / `ending.js` 顔のエンディング / `prelude.js` 小道具 / `clan.css` 家の物語だけで使う見た目
 - `data/` 使い回すデータ
-  - `map-central-japan.js` 地図（岡山あたり〜甲府・駿河） / `map-koshin.js` 地図（美濃〜江戸、越後〜遠江。信濃の盆地の標高つき） / `map-japan-west.js` 地図（九州〜関東・会津。近畿・東海・山陽は細かく、遠方は粗い） / `map-japan-east.js` 東を犬吠埼・磐城まで広げ、近畿〜関東を細かくしたもの / `castles.js` 城の台帳 / `factions.js` 陣営の名前と色 / `flags.js` 旗印の図柄
+  - `map-central-japan.js` 地図（岡山あたり〜甲府・駿河） / `map-koshin.js` 地図（美濃〜江戸、越後〜遠江。信濃の盆地の標高つき） / `map-japan-west.js` 地図（九州〜関東・会津。近畿・東海・山陽は細かく、遠方は粗い） / `map-japan-east.js` 東を犬吠埼・磐城まで広げ、近畿〜関東を細かくしたもの / `map-oda.js` 尾張を細かくし、北を山形まで広げたもの / `castles.js` 城の台帳 / `factions.js` 陣営の名前と色 / `flags.js` 旗印の図柄
 - `heroes/` 武将ごとのデータ。1人1ファイル
   - `nobunaga.js` → `../nobunaga-3d-map/index.html`
   - `shingen.js` → `../shingen-3d-map/index.html`
   - `hideyoshi.js` → `../hideyoshi-3d-map/index.html`
   - `ieyasu.js` → `../ieyasu-3d-map/index.html`
+  - `oda.js` → `../oda-3d-map/index.html`（一人ではなく家が主役）
   - `_sample-shingen.js` 書き方の見本（4場面だけ。公開しない）
 - `build.mjs` 組み立てと検査
 
-**`nobunaga-3d-map`・`shingen-3d-map`・`hideyoshi-3d-map`・`ieyasu-3d-map` の `index.html` は自動で作られるので直接編集しない。** 直しても次の組み立てで消える。
+**`nobunaga-3d-map`・`shingen-3d-map`・`hideyoshi-3d-map`・`ieyasu-3d-map`・`oda-3d-map` の `index.html` は自動で作られるので直接編集しない。** 直しても次の組み立てで消える。
 
 ## 組み立て
 
@@ -60,13 +61,24 @@ node build.mjs --check            書き込まず、出力が最新か・デー�
 - `cam:[経,緯,距離km,向き,仰角]`、または `camKeys:[[時刻,経,緯,距離,向き,仰角],...]`
 - `dur` 秒数。時刻はすべて 0〜1（その場面の始まり〜終わり）
 - `units:[u(陣営,名,兵数,経路,オプション)]`　経路は `[[時刻,経,緯],...]` か、動かないなら `[[経,緯]]`
-  - オプション：`rout` 崩れる時刻、`dead` 討死の時刻、`deadName`、`hideAfter` その時刻で消える（本人の部隊なら、旗は次の本人の部隊へ移る。陸から舟への乗り換えなど）、`ship`、`iron`、`wide` 横長、`team` 0味方/1敵、`flag` 旗印（`FLAGS` の名。`false` なら立てない）
+  - オプション：`rout` 崩れる時刻、`dead` 討死の時刻、`deadName`、`hideAfter` その時刻で消える（本人の部隊なら、旗は次の本人の部隊へ移る。陸から舟への乗り換えなど）、`ship`、`iron`、`wide` 横長、`q:1` 兵数を出さない（記録がないとき）、`team` 0味方/1敵、`flag` 旗印（`FLAGS` の名。`false` なら立てない）
 - `route:{pts,side,t0,t1,label}` 移動の線
 - `fx`：`fire`（ll,t0,t1,r）、`fence`（pts）、`levee` 土手（pts）、`guns`（pts,t0,t1）、`ring` 包囲（ll,r）、`fort`（ll,name）、`mark`（ll,name）、`flood`（ll,rx,rz,t0,t1）
 - `rain:[開始,終了]`、`steps:[[時刻,字幕],...]`、`sides:[[陣営,名,兵数],...]`、`result`
 - `absent:true` 本人はその場におらず居城にいる / `heroAt:[経,緯]` 本人の居場所を直接指定 / `after:true` 没後
 - 幅600px未満の画面では、カメラの距離が自動で1.6倍になる。`cam` はPCの見え方で決めてよい
 - 本人が合戦の場所から離れているときは、両方が縦に並ぶ向き（`cam` の4つ目）にすると、左右の枠に隠れない
+
+### 家の物語
+
+一人の生涯ではなく、当主が代わっていく家を描くとき（`oda.js` が例）。`HERO.heads` を書くと切り替わり、系図と「勢力の推移」の図が加わる。
+
+- `heads` `[{id,from,name,short,side,names,born,role,tree}]`。`from` の年から主役になる。`from:9999` は、出来事で名指ししたときだけ主役になる人
+- 出来事の `head:'id'` その場面だけ別の人を主役にする / `res:'城id'` その場面の居城
+- `domains` は `[名称, 経, 緯, 半径km, 開始年, 終了年, 家の陣営, 国の数]`。塗りの色は家の色。同時に40件まで。国の数（省略すると1）を足したものが推移の図になる
+- `residences` の4つ目に `1` を書くと、金の線をそこで切る（別の人・別の家の城）
+- `tree` `[{id,n,side,x,g,p,q,a,z,t,x_,xt,e}]`。`x` `g` 位置、`p` 親、`q:1` つながりが不確か、`a` `z` 生没年、`t` 説明、`x_` 討たれた・追われたことの説明（✖が付く）、`xt` ✖を付ける年（省略すると没年）、`e` 飛び先の出来事の題の一部
+- `introSub` 題の下の一文
 
 ### 旗印
 
@@ -106,7 +118,7 @@ node build.mjs --check            書き込まず、出力が最新か・デー�
 
 `grid` は `4で割り切れる数＋1` にし、範囲を広げたら1マス約0.4kmを目安に増やす（重くなるので実機で確かめる）。
 
-ほかの地図と範囲や細かさだけが違うときは、先頭に `@base 別名` と書いて `const MAP={...MAP_BASE,違う項目}` とする（`map-japan-east` が例）。
+ほかの地図と範囲や細かさだけが違うときは、先頭に `@base 別名` と書いて `const MAP={...MAP_BASE,違う項目}` とする（`map-japan-east` が例）。`@base` は重ねられる（`map-oda` → `japan-east` → `japan-west`）。
 
 範囲がとても広い地図は `warp` で格子の細かさを場所ごとに変える（`map-japan-west` が例）。
 `warp:{lon:[[ここまでの経度, 粗さ],...], lat:[[ここまでの緯度, 粗さ],...]}`。経度は西から、緯度は北から並べ、最後は地図の端にそろえる。粗さは比で、小さいほど細かい。

@@ -8,19 +8,24 @@ const VE=2.6;            // 高さ強調
 const LAKE=MAP.lakeLevel;
 const W=(lon,lat)=>[(lon-LON0)*KX, -(lat-LAT0)*KZ];
 const FAC=HERO.factions;for(const k in FAC)FAC[k].rgb=hex2rgb(FAC[k].c);
-const isHeroSide=s=>HERO.sides.includes(s);
+// 主役。ふつうは1人。HERO.heads があれば「家」の物語で、年とともに代替わりする（出来事の head:'id' で、その場面だけ別の人にもできる）
+const CLAN=!!HERO.heads, HEADS=(HERO.heads||[{...HERO,from:-1e9}]).map(h=>({...h,sides:h.sides||[h.side],side:h.side||h.sides[0]}));
+const headAt=dt=>{let h=HEADS[0];for(const x of HEADS)if(x.from<=dt+1e-6)h=x;return h;};
+const headOf=e=>!e?headAt(HERO.start):(e.head?HEADS.find(h=>h.id===e.head):null)||headAt(e.date);
+const isHeroSide=(s,h=headOf(EVENTS[st.idx]))=>h.sides.includes(s);
 const teamOf=side=>isHeroSide(side)||(HERO.allies||[]).includes(side)?0:(side==='neutral'?2:1);
-const {castles:CASTLES,residences:RES,domains:DOM,eras:ERAS,events:EVENTS,born:BORN}=HERO;
+const {castles:CASTLES,residences:RES,domains:DOM,eras:ERAS,events:EVENTS}=HERO;
 const PLACES=[...MAP.places,...(HERO.places||[])];
 const CBYID={};CASTLES.forEach(c=>{CBYID[c.id]=c;c.w=W(...c.ll);});
 const resAt=d=>{let r=RES[0];for(const x of RES) if(x[0]<=d+1e-6) r=x; return r;};
+const resOf=e=>e.res?[e.date,e.res,'']:resAt(e.date);   // 出来事の res:'城の id' で、その場面の主役の居城を指定できる
 DOM.forEach(d=>{d.w=W(d[1],d[2]);d.a=0;});
 const TYPES={life:{n:'生涯',c:'#c9b98f'},castle:{n:'居城',c:'#e3b22b'},battle:{n:'合戦',c:'#d23a32'},siege:{n:'攻城戦',c:'#e0702a'},politics:{n:'政治',c:'#4da3d6'},legend:{n:'伝承',c:'#9a9a9a'},epilogue:{n:'その後',c:'#7b6cf0'}};
 EVENTS.forEach((e,i)=>{e.i=i;e.w=W(...e.loc);if(!e.dur)e.dur=10;
   // 主人公の位置
   if(e.after) e.heroW=null;
   else if(e.heroAt) e.heroW=W(...e.heroAt);
-  else if(e.absent){const r=resAt(e.date);e.heroW=CBYID[r[1]].w.slice();e.absentAt=CBYID[r[1]].n;}
+  else if(e.absent){const r=resOf(e);e.heroW=CBYID[r[1]].w.slice();e.absentAt=CBYID[r[1]].n;}
   else e.heroW=e.w.slice();
   e.era=ERAS.findIndex(x=>e.date>=x.a&&e.date<x.b);
 });
@@ -52,7 +57,7 @@ void main(){ float y=max(aH,0.0)*uVE; vec3 p=vec3(aXZ.x,y,aXZ.y); vW=p; vN=aN; v
 const TERR_FS=`#version 300 es
 precision highp float;
 in float vF; in vec3 vW; in vec3 vN; in float vH; in float vL; in float vO; in vec2 vUV;
-uniform sampler2D uTex; uniform sampler2D uRiv; uniform vec4 uDom[40]; uniform int uDomN; uniform vec4 uAlly[8]; uniform int uAllyN; uniform float uTime; uniform float uShowDom; uniform float uCamD; uniform float uSnow;
+uniform sampler2D uTex; uniform sampler2D uRiv; uniform vec4 uDom[40]; ${CLAN?'uniform vec3 uDomC[40]; ':''}uniform int uDomN; uniform vec4 uAlly[8]; uniform int uAllyN; uniform float uTime; uniform float uShowDom; uniform float uCamD; uniform float uSnow;
 out vec4 o;
 ${COMMON_FS}
 float hash(vec2 p){vec3 q=fract(vec3(p.xyx)*0.1031);q+=dot(q,q.yzx+33.33);return fract((q.x+q.y)*q.z);}
@@ -97,8 +102,8 @@ void main(){
  float minw=uCamD*0.0011;
  col=mix(col,vec3(0.68,0.63,0.50),(1.0-smoothstep(0.02,0.16,sd))*near*(1.0-hilly)*0.7);
  // 勢力圏
- float f=0.0;
- for(int i=0;i<40;i++){ if(i>=uDomN) break; vec4 d=uDom[i]; float dd=length(vW.xz-d.xy); f=max(f,(1.0-smoothstep(d.z*0.86,d.z,dd))*d.w); }
+ float f=0.0; vec3 gold=vec3(0.98,0.74,0.18);${CLAN?' float br=1e9;':''}   // 家の物語では、重なったら狭い範囲の色を優先する
+ for(int i=0;i<40;i++){ if(i>=uDomN) break; vec4 d=uDom[i]; float dd=length(vW.xz-d.xy); f=max(f,(1.0-smoothstep(d.z*0.86,d.z,dd))*d.w);${CLAN?' if(dd<d.z&&d.w>0.3&&d.z<br){br=d.z;gold=uDomC[i];}':''} }
  float g=0.0;
  for(int i=0;i<8;i++){ if(i>=uAllyN) break; vec4 d=uAlly[i]; float dd=length(vW.xz-d.xy); g=max(g,(1.0-smoothstep(d.z*0.86,d.z,dd))*d.w); }
  float dk=uShowDom*(0.15+0.85*smoothstep(10.0,60.0,uCamD));
@@ -122,10 +127,10 @@ void main(){
  float spec=pow(max(dot(reflect(-SUN,wn),V),0.0),60.0)*0.55;
  wc=wc*(0.85+0.15*dot(wn,SUN))+spec;
  // 勢力の色
- vec3 gold=vec3(0.98,0.74,0.18), ally=vec3(0.30,0.70,0.90);
+ vec3 ally=vec3(0.30,0.70,0.90);
  float edgeF=smoothstep(0.05,0.35,f)*(1.0-smoothstep(0.55,0.95,f));
  float edgeG=smoothstep(0.05,0.35,g)*(1.0-smoothstep(0.55,0.95,g));
- lit=mix(lit,gold*(0.5+0.6*dif),f*0.20*dk)+gold*edgeF*0.24*dk;
+ lit=mix(lit,gold*(0.5+0.6*dif),f*${CLAN?'0.40':'0.20'}*dk)+gold*edgeF*${CLAN?'0.36':'0.24'}*dk;
  lit=mix(lit,ally*(0.5+0.6*dif),g*0.18*(1.0-f)*dk)+ally*edgeG*0.18*(1.0-f)*dk;
  wc=mix(wc,gold,f*0.12*dk);
  vec3 c=mix(lit,wc,wat);
@@ -468,9 +473,9 @@ function unitPos(un,t){const p=un.path;if(t<p[0][0]-1e-6)return null;if(un.hideA
   else{const a=p[i],b=p[i+1];let k=(t-a[0])/(b[0]-a[0]);k=k*k*(3-2*k);lon=lerp(a[1],b[1],k);lat=lerp(a[2],b[2],k);dl=b[1]-a[1];dt=b[2]-a[2];mv=(Math.abs(dl)+Math.abs(dt))>1e-7;}
   const w=W(lon,lat);return {x:w[0],z:w[1],dx:dl*KX,dz:-dt*KZ,mv,seg:i};}
 // 主人公本人の足取り（その出来事の中で t までに通った点の列）
-const isHeroUnit=x=>isHeroSide(x.side)&&HERO.names.some(n=>x.name.includes(n));
+const isHeroUnit=(x,h)=>isHeroSide(x.side,h)&&h.names.some(n=>x.name.includes(n));
 // 本人の部隊。hideAfter で消えたら、次の本人の部隊に乗り換える（陸から舟へ、など）
-function heroUnits(e,t){const a=e.units?e.units.filter(isHeroUnit):[];let i=0;while(i<a.length-1&&a[i].hideAfter!=null&&t>a[i].hideAfter)i++;return a.slice(0,i+1);}
+function heroUnits(e,t){const h=headOf(e),a=e.units?e.units.filter(x=>isHeroUnit(x,h)):[];let i=0;while(i<a.length-1&&a[i].hideAfter!=null&&t>a[i].hideAfter)i++;return a.slice(0,i+1);}
 function heroTrack(e,t){
   if(!e||!e.heroW)return null;
   if(e.absent)return [e.heroW];
@@ -479,7 +484,7 @@ function heroTrack(e,t){
     const P=un.path.map(q=>W(q[1],q[2]));if(t<un.path[0][0])return [P[0]];
     const p=unitPos(un,Math.min(t,un.hideAfter!=null?un.hideAfter:1));if(!p)return P;return P.slice(0,p.seg+1).concat([[p.x,p.z]]);}
   const r=e.route;
-  if(r&&isHeroSide(r.side)){const P=r.pts.map(q=>W(...q));const k=clamp((t-(r.t0||0))/((r.t1||1)-(r.t0||0)),0,1);return partial(P,k);}
+  if(r&&isHeroSide(r.side,headOf(e))){const P=r.pts.map(q=>W(...q));const k=clamp((t-(r.t0||0))/((r.t1||1)-(r.t0||0)),0,1);return partial(P,k);}
   return [e.heroW];}
 const heroEnd=e=>{if(!e._end){const tr=heroTrack(e,1);e._end=tr?tr[tr.length-1]:null;}return e._end;};
 function unitSize(un){return (0.05+0.0055*Math.sqrt(un.troops))*(un.wide?Math.sqrt(un.wide):1);}
@@ -546,7 +551,7 @@ function getFlag(id,plain){const key=id+(FLAGS[id].bg?'':plain);if(flagTex[key])
 function unitFlag(un){if(un._fl!==undefined)return un._fl;let f=un.flag;
   if(f==null){const n=un.name.replace(/^\S+ (?=\S)/,m=>/^[一二三四五]番 $/.test(m)?'':m),q=PERSON_FLAGS.find(q=>n.startsWith(q[0]));f=q?q[1]:(FLAGS[un.side]?un.side:'plain');}
   return un._fl=f;}
-function heroFlag(dt){let f=null;for(const b of HERO.banner||[])if(b[0]<=dt+1e-6)f=b[1];return f||(FLAGS[HERO.sides[0]]?HERO.sides[0]:'plain');}
+function heroFlag(dt){const H=headOf(EVENTS[st.idx]);if(CLAN)return H.flag||(FLAGS[H.side]?H.side:'plain');let f=null;for(const b of HERO.banner||[])if(b[0]<=dt+1e-6)f=b[1];return f||(FLAGS[HERO.sides[0]]?HERO.sides[0]:'plain');}
 // 旗はいつもこちらを向き、見下ろしても読めるように竿を少し奥へ寝かせる
 function flagUp(tilt){const k=0.5,sy=Math.sin(cam.yaw),cy=Math.cos(cam.yaw),sp=Math.sin(cam.pitch),cp=Math.cos(cam.pitch);let u=[-sp*sy*k,1-k+cp*k,-sp*cy*k];
   if(tilt){const c=Math.cos(tilt),s=Math.sin(tilt);u=[u[0]*c+cy*s,u[1]*c,u[2]*c-sy*s];}const l=Math.hypot(...u);return u.map(v=>v/l);}
@@ -708,16 +713,16 @@ function render(){
   gl.useProgram(P_T.p);let U=P_T.U;
   gl.uniformMatrix4fv(U.uVP,false,VP);gl.uniform1f(U.uVE,VE);gl.uniform2i(U.uG,NX,NZ);
   gl.uniform3fv(U.uCam,eye);gl.uniform1f(U.uFogD,fogD);gl.uniform3fv(U.uFogC,fogC);gl.uniform1f(U.uTime,st.time);gl.uniform1f(U.uShowDom,st.showDom?1:0);gl.uniform1f(U.uCamD,cam.dist);gl.uniform1f(U.uSnow,MAP.snow||0);
-  const dA=new Float32Array(160),aA=new Float32Array(32);let nd=0,na=0;
-  for(const D of DOM){if(D.a<0.01)continue;if(D[6]){if(na<8){aA.set([D.w[0],D.w[1],D[3],D.a],na*4);na++;}}else if(nd<40){dA.set([D.w[0],D.w[1],D[3],D.a],nd*4);nd++;}}
-  gl.uniform4fv(U.uDom,dA);gl.uniform1i(U.uDomN,nd);gl.uniform4fv(U.uAlly,aA);gl.uniform1i(U.uAllyN,na);
+  const hd=headOf(ev),dA=new Float32Array(160),dC=new Float32Array(120),aA=new Float32Array(32);let nd=0,na=0;
+  for(const D of DOM){if(D.a<0.01)continue;if(D[6]&&!CLAN){if(na<8){aA.set([D.w[0],D.w[1],D[3],D.a],na*4);na++;}}else if(nd<40){dA.set([D.w[0],D.w[1],D[3],D.a],nd*4);if(CLAN)dC.set(FAC[D[6]].rgb,nd*3);nd++;}}
+  gl.uniform4fv(U.uDom,dA);gl.uniform1i(U.uDomN,nd);if(CLAN)gl.uniform3fv(U.uDomC,dC);gl.uniform4fv(U.uAlly,aA);gl.uniform1i(U.uAllyN,na);
   gl.activeTexture(gl.TEXTURE0);gl.bindTexture(gl.TEXTURE_2D,overTex);gl.uniform1i(U.uTex,0);gl.activeTexture(gl.TEXTURE1);gl.bindTexture(gl.TEXTURE_2D,rivTex);gl.uniform1i(U.uRiv,1);gl.activeTexture(gl.TEXTURE0);
   gl.bindVertexArray(terrain.vao);gl.drawElements(gl.TRIANGLES,terrain.n,gl.UNSIGNED_INT,0);
   // 物体
   gl.useProgram(P_O.p);U=P_O.U;gl.uniformMatrix4fv(U.uVP,false,VP);gl.uniform3fv(U.uCam,eye);gl.uniform1f(U.uFogD,fogD);gl.uniform3fv(U.uFogC,fogC);
   gl.disable(gl.CULL_FACE);
   dm(skirt,0,0,0,0,1,1,1,[0.36,0.29,0.21]);
-  const res=resAt(dt);const resC=CBYID[res[1]];resGlow.length=0;
+  const res=ev?resOf(ev):resAt(dt);const resC=CBYID[res[1]];resGlow.length=0;
   const cs=clamp(cam.dist*0.013,0.22,7);
   for(const c of CASTLES){if(!castleVisible(c,dt))continue;const isRes=(c===resC)&&!(ev&&ev.after);
     if(c.imp>1&&cam.dist>90&&!isRes)continue;
@@ -748,7 +753,7 @@ function render(){
     const flagLen=un=>flagD*(0.066+0.026*Math.min(1,un.troops/8000)),L=[];
     ev.units.forEach((un,i)=>{const p=ups[i],id=p&&unitFlag(un);if(!id||(un.rout!=null&&t>=un.rout))return;
       L.push(un===heroUn?{un,x:p.x,z:p.z,id:heroFlag(dt),len:clamp(cam.dist*0.018,0.06,9)*7.4,hem:FAC[un.side].c}:{un,x:p.x,z:p.z,id,len:flagLen(un),hem:FAC[un.side].c});});
-    if(!heroUn&&curTrack&&!ev.absent){const h=curTrack[curTrack.length-1];const q={un:{},x:h[0],z:h[1],id:heroFlag(dt),len:clamp(cam.dist*0.018,0.06,9)*7.4,hem:FAC[HERO.sides[0]].c};L.push(q);spreadFlags(L,q.un);}else spreadFlags(L,heroUn);
+    if(!heroUn&&curTrack&&!ev.absent){const h=curTrack[curTrack.length-1];const q={un:{},x:h[0],z:h[1],id:heroFlag(dt),len:clamp(cam.dist*0.018,0.06,9)*7.4,hem:FAC[hd.side].c};L.push(q);spreadFlags(L,q.un);}else spreadFlags(L,heroUn);
     // 敵方向
     const cen=[[0,0,0],[0,0,0],[0,0,0]];ev.units.forEach((un,i)=>{const p=ups[i];if(!p)return;const tm=un.team!=null?un.team:teamOf(un.side);cen[tm][0]+=p.x;cen[tm][1]+=p.z;cen[tm][2]++;});
     ev.units.forEach((un,i)=>{const p=ups[i];if(!p)return;const tm=un.team!=null?un.team:teamOf(un.side);let dir;
@@ -758,21 +763,21 @@ function render(){
       const routed=un.rout!=null&&t>=un.rout;const S=unitSize(un)*unitF;let tip=[p.x,heightAt(p.x,p.z)+S*0.75,p.z];
       const fall=un.rout!=null?clamp((t-un.rout)/0.08,0,1):0,fid=unitFlag(un);
       if(fid&&fall<1&&un!==heroUn)tip=putFlag(fid,p.x+(un._ox||0)*Math.cos(cam.yaw),p.z-(un._ox||0)*Math.sin(cam.yaw),flagLen(un),FAC[un.side].c,fall);
-      lab('u_'+st.idx+'_'+i,`<b>${un.name}</b><small>${un.troops>=100&&!un.ship?un.troops.toLocaleString()+'人':''}</small>`,'unit'+(routed?' rout':''),...tip,isHeroSide(un.side)?72:70,{id:un.side,color:FAC[un.side].c,base:[p.x,heightAt(p.x,p.z),p.z]});
+      lab('u_'+st.idx+'_'+i,`<b>${un.name}</b><small>${un.troops>=100&&!un.ship&&!un.q?un.troops.toLocaleString()+'人':''}</small>`,'unit'+(routed?' rout':''),...tip,isHeroSide(un.side)?72:70,{id:un.side,color:FAC[un.side].c,base:[p.x,heightAt(p.x,p.z),p.z]});
       if(un.dead!=null&&t>=un.dead){lab('d_'+st.idx+'_'+i,'✖ '+(un.deadName||un.name+' 討死'),'dead',p.x,heightAt(p.x,p.z)+S*1.4,p.z,92);}
     });
   }
   // 主人公の現在地
   let heroPos=null;heroBox=null;
   if(curTrack){const to=curTrack[curTrack.length-1];const from=st.heroFrom||to;const k=easeIO(st.heroT);heroPos=[lerp(from[0],to[0],k),lerp(from[1],to[1],k)];
-    const dead=ev.units&&ev.units.find(x=>isHeroUnit(x)&&x.dead!=null&&t>=x.dead);
+    const dead=ev.units&&ev.units.find(x=>isHeroUnit(x,hd)&&x.dead!=null&&t>=x.dead);
     if(!dead){const s=clamp(cam.dist*0.018,0.06,9);
       // 地面の輪と竿で、真下の一点が現在地だと分かるようにする
       for(let i=0;i<20;i++){const a=i/20*Math.PI*2,rx=heroPos[0]+Math.cos(a)*s*0.8,rz=heroPos[1]+Math.sin(a)*s*0.8;dm(MBOX,rx,heightAt(rx,rz),rz,-a,s*0.1,s*0.1,s*0.27,GOLDC,0.7);}
-      const tip=putFlag(heroFlag(dt),heroPos[0],heroPos[1],s*7.4,FAC[HERO.sides[0]].c);
+      const tip=putFlag(heroFlag(dt),heroPos[0],heroPos[1],s*7.4,FAC[hd.side].c);
       {const a=project(...tip),b=project(heroPos[0],heightAt(...heroPos),heroPos[1]);if(a&&b){const h=(b[1]-a[1])*0.76;heroBox=[a[0]-3,a[1],a[0]+h/1.9,a[1]+h];}}
       dm(MOCTA,tip[0],tip[1]-s*0.1,tip[2],st.time*1.2,s*0.42,s*0.6,s*0.42,GOLDC,0.55);
-      const age=Math.floor(ev.date-BORN);lab('hero',`${HERO.short} ${age}歳${ev.absent&&!fly?'（'+ev.absentAt+'）':''}`,'hero',tip[0],tip[1]+s*0.5,tip[2],99);}
+      const age=hd.born==null?'':` ${Math.floor(ev.date-hd.born)}歳`;lab('hero',`${hd.short}${age}${ev.absent&&!fly?'（'+ev.absentAt+'）':''}`,'hero',tip[0],tip[1]+s*0.5,tip[2],99);}
   }
   drawFlags();gl.useProgram(P_O.p);U=P_O.U;
   // ---- 半透明パス ----
@@ -799,7 +804,8 @@ function render(){
   // 近景だけの小川
   for(const s of STREAMS)if(cam.dist<s.near)ribbon(s.pts,s.w,[0.30,0.48,0.55,1],false,0.012);
   // 居城の移転（金の太線）
-  const rp=RES.filter(r=>r[0]<=dt+1e-6).map(r=>CBYID[r[1]].w);if(rp.length>1&&!(ev&&(ev.units||ev.route)&&cam.dist<250)){ribbon(densify(rp,1.0),cam.dist*0.006,[0.98,0.72,0.12,0.85],false,lift*1.4);}
+  const rb=RES.filter(r=>r[0]<=dt+1e-6);{let i=rb.length;while(--i>0)if(rb[i][3])break;if(i>0)rb.splice(0,i);}   // 4つ目に 1 を書いた居城からは、線を引き直す（別の人・別の家になったとき）
+  const rp=rb.map(r=>CBYID[r[1]].w);if(rp.length>1&&!(ev&&(ev.units||ev.route)&&cam.dist<250)){ribbon(densify(rp,1.0),cam.dist*0.006,[0.98,0.72,0.12,0.85],false,lift*1.4);}
   // 出来事のルート
   if(ev&&ev.route&&!fly){const r=ev.route;const t0=r.t0||0,t1=r.t1||1;const k=clamp((t-t0)/(t1-t0),0,1);if(k>0){const pts=densify(r.pts.map(p=>W(...p)),Math.max(0.2,cam.dist*0.01));const c=FAC[r.side].rgb;
     ribbon(partial(pts,k),cam.dist*0.007,[c[0],c[1],c[2],0.8],k<1,lift*1.2);if(r.label){const m=r.pts[Math.floor(r.pts.length/2)];const w=W(...m);lab('rl',r.label,'struct',w[0],heightAt(...w)+cam.dist*0.02,w[1],55);}}}
@@ -831,7 +837,7 @@ function frame(now){const dt=Math.min(0.05,(now-last)/1000);last=now;if(END.on)d
    UI
 ===================================================================== */
 const $=s=>document.querySelector(s);
-function fmtAge(e){const m=Math.floor(e.date-BORN);const k=Math.floor(e.date)-Math.floor(BORN)+1;return e.after?'（没後）':`満${m}歳（数え${k}）`;}
+function fmtAge(e){const B=headOf(e).born;if(B==null)return '';const m=Math.floor(e.date-B);const k=Math.floor(e.date)-Math.floor(B)+1;return e.after?'（没後）':`満${m}歳（数え${k}）`;}
 function select(i,play){
   i=clamp(i,0,EVENTS.length-1);const prev=EVENTS[st.idx];
   st.heroFrom=prev?heroEnd(prev):null;st.heroT=st.heroFrom?0:1;
@@ -841,20 +847,22 @@ function select(i,play){
   const capEl=$('#caption');capEl._t='';
 }
 function updHud(){const e=EVENTS[st.idx];if(!e)return;
-  const y=Math.floor(e.date);$('#sYear').textContent=y+'年';$('#sAge').textContent=fmtAge(e);
-  const r=resAt(e.date);$('#sRes').textContent=e.after?'—':castleName(CBYID[r[1]],e.date);
+  const y=Math.floor(e.date);$('#sYear').textContent=y+'年';$('#sAge').textContent=CLAN?`${headOf(e).name}${headOf(e).role?`（${headOf(e).role}）`:''}`:fmtAge(e);if(CLAN)updClan(e);
+  const r=resOf(e);$('#sRes').textContent=e.after?'—':castleName(CBYID[r[1]],e.date);
+  if(CLAN){const g={};for(const D of DOM)if(D[4]<=e.date+1e-6&&!(D[5]!=null&&e.date>=D[5]))(g[D[6]]=g[D[6]]||[]).push(D[0]);
+    $('#sDom').innerHTML=Object.entries(g).map(([k,a])=>`<i style="background:${FAC[k].c}"></i>${a.length>6?a.slice(0,5).join('・')+` ほか${a.length-5}`:a.join('・')}`).join('<br>')||'—';return;}
   const names=[];for(const D of DOM){if(D[6])continue;if(D[4]<=e.date+1e-6&&!(D[5]!=null&&e.date>=D[5])){const n=D[0];if(!names.includes(n))names.push(n);}}
   $('#sDom').textContent=names.length?names.join('・'):'—';}
 function updPanel(){const e=EVENTS[st.idx];if(!e)return;const ty=TYPES[e.type];
-  let h=`<div class="era">${ERAS[e.era]?ERAS[e.era].n:''}　｜　${st.idx+1} / ${EVENTS.length}</div><h2>${e.title}</h2><div class="date">${e.jp}　・　${fmtAge(e)}</div>
+  let h=`<div class="era">${ERAS[e.era]?ERAS[e.era].n:''}　｜　${st.idx+1} / ${EVENTS.length}</div><h2>${e.title}</h2><div class="date">${e.jp}${fmtAge(e)?`　・　${CLAN?headOf(e).short+' ':''}${fmtAge(e)}`:''}</div>
   <div class="tags"><span class="tag" style="background:${ty.c};color:#111">${ty.n}</span><span class="tag">${e.place}</span></div>`;
-  if(e.absent)h+=`<div class="absent">このとき${HERO.short}は<b>${e.absentAt}</b>にあり、この場にはいない（地図上の大きな旗印）。</div>`;
+  if(e.absent)h+=`<div class="absent">このとき${headOf(e).short}は<b>${e.absentAt}</b>にあり、この場にはいない（地図上の大きな旗印）。</div>`;
   h+=`<p>${e.text}</p>`;
   if(e.sides){h+=`<h3>布陣・兵力</h3><table>`;for(const [s,n,tr] of e.sides)h+=`<tr><td><span class="chip" style="background:${FAC[s].c}"></span>${FAC[s].n}</td><td>${n}</td><td>${tr}</td></tr>`;h+=`</table>`;}
   if(e.result)h+=`<h3>結果と意味</h3><p>${e.result}</p>`;
   if(e.steps){h+=`<h3>戦況の推移（クリックで移動）</h3><div class="steps">`;e.steps.forEach((s,k)=>{h+=`<div data-t="${s[0]}" data-k="${k}">${Math.round(s[0]*100)}%　${s[1]}</div>`;});h+=`</div>`;}
   if(e.units){h+=`<p class="note">地図上の四角い隊列が各部隊、色つきの矢印がその進路。旗印はその家や部将のもの（縁の色が陣営）、✖は討死・自害を示します。</p>`;}
-  if(st.idx>=EVENTS.length-2)h+=`<p><button id="evEnd">終幕：${HERO.short}の顔でたどる生涯 ▶</button></p>`;
+  if(st.idx>=EVENTS.length-2)h+=`<p><button id="evEnd">終幕：${CLAN?'歴代の顔でたどる興亡':HERO.short+'の顔でたどる生涯'} ▶</button></p>`;
   $('#infoBody').innerHTML=h;$('#info').scrollTop=0;if($('#evEnd'))$('#evEnd').onclick=playEnding;
   $('#infoBody').querySelectorAll('.steps div').forEach(el=>el.onclick=()=>{st.phase=+el.dataset.t;st.hold=0;fly=null;});
 }
@@ -868,9 +876,11 @@ function xp(y){const lin=(y-Y0)/(Y1-Y0)*100;if(!EVEN)return lin;let k=0;while(k<
   const r=(k+clamp((y-_xk[k])/(_xk[k+1]-_xk[k]||1),0,1))/(_xk.length-1)*100;return lin*(1-EVEN)+r*EVEN;}
 function buildTimeline(){const bar=$('#bar');let h='';
   for(const e of ERAS)h+=`<div class="era" style="left:${xp(e.a)}%;width:${xp(e.b)-xp(e.a)}%;background:${e.c}">${e.n}</div>`;
-  h+='<div class="axis"></div>';{const ys=[];for(let y=Math.ceil(Y0/5)*5;y<Y1;y+=5)ys.push(y);
-  if(EVEN)for(let y=Math.ceil(Y0);y<Y1;y++)if(ys.every(q=>Math.abs(xp(q)-xp(y))>3.4))ys.push(y);
-  for(const y of ys)h+=`<div class="yr" style="left:${xp(y)}%">${y}</div>`;}
+  h+='<div class="axis"></div>';{const ys=[];if(!CLAN)for(let y=Math.ceil(Y0/5)*5;y<Y1;y+=5)ys.push(y);
+  if(CLAN)EVENTS.forEach(e=>{const y=Math.floor(e.date);if(y>=Y0&&ys.every(q=>Math.abs(xp(q)-xp(y))>3.4))ys.push(y);});
+  else if(EVEN)for(let y=Math.ceil(Y0);y<Y1;y++)if(ys.every(q=>Math.abs(xp(q)-xp(y))>3.4))ys.push(y);
+  let lastY=-99;ys.sort((a,b)=>a-b);   // 狭い画面では、重なる年を隠す（sub）
+  for(const y of ys){const s=xp(y)-lastY<9.5;if(!s)lastY=xp(y);h+=`<div class="yr${s?' sub':''}" style="left:${xp(y)}%">${y}</div>`;}}
   let lastX=-99,stack=0;
   EVENTS.forEach((e,i)=>{const x=xp(e.date);if(x-lastX<0.9)stack++;else stack=0;lastX=x;h+=`<div class="dot" data-i="${i}" style="left:${x}%;top:${24-stack*7}px;background:${TYPES[e.type].c}"></div>`;});
   h+='<div class="now" id="now"></div>';bar.innerHTML=h;
@@ -889,7 +899,7 @@ function updTimeline(){document.querySelectorAll('#bar .dot').forEach(el=>el.cla
   document.querySelectorAll('#chron .ev').forEach(el=>{const on=+el.dataset.i===st.idx;el.classList.toggle('on',on);if(on&&$('#chron').classList.contains('open'))el.scrollIntoView({block:'nearest'});});}
 function showCastle(c){const e=EVENTS[st.idx];const dt=e?e.date:Math.floor(HERO.start);const hist=c.own.map(o=>`${Math.floor(o[0])}年〜 ${FAC[o[1]].n||'—'}`).join('<br>');
   const r=RES.find(x=>x[1]===c.id);
-  $('#infoBody').innerHTML=`<div class="era">城の情報</div><h2>${castleName(c,dt)}</h2>${r?`<div class="tags"><span class="tag" style="background:#e3b22b;color:#111">${HERO.short}の居城</span><span class="tag">${Math.floor(r[0])}年〜：${r[2]}</span></div>`:''}
+  $('#infoBody').innerHTML=`<div class="era">城の情報</div><h2>${castleName(c,dt)}</h2>${r?`<div class="tags"><span class="tag" style="background:#e3b22b;color:#111">${CLAN?'主役':HERO.short}の居城</span><span class="tag">${Math.floor(r[0])}年〜：${r[2]}</span></div>`:''}
   <h3>城主の変遷（概略）</h3><p>${hist}${c.to?`<br>${Math.floor(c.to)}年ごろ 廃城・焼失`:''}</p><p class="note">出来事の解説に戻るには、年表か下のタイムラインを選んでください。</p>
   <p><button id="backEv" style="background:#3d3322;color:#fff;border:1px solid #6b5a33;border-radius:4px;padding:4px 12px;cursor:pointer">← 出来事の解説に戻る</button></p>`;
   $('#backEv').onclick=updPanel;
@@ -912,6 +922,32 @@ addEventListener('keydown',e=>{if(END.on){if(e.key==='Escape')closeEnding();retu
 function hideIntro(){$('#intro').style.display='none';}
 $('#bStart').onclick=()=>{hideIntro();select(0,true);};
 $('#bFree').onclick=()=>{hideIntro();flyTo(overCam(),1.5);};
+
+/* ---- 家の物語（HERO.heads）だけの表示：勢力の推移と系図 ---- */
+// 治めた範囲を、勢力圏 DOM の [6]家・[7]国の数（省略すると1）から家ごとに積み上げる。横は下の年表と同じ並び
+const POW={w:0,sides:[],pts:[]};
+function powerAt(y){const v=POW.sides.map(()=>0);for(const D of DOM)if(D[4]<=y+1e-6&&!(D[5]!=null&&y>=D[5]))v[POW.sides.indexOf(D[6])]+=D[7]==null?1:D[7];return v;}
+function drawPower(now){const c=$('#powCv'),w=c.clientWidth,h=c.clientHeight,r=Math.min(devicePixelRatio||1,2);if(!w)return;c.width=w*r;c.height=h*r;const x=c.getContext('2d');x.scale(r,r);
+  const H=t=>Math.sqrt(t/POW.max)*(h-3),X=y=>xp(y)/100*w;                       // 高さは平方根。小さな時代も見えるように
+  for(let k=POW.sides.length-1;k>=0;k--){x.fillStyle=FAC[POW.sides[k]].c;x.beginPath();x.moveTo(0,h);
+    for(const [y,v] of POW.pts){const t=v.reduce((a,b)=>a+b,0),s=v.slice(0,k+1).reduce((a,b)=>a+b,0);x.lineTo(X(y),h-(t?H(t)*s/t:0));}x.lineTo(w,h);x.fill();}
+  x.fillStyle='rgba(12,10,8,.62)';x.fillRect(X(now),0,w,h);x.fillStyle='#fff';x.fillRect(X(now)-1,0,2,h);}
+function buildClan(){POW.sides=[...new Set(DOM.map(D=>D[6]))];const E=1e-3,ys=new Set([Y0,Y1]);DOM.forEach(D=>[D[4],D[5]].forEach(y=>{if(y!=null){ys.add(y-E);ys.add(y+E);}}));
+  POW.pts=[...ys].filter(y=>y>=Y0&&y<=Y1).sort((a,b)=>a-b).map(y=>[y,powerAt(y)]);POW.max=Math.max(...POW.pts.map(p=>p[1].reduce((a,b)=>a+b,0)));
+  const T=HERO.tree,CW=36,RH=76,X=n=>20+n.x*CW,Y=n=>14+n.g*RH,by={};T.forEach(n=>by[n.id]=n);
+  const hgt=n=>[...n.n].length*14+10,w=20+Math.max(...T.map(n=>n.x))*CW+40,h=14+Math.max(...T.map(n=>n.g))*RH+90;
+  let s=`<svg width="${w}" height="${h}" viewBox="0 0 ${w} ${h}">`;
+  for(const n of T)if(n.p){const p=by[n.p],x0=X(p),y0=Y(p)+hgt(p),x1=X(n),y1=Y(n),m=y1-9;s+=`<path d="M${x0} ${y0}V${m}H${x1}V${y1}" fill="none" stroke="#8a7a58" stroke-width="1.4"${n.q?' stroke-dasharray="3 3"':''}/>`;}
+  for(const n of T)s+=`<g class="tn" data-id="${n.id}" style="--c:${FAC[n.side].c}"><rect x="${X(n)-11}" y="${Y(n)}" width="22" height="${hgt(n)}" rx="3"/>${[...n.n].map((q,i)=>`<text x="${X(n)}" y="${Y(n)+17+i*14}">${q}</text>`).join('')}${n.x_?`<text class="x" x="${X(n)+13}" y="${Y(n)+5}">✖</text>`:''}</g>`;
+  $('#tree .sc').innerHTML=s+'</svg>';
+  $('#tree').querySelectorAll('.tn').forEach(el=>{const n=by[el.dataset.id];
+    el.onclick=()=>{$('#treeNote').innerHTML=`<b>織田${n.n}</b>　${FAC[n.side].n}<br>${n.t||''}${n.x_?`<br><span class="x">✖ ${n.x_}</span>`:''}${n.e!=null?'<br><button>この人の場面へ ▶</button>':''}`;const b=$('#treeNote button');if(b)b.onclick=()=>{hideIntro();select(EVENTS.findIndex(e=>e.title.includes(n.e)),st.playing);};};});
+  $('#bTree').onclick=()=>{const o=$('#tree').classList.toggle('open');$('#bTree').classList.toggle('on',o);if(o){$('#chron').classList.remove('open');$('#bChron').classList.remove('on');updClan(EVENTS[st.idx]);}};
+  $('#bChron').addEventListener('click',()=>{$('#tree').classList.remove('open');$('#bTree').classList.remove('on');});
+  addEventListener('resize',()=>drawPower(EVENTS[st.idx]?EVENTS[st.idx].date:Y0));drawPower(Y0);}
+function updClan(e){const dt=e?e.date:HERO.start;drawPower(dt);const t=powerAt(dt).reduce((a,b)=>a+b,0);$('#powT').textContent=t>=1.5?`約${Math.round(t)}か国`:t>=.25?'約1か国以下':t>0?'数郡〜数万石':'—';
+  const hd=headOf(e);let on=null;$('#tree').querySelectorAll('.tn').forEach(el=>{const n=HERO.tree.find(n=>n.id===el.dataset.id),h=n.id===hd.tree;el.classList.toggle('yet',n.a>dt);el.classList.toggle('gone',n.z<dt-1e-3&&!h);el.classList.toggle('on',h);el.classList.toggle('out',!!n.x_&&dt>=(n.xt||n.z)-.02);if(h)on=el;});
+  if(on&&$('#tree').classList.contains('open')){const q=$('#tree .sc'),b=on.getBBox();q.scrollTo({left:b.x-q.clientWidth/2,top:b.y-q.clientHeight/2,behavior:'smooth'});}}
 
 // カメラ操作
 const ptrs=new Map();let pinch=null;
@@ -938,10 +974,10 @@ setTimeout(()=>{
   MOCTA=meshFromTris(octaTris());MBOAT=meshFromTris(boatTris());
   buildTerrain();
   const w=W(OVERVIEW[0],OVERVIEW[1]);cam.tx=w[0];cam.tz=w[1];cam.dist=overCam()[2];cam.yaw=OVERVIEW[3];cam.pitch=OVERVIEW[4];cam.ty=heightAt(cam.tx,cam.tz);
-  buildTimeline();
+  buildTimeline();if(CLAN)buildClan();
   $('#loadMsg').textContent=`準備完了（地形生成 ${Math.round(performance.now()-t0)}ms）`;
-  $('#infoBody').innerHTML=`<div class="era">はじめに</div><h2>${HERO.app}</h2><p>下のタイムラインの点、または「年表」から出来事を選ぶと、カメラがその場所へ飛び、合戦では部隊が動き出します。「▶ 再生」で生涯を順にたどります。</p>
-  <h3>地図の見方</h3><p>◆ 金色に輝く城：そのときの${HERO.short}の居城<br>◆ 金色の太線：居城の移り変わり（合戦や行軍の場面では隠れます）<br>◆ 矢印：軍勢の進路（陣営の色。${HERO.house}は金）<br>◆ 金色に塗られた範囲：${HERO.house}家の勢力圏（国単位の概略）／水色：同盟者<br>◆ 大きな旗印と、その足元の金の輪：${HERO.short}の現在地<br>◆ 部隊の旗：その家や部将の旗印（縁の色が陣営。布の色は見分けやすさで決めたもの）<br>◆ 城の旗の色：その時点の城主の陣営（城名をクリックで詳細）</p>
+  $('#infoBody').innerHTML=`<div class="era">はじめに</div><h2>${HERO.app}</h2><p>下のタイムラインの点、または「年表」から出来事を選ぶと、カメラがその場所へ飛び、合戦では部隊が動き出します。「▶ 再生」で${CLAN?'家の歩み':'生涯'}を順にたどります。</p>
+  <h3>地図の見方</h3><p>◆ 金色に輝く城：そのときの${CLAN?'主役':HERO.short}の居城<br>◆ 金色の太線：居城の移り変わり（合戦や行軍の場面では隠れます）<br>◆ 矢印：軍勢の進路（陣営の色${CLAN?'':`。${HERO.house}は金`}）<br>◆ ${CLAN?'塗られた範囲：織田一族それぞれの家の勢力圏（色が家。概略）<br>◆ 左上の山形の図：治めた範囲の移り変わり（国の数の目安）':`金色に塗られた範囲：${HERO.house}家の勢力圏（国単位の概略）／水色：同盟者`}<br>◆ 大きな旗印と、その足元の金の輪：${CLAN?'その場面の主役':HERO.short}の現在地<br>◆ 部隊の旗：その家や部将の旗印（縁の色が陣営。布の色は見分けやすさで決めたもの）<br>◆ 城の旗の色：その時点の城主の陣営（城名をクリックで詳細）</p>
   <p class="note">${MAP.note}</p>`;
   requestAnimationFrame(frame);
   setTimeout(initEnding,4000);

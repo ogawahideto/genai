@@ -15,8 +15,10 @@ const FACE_RGB='skin c1 c2 b1 b2 key'.split(' ');
 
 function load(id){
   const hero=read(`heroes/${id}.js`), map=(hero.match(/@map\s+([\w-]+)/)||[])[1]||'central-japan';
-  const mapSrc=read(`data/map-${map}.js`),base=(mapSrc.match(/@base\s+([\w-]+)/)||[])[1];   // @base 別名：その地図を MAP_BASE として読み込み、違う所だけ書く
-  const data=[read('src/prelude.js'),...(base?[read(`data/map-${base}.js`).replace('const MAP=','const MAP_BASE=')]:[]),mapSrc,read('data/factions.js'),read('data/flags.js'),read('data/castles.js'),hero];
+  // @base 別名：その地図を MAP_BASE として読み込み、違う所だけ書く。もとの地図にも @base があれば、さらにさかのぼる
+  const baseOf=src=>(src.match(/@base\s+([\w-]+)/)||[])[1],mapSrc=read(`data/map-${map}.js`),base=baseOf(mapSrc);
+  const asBase=id=>{const src=read(`data/map-${id}.js`),b=baseOf(src);return b?`const MAP_BASE=(()=>{\n${asBase(b)}\n${src}\nreturn MAP;})();`:src.replace('const MAP=','const MAP_BASE=');};
+  const data=[read('src/prelude.js'),...(base?[asBase(base)]:[]),mapSrc,read('data/factions.js'),read('data/flags.js'),read('data/castles.js'),hero];
   const {MAP,HERO,FLAGS,MOTIF,PERSON_FLAGS}=vm.runInNewContext(data.join('\n')+'\n;({MAP,HERO,FLAGS,MOTIF,PERSON_FLAGS})',{},{filename:id});
   return {data,MAP,HERO,FLAGS,MOTIF,PERSON_FLAGS};
 }
@@ -39,7 +41,12 @@ function validate({MAP,HERO:H,FLAGS,MOTIF,PERSON_FLAGS}){
   for(const c of H.castles){const at=`城 ${c.id}`;if(ids.has(c.id))err.push(`${at}: id が重複`);ids.add(c.id);dry(...c.ll,at);c.own.forEach((o,i)=>{fac(o[1],at);if(i&&o[0]<c.own[i-1][0])err.push(`${at}: own が年の順でない`);});}
   H.residences.forEach((r,i)=>{const c=H.castles.find(c=>c.id===r[1]);if(!c)err.push(`居城 ${r[1]}: castles にない`);else if(c.own[0][0]>r[0]+1e-6||(c.to&&c.to<r[0]))err.push(`居城 ${r[1]}: ${r[0]} 年には城が表示されない（own / to を確認）`);if(i&&r[0]<H.residences[i-1][0])err.push('residences が年の順でない');});
   H.domains.forEach(d=>pos(d[1],d[2],`勢力圏 ${d[0]}`));
-  if(H.domains.filter(d=>!d[6]).length>40)err.push('domains は40件まで');if(H.domains.filter(d=>d[6]).length>8)err.push('同盟の domains は8件まで');
+  if(H.heads){                                                                             // 家の物語
+    H.heads.forEach((h,i)=>{need(h,['id','name','short','side','names','from'],`主役${i+1}`);fac(h.side,`主役 ${h.name}`);flag(h.flag,`主役 ${h.name}`);if(i&&h.from<H.heads[i-1].from)err.push(`主役 ${h.name}: from が年の順でない`);if(h.tree&&!H.tree.some(n=>n.id===h.tree))err.push(`主役 ${h.name}: 系図に ${h.tree} がない`);});
+    H.domains.forEach(d=>fac(d[6],`勢力圏 ${d[0]}`));for(const y of H.domains.map(d=>d[4]))if(H.domains.filter(d=>d[4]<=y&&!(d[5]<=y)).length>40)err.push(`${y} 年の domains が40件を超える`);
+    H.events.forEach(e=>{if(e.head&&!H.heads.some(h=>h.id===e.head))err.push(`出来事「${e.title}」: head '${e.head}' が heads にない`);if(e.res&&!H.castles.some(c=>c.id===e.res&&c.own[0][0]<=e.date&&!(c.to<e.date)))err.push(`出来事「${e.title}」: 居城 '${e.res}' が ${e.date} 年にない`);});
+    need(H,['tree'],'HERO');(H.tree||[]).forEach(n=>{const a=`系図 ${n.n}`;fac(n.side,a);if(n.p&&!H.tree.some(m=>m.id===n.p))err.push(`${a}: 親 ${n.p} がない`);if(n.e&&!H.events.some(e=>e.title.includes(n.e)))err.push(`${a}: 出来事「${n.e}」がない`);if(H.tree.some(m=>m!==n&&m.x===n.x&&m.g===n.g))err.push(`${a}: 位置が重なる`);});
+  }else{if(H.domains.filter(d=>!d[6]).length>40)err.push('domains は40件まで');if(H.domains.filter(d=>d[6]).length>8)err.push('同盟の domains は8件まで');}
   const types=['life','castle','battle','siege','politics','legend','epilogue'];
   H.events.forEach((e,i)=>{const at=`出来事${i+1}「${e.title}」`;need(e,['date','jp','title','type','place','loc','text'],at);
     if(!types.includes(e.type))err.push(`${at}: type '${e.type}' は使えない`);if(i&&e.date<H.events[i-1].date)err.push(`${at}: 前の出来事より日付が古い`);
@@ -55,8 +62,13 @@ function validate({MAP,HERO:H,FLAGS,MOTIF,PERSON_FLAGS}){
   return {err,warn};
 }
 
+// 1人の生涯か、家の物語（heads）かで変わる画面の言葉
+function labels(H){const c=!!H.heads;return {headLabel:c?'主役':H.short,legendNote:c?'':`<br>\n  輝く城＝${H.short}の居城 ／ 大きな旗印と金の輪＝${H.short}の現在地 ／ 矢印＝軍勢の進路（陣営の色）<br>金の太線＝居城の移転（合戦中は非表示） ／ 金色の塗り＝${H.house}の勢力圏`,introSub:H.introSub||`${H.name}の生涯を立体地図でたどる`,
+  startLabel:c?'興亡をたどる':'生涯をたどる',endLabel:c?'エンディング：歴代の顔でたどる興亡':'エンディング：顔つきの変化でたどる生涯',
+  hudExtra:c?'  <div id="pow"><span>勢力の推移 <b id="powT">—</b></span><canvas id="powCv"></canvas></div>\n':'',treeButton:c?'    <button id="bTree" title="系図">系図</button>\n':'',treePane:c?`<aside id="tree"><div class="hd">${H.house}の系図<small>枠の色＝家　金＝この場面の主役　✖＝討たれた人・追われた人　点線＝つながりが不確か</small></div><div class="sc"></div><div id="treeNote">名前を押すと、その人の説明が出ます。</div></aside>\n`:'',extraCss:c?read('src/clan.css'):''};}
+
 function assemble(id,{data,HERO:H}){
-  const fill={pageTitle:H.pageTitle,app:H.app,subtitle:H.subtitle,short:H.short,house:H.house,name:H.name,introTitle:H.introTitle,intro:H.intro,
+  const fill={pageTitle:H.pageTitle,app:H.app,subtitle:H.subtitle,short:H.short,house:H.house,name:H.name,introTitle:H.introTitle,intro:H.intro,...labels(H),
     legend:H.legend.map(([s,n])=>`<i style="background:${H.factions[s].c}"></i>${n||H.factions[s].n}`).join(' '),
     poem:H.ending.poem||'',years:H.ending.years,faceNote:H.ending.note,script:[...data,read('src/engine.js'),read('src/ending.js')].map(s=>s.trim()).join('\n\n')};
   const html=read('src/page.html').replace(/\{\{(\w+)\}\}/g,(m,k)=>{if(!(k in fill))throw new Error('page.html の '+m+' に入れる値がない');return fill[k];});
