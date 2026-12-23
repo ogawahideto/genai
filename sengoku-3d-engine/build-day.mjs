@@ -1,5 +1,5 @@
 // 「一日もの」を組み立てる： node build-day.mjs [sekigahara|okehazama] [--check]    名前を省くとすべて
-import fs from 'node:fs';import path from 'node:path';import vm from 'node:vm';import {fileURLToPath} from 'node:url';
+import fs from 'node:fs';import path from 'node:path';import vm from 'node:vm';import {yomi} from './yomi.mjs';import {fileURLToPath} from 'node:url';
 const H=path.dirname(fileURLToPath(import.meta.url)),rd=f=>fs.readFileSync(path.join(H,f),'utf8').replace(/\r\n/g,'\n').trim();
 const GSI='地形の出典: 国土地理院ウェブサイト「地理院タイル（標高タイル（基盤地図情報数値標高モデル））」 https://maps.gsi.go.jp/development/ichiran.html （PDL1.0 https://www.digital.go.jp/resources/open_data/public_data_license_v1.0 ）を加工して作成';
 const APPS={
@@ -11,7 +11,7 @@ const names=process.argv.slice(2).filter(a=>!a.startsWith('--')),CHECK=process.a
 for(const n of names)if(!APPS[n]){console.error('知らない名前 '+n);process.exit(1);}
 for(const app of names.length?names:Object.keys(APPS))build(app,APPS[app]);process.exit(bad);
 function build(app,A){
-const terr=rd(app+'/terrain.js'),flags=rd('data/flags.js'),data=rd(app+'/data.js')+'\n\n'+rd(app+'/voice.js'),out=path.join(path.dirname(H),app+'-3d-map','index.html');
+const terr=rd(app+'/terrain.js'),flags=rd('data/flags.js'),data=rd(app+'/data.js')+'\n\n'+yomi(rd(app+'/voice.js')),out=path.join(path.dirname(H),app+'-3d-map','index.html');
 const {UNITS,SCENES,VOICE,MARKS,PLACES,FLAGS,MOTIF,TERRAIN,CUTS,DAY,EAST,WEST}=vm.runInNewContext([terr,flags,data].join('\n')+'\n;({UNITS,SCENES,VOICE,MARKS,PLACES,FLAGS,MOTIF,TERRAIN,CUTS,DAY,EAST,WEST})');
 const err=[],ids=new Set(UNITS.map(u=>u.id)),[x0,x1,y0,y1]=app==='sekigahara'?TERRAIN.core.b:TERRAIN.far.b;
 if(ids.size!==UNITS.length)err.push('部隊の id が重複');
@@ -37,7 +37,7 @@ ${GSI}
 `;
 const hours=A.hours.map(h=>`<span style="left:${(h-DAY.T0)/(DAY.T1-DAY.T0)*100}%">${h}時</span>`).join('');
 const rep={HOURS:hours,CARD:rd(app+'/card.html'),TITLE:A.title,NAME:A.name,DATE:A.date,CAP:A.cap,THA:DAY.th[0],THB:DAY.th[1],T0:DAY.T0,T1:DAY.T1};
-const html=doc+rd('day/page.html').replace(/<!--([A-Z0-9]+)-->/g,(m,k)=>k in rep?rep[k]:m).replace('/*SCRIPT*/',()=>["'use strict';",terr,flags,data,rd('day/app.js')].join('\n\n'))+'\n';
+const html=doc+rd('day/page.html').replace(/<!--([A-Z0-9]+)-->/g,(m,k)=>k in rep?rep[k]:m).replace('/*SCRIPT*/',()=>["'use strict';",terr,flags,data,rd('src/narration.js'),rd('day/app.js')].join('\n\n'))+'\n';
 const old=fs.existsSync(out)?fs.readFileSync(out,'utf8').replace(/\r\n/g,'\n'):null;
 if(CHECK){console.log(app,old===html?'OK':'古い');if(old!==html)bad=1;return;}
 const sum=s=>UNITS.filter(u=>u.side===s).reduce((a,u)=>a+u.tr,0);fs.mkdirSync(path.dirname(out),{recursive:true});fs.writeFileSync(out,html);console.log('書き出し',out,Math.round(html.length/1024)+'KB','隊',UNITS.length,EAST,sum(EAST),WEST,sum(WEST));

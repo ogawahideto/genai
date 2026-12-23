@@ -7,6 +7,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import vm from 'node:vm';
 import {fileURLToPath} from 'node:url';
+import {yomi} from './yomi.mjs';
 
 const HERE=path.dirname(fileURLToPath(import.meta.url)), ROOT=path.dirname(HERE);
 const read=f=>fs.readFileSync(path.join(HERE,f),'utf8').replace(/\r\n/g,'\n');
@@ -19,12 +20,13 @@ function load(id){
   const baseOf=src=>(src.match(/@base\s+([\w-]+)/)||[])[1],mapSrc=read(`data/map-${map}.js`),base=baseOf(mapSrc);
   const asBase=id=>{const src=read(`data/map-${id}.js`),b=baseOf(src);return b?`const MAP_BASE=(()=>{\n${asBase(b)}\n${src}\nreturn MAP;})();`:src.replace('const MAP=','const MAP_BASE=');};
   const data=[read('src/prelude.js'),...(base?[asBase(base)]:[]),mapSrc,read('data/factions.js'),read('data/flags.js'),read('data/castles.js'),hero];
-  const {MAP,HERO,FLAGS,MOTIF,PERSON_FLAGS}=vm.runInNewContext(data.join('\n')+'\n;({MAP,HERO,FLAGS,MOTIF,PERSON_FLAGS})',{},{filename:id});
-  return {data,MAP,HERO,FLAGS,MOTIF,PERSON_FLAGS};
+  const vf=`voice/${id}.js`,voice=fs.existsSync(path.join(HERE,vf))?yomi(read(vf)):'const VOICE=null;';data.push(voice);
+  const {MAP,HERO,FLAGS,MOTIF,PERSON_FLAGS,VOICE}=vm.runInNewContext(data.join('\n')+'\n;({MAP,HERO,FLAGS,MOTIF,PERSON_FLAGS,VOICE})',{},{filename:id});
+  return {data,MAP,HERO,FLAGS,MOTIF,PERSON_FLAGS,VOICE};
 }
 
 // データの誤りを、画面を開く前に見つける
-function validate({MAP,HERO:H,FLAGS,MOTIF,PERSON_FLAGS}){
+function validate({MAP,HERO:H,FLAGS,MOTIF,PERSON_FLAGS,VOICE:V}){
   const err=[],warn=[],[x0,x1]=MAP.bounds.lon,[y0,y1]=MAP.bounds.lat;
   const need=(o,ks,at)=>ks.forEach(k=>o?.[k]==null&&err.push(`${at}: ${k} がない`));
   need(H,['out','name','short','house','born','sides','names','pageTitle','app','subtitle','introTitle','intro','start','timeline','factions','legend','castles','residences','domains','eras','events','ending','doc'],'HERO');
@@ -55,6 +57,7 @@ function validate({MAP,HERO:H,FLAGS,MOTIF,PERSON_FLAGS}){
     (e.units||[]).forEach(n=>{const a=`${at} ${n.name}`;fac(n.side,a);flag(n.flag,a);n.path.forEach((p,k)=>{(n.ship?pos:dry)(p[1],p[2],a);if(k&&p[0]<n.path[k-1][0])err.push(`${a}: 経路の時刻が戻っている`);});});
     (e.fx||[]).forEach(f=>{if(f.ll)pos(...f.ll,at+' fx');(f.pts||[]).forEach(p=>pos(...p,at+' fx'));});
     (e.steps||[]).forEach((s,k)=>{if(k&&s[0]<e.steps[k-1][0])err.push(`${at}: steps の時刻が戻っている`);});});
+  if(V){if(V.ev.length!==H.events.length)err.push(`語り: ${V.ev.length}本、出来事は${H.events.length}`);V.ev.forEach((t,i)=>{if(!t||t.length>125)err.push(`語り${i+1}: ${t?t.length:0}字（読みに直して125字まで）`);});need(V,['end','poem'],'語り');}
   need(H.ending,['keys','finale','years','note'],'ending');
   if((H.ending.keys||[]).length<2)err.push('ending.keys は2つ以上必要');
   (H.ending.keys||[]).forEach((k,i)=>{const at=`顔${i+1}「${k.n}」`;need(k,['y','a','n','s'],at);FACE_NUM.forEach(q=>Number.isFinite(k[q])||err.push(`${at}: ${q} が数値でない`));FACE_RGB.forEach(q=>k[q]?.length===3||err.push(`${at}: ${q} は [赤,緑,青]`));});
@@ -70,7 +73,7 @@ function labels(H){const c=!!H.heads;return {headLabel:c?'主役':H.short,legend
 function assemble(id,{data,HERO:H}){
   const fill={pageTitle:H.pageTitle,app:H.app,subtitle:H.subtitle,short:H.short,house:H.house,name:H.name,introTitle:H.introTitle,intro:H.intro,...labels(H),
     legend:H.legend.map(([s,n])=>`<i style="background:${H.factions[s].c}"></i>${n||H.factions[s].n}`).join(' '),
-    poem:H.ending.poem||'',years:H.ending.years,faceNote:H.ending.note,script:[...data,read('src/engine.js'),read('src/ending.js')].map(s=>s.trim()).join('\n\n')};
+    poem:H.ending.poem||'',years:H.ending.years,faceNote:H.ending.note,script:[...data,read('src/narration.js'),read('src/engine.js'),read('src/ending.js')].map(s=>s.trim()).join('\n\n')};
   const html=read('src/page.html').replace(/\{\{(\w+)\}\}/g,(m,k)=>{if(!(k in fill))throw new Error('page.html の '+m+' に入れる値がない');return fill[k];});
   const D=H.doc;
   return `<!DOCTYPE html>

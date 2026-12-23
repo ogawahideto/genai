@@ -676,8 +676,8 @@ function update(dt){
     if(fly.t>=1)fly=null;}
   else if(ev){
     if(st.playing){
-      if(st.phase<1){st.phase=Math.min(1,st.phase+dt*st.speed/ev.dur);}
-      else{st.hold+=dt*st.speed;if(st.hold>2.2){if(st.idx<EVENTS.length-1)select(st.idx+1,true);else playEnding();}}
+      if(st.phase<1){st.phase=Math.min(1,st.phase+dt*st.speed/ev.dur*NAR.slow((1-st.phase)*ev.dur/st.speed));}
+      else{st.hold+=dt*st.speed;if(NAR.wait())st.hold=Math.min(st.hold,1.2);if(st.hold>2.2){if(st.idx<EVENTS.length-1)select(st.idx+1,true);else playEnding();}}
     }
     if(ev.camKeys&&!userCam){const ks=ev.camKeys;let i=0;while(i<ks.length-1&&st.phase>=ks[i+1][0])i++;let c;
       if(i>=ks.length-1)c=ks[ks.length-1];else{const a=ks[i],b=ks[i+1];let k=(st.phase-a[0])/(b[0]-a[0]);k=k*k*(3-2*k);c=[0,lerp(a[1],b[1],k),lerp(a[2],b[2],k),Math.exp(lerp(Math.log(a[3]),Math.log(b[3]),k)),lerp(a[4],b[4],k),lerp(a[5],b[5],k)];}
@@ -831,7 +831,7 @@ function render(){
   else if(st.idx<0){for(let i=0;i<EVENTS.length;i++){const e=EVENTS[i];lab('pin'+i,'','pin',e.w[0],heightAt(...e.w)+0.2,e.w[1],10,{id:'pin'+i,color:TYPES[e.type].c,title:e.title+'（'+Math.floor(e.date)+'）',click:()=>{hideIntro();select(i,false);}});}}
   flushLabels();
 }
-function frame(now){const dt=Math.min(0.05,(now-last)/1000);last=now;if(END.on)drawEnding(dt);else{update(dt);render();}requestAnimationFrame(frame);}
+function frame(now){const dt=Math.min(0.05,(now-last)/1000);last=now;if(END.on)drawEnding(dt);else{update(dt);render();}NAR.go();requestAnimationFrame(frame);}
 
 /* =====================================================================
    UI
@@ -844,7 +844,7 @@ function select(i,play){
   st.idx=i;st.phase=0;st.hold=0;userCam=false;if(play!=null)st.playing=play;
   flyTo(camFor(EVENTS[i]));
   updPanel();updTimeline();updHud();updPlayBtn();
-  const capEl=$('#caption');capEl._t='';
+  const capEl=$('#caption');capEl._t='';NAR.cue();
 }
 function updHud(){const e=EVENTS[st.idx];if(!e)return;
   const y=Math.floor(e.date);$('#sYear').textContent=y+'年';$('#sAge').textContent=CLAN?`${headOf(e).name}${headOf(e).role?`（${headOf(e).role}）`:''}`:fmtAge(e);if(CLAN)updClan(e);
@@ -920,7 +920,12 @@ ph.addEventListener('change',()=>{ph._drag=false;});
 addEventListener('keydown',e=>{if(END.on){if(e.key==='Escape')closeEnding();return;}if(e.target.tagName==='INPUT'&&e.target.type!=='range')return;
   if(e.code==='Space'){e.preventDefault();$('#bPlay').click();}else if(e.code==='ArrowRight'){$('#bNext').click();}else if(e.code==='ArrowLeft'){$('#bPrev').click();}else if(e.key==='o'||e.key==='O'){$('#bOver').click();}});
 function hideIntro(){$('#intro').style.display='none';}
-$('#bStart').onclick=()=>{hideIntro();select(0,true);};
+$('#bStart').onclick=()=>{hideIntro();NAR.on=!!VOICE&&NAR.ok();narUI();select(0,true);};
+$('#bMute').onclick=()=>{hideIntro();NAR.on=false;narUI();select(0,true);};
+// 語り（仕組みは narration.js）。終幕では、まとめの語りと辞世などの詩を読む
+const NARH={key:()=>END.on?(!END.T?'wait':END.T<END_BURN+2.6?'end':END.T<END_FIN||NAR.key==='poem'?'poem':'fin'):st.idx,text:k=>!VOICE?'':typeof k==='number'?VOICE.ev[k]:VOICE[k],playing:()=>END.on||st.playing,fast:()=>!END.on&&st.speed>1,ui:narUI};
+function narUI(){const ok=!!VOICE&&NAR.ok(),b=$('#bT');b.disabled=!ok;b.classList.toggle('on',NAR.on);b.title=ok?'場面の説明を声で読む':'この端末には日本語の読み上げの声がありません';$('#bMute').style.display=ok?'':'none';$('#narNote').style.display=ok?'':'none';}
+$('#bT').onclick=()=>{NAR.toggle();};narUI();
 $('#bFree').onclick=()=>{hideIntro();flyTo(overCam(),1.5);};
 
 /* ---- 家の物語（HERO.heads）だけの表示：勢力の推移と系図 ---- */

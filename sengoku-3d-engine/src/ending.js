@@ -276,6 +276,6 @@ function drawEnding(dt){
   $('#endPoem').style.opacity=sstep(END_BURN+3,END_BURN+4.8,T)*(1-sstep(END_FIN-1.2,END_FIN,T));
   $('#endFin').classList.toggle('show',T>=END_FIN);$('#endSkip').textContent=T>=END_FIN?'閉じる':'とばす';
 }
-function playEnding(){hideIntro();initEnding();st.playing=false;updPlayBtn();fly=null;END.on=true;END.T=0;$('#ending').classList.add('on');$('#endFin').classList.remove('show');}
+function playEnding(){hideIntro();initEnding();st.playing=false;updPlayBtn();fly=null;NAR.halt();NAR.key=null;END.on=true;END.T=0;$('#ending').classList.add('on');$('#endFin').classList.remove('show');}
 function closeEnding(){END.on=false;$('#ending').classList.remove('on');st.hold=0;}
 $('#bEnd').onclick=playEnding;$('#endAgain').onclick=playEnding;$('#endBack').onclick=()=>{closeEnding();userCam=true;flyTo(overCam(),2.2);};$('#endSkip').onclick=()=>{if(END.T<END_FIN)END.T=END_FIN;else closeEnding();};

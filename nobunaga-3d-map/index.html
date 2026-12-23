@@ -193,6 +193,7 @@ html,body{margin:0;height:100%;overflow:hidden;background:#0d0b09;color:var(--pa
     <button id="bChron" title="年表">年表</button>
     <button id="bDom" class="on" title="勢力圏の表示">勢力圏</button>
     <button id="bLab" class="on" title="地名ラベル">地名</button>
+    <button id="bT">語り</button>
     <button id="bEnd" title="エンディング：顔つきの変化でたどる生涯">終幕</button>
   </div>
   <div id="bar"></div>
@@ -203,7 +204,8 @@ html,body{margin:0;height:100%;overflow:hidden;background:#0d0b09;color:var(--pa
   <div class="sub">― 織田信長の生涯を立体地図でたどる ―</div>
   <p>天文3年（1534）尾張・勝幡城に生まれた「うつけ」は、桶狭間で今川義元を討ち、美濃を奪って岐阜へ、足利義昭を奉じて上洛し、信長包囲網を打ち破り、安土に天下を見下ろす天主を築きました。そして天正10年（1582）6月2日、京都・本能寺で生涯を終えます。</p>
   <p>この地図では、<b>居城の移り変わり</b>、約50の<b>合戦・出来事</b>、そして<b>合戦ごとの布陣と部隊の動き</b>を、自由に視点を変えられる3D地形の上で再現します。部隊の位置や兵力は『信長公記』などに基づく通説・有力説を参考にした概略で、諸説あるものは解説に記しています。</p>
-  <button id="bStart">生涯をたどる ▶</button><button id="bFree" class="alt">自由に見る</button>
+  <button id="bStart">生涯をたどる ▶</button><button id="bMute" class="alt">語りなし</button><button id="bFree" class="alt">自由に見る</button>
+  <div class="load" id="narNote">端末の読み上げの声で、場面を短くまとめて語ります（音が出ます）。読みまちがえることもあります。</div>
   <div class="load" id="loadMsg">地形を生成中…</div>
 </div></div>
 <div id="ending"><canvas id="endCv"></canvas><div id="endWait">肖像を準備中…</div><div id="endCap"></div>
@@ -996,6 +998,92 @@ return {
 };
 })();
 
+/* 語り。heroes/nobunaga.js の events と同じ順。読みは yomi.js で直す */
+const VOICE={ev:[
+`尾張の織田ノブヒデに、チャクナンが生まれました。幼名は、キッポウシ。のちの信長です。ミナトマチの富で力をつけた、勢いのある家でした。`,
+`幼くして、ナゴヤジョウのアルジとなります。奇妙な身なりでマチを歩き、ついたあだ名は「大うつけ」。しかし、弓や鉄砲、水練の稽古は欠かしませんでした。`,
+`十三歳で元服。オダ・サブロウ信長と名乗ります。父のノブヒデは、美濃のサイトウ・ドウサン、スルガのイマガワ・ヨシモトという、二つの強敵と戦い続けていました。`,
+`十四歳のウイジン。派手な身なりでミカワへ攻め入り、火を放って、翌日には引き揚げました。`,
+`宿敵だったサイトウ・ドウサンと、父が和睦します。そのアカシとして、ドウサンの娘、キチョウが信長に嫁ぎました。`,
+`父、ノブヒデが世を去ります。葬儀に現れた信長は、荒縄を巻いた姿。抹香をつかみ、位牌に投げつけて帰ったといいます。周りは、敵だらけでした。`,
+`父の死を見て、ナルミジョウのアルジがイマガワに寝返ります。信長は八百の兵で出陣。顔見知りどうしの激しい戦いは、引き分けに終わりました。`,
+`シュクンの家の家老たちが、味方の城を奪います。信長は叔父のノブミツとともに川を越え、これを撃ち破りました。尾張を統一する戦いが、始まります。`,
+`シュウトのドウサンと、初めての対面です。うつけ姿で現れた信長は、寺に着くと、みごとな正装に着替えました。わが子らは、あの男の家来になるだろう。ドウサンは、そう嘆いたといいます。`,
+`オオカゼの中、信長は舟で海を渡ります。最も堅い南側を自ら受け持ち、鉄砲を次々に撃ち込みました。朝から夕方までの激戦で、とりでは落ちます。`,
+`叔父のノブミツが、キヨスのシュゴダイを討ちます。信長は、尾張の中心、キヨスジョウへ入りました。ここが新しい本拠です。`,
+`シュウトのドウサンが、息子のヨシタツに討たれました。信長は救援に向かいますが、間に合いません。退くときは、自らしんがりに立ちます。美濃は、敵になりました。`,
+`弟のノブカツを立てようと、シバタ・カツイエたちが兵を挙げます。信長は、わずか七百。大声で一喝すると、敵の兵は、ひるんで逃げ出したといいます。`,
+`許された弟は、再び謀反を企てます。信長はヤマイと偽って、弟をキヨスジョウへ呼び寄せました。そして、殺害します。`,
+`尾張の北を治める、岩倉のオダケとの決戦です。信長は、いとこの加勢を得て、三千の敵を破りました。`,
+`イワクラジョウを、フタエミエのサクで囲みます。数か月の末、城は開きました。尾張は、ほぼ信長のもの。同じ年、初めてキョウへ上り、将軍とも対面しました。`,
+`イマガワ・ヨシモトの大軍が、尾張へ攻め込みます。信長は、わずかな供と飛び出しました。激しい雨がやむと、「かかれ」の声。ヨシモトの本隊へ突撃し、その首を取ります。天下が、信長の名を知りました。`,
+`美濃のサイトウ・ヨシタツが急死し、跡継ぎは十四歳。信長は、すぐさま川を越えて攻め込みます。七年におよぶ美濃攻めが、本格的に始まりました。`,
+`イマガワから離れたマツダイラ・モトヤス、のちのトクガワ・イエヤスと、同盟を結びます。裏切りの多い戦国の世で、この約束は、信長の死まで守られました。`,
+`美濃攻めのため、コマキヤマに城を築き、本拠を移します。信長が、初めて自分で築いた城です。`,
+`ソムイたイヌヤマジョウを落とし、尾張を完全に統一します。さらに美濃へ進出。このころ、キノシタ・トウキチロウ、のちの豊臣秀吉が、頭角を現しました。`,
+`秀吉が、一夜で城を築いたという、有名な話です。ただ、当時の確かな記録はなく、後の世の創作とみられています。`,
+`美濃の有力なサンニンが、信長につきます。すぐさま城下を焼き、イナバヤマジョウを囲みました。信長は、この地を岐阜と改めます。掲げた言葉は、テンカフブ。`,
+`アシカガ・ヨシアキを迎え、大軍でキョウをめざします。立ちはだかるロッカク氏の城を、一夜で攻め落としました。ヨシアキは、十五代将軍となります。`,
+`信長が岐阜へ戻った隙に、将軍が襲われます。信長は大雪の中、三日の道を二日で駆けつけました。しかし将軍との仲は、やがて冷えていきます。`,
+`南伊勢の名門、キタバタケ氏の城を、五十日にわたって囲みます。和睦の条件は、次男を養子に入れること。伊勢の国が、織田の手に入りました。`,
+`エチゼンへ攻め込んだ信長に、恐ろしい知らせが届きます。妹お市の夫、アザイ・ナガマサが裏切った。挟み撃ちです。信長は、わずかな供と、キョウへ逃げました。`,
+`姉川をはさみ、アザイ、アサクラの連合軍と激突します。織田勢は、押し込まれました。しかし、徳川勢の奮戦で流れが変わり、敵は敗走します。`,
+`セッツで戦う信長に、石山ホンガンジが牙をむきます。夜、突然の襲撃でした。ここから十年におよぶ、長い戦いが始まります。`,
+`信長の留守を、アザイ、アサクラの三万が突きます。守りの将も、弟のノブハルも、討たれました。敵は比叡山に立てこもり、信長は最大の危機に追い込まれます。`,
+`敵をかくまった比叡山を、信長は許しませんでした。三万の兵で囲み、火を放ちます。僧も、女も子どもも、数千人が殺されたと伝わります。`,
+`武田信玄が、大軍で西へ向かいます。迎え撃ったトクガワ・イエヤスは、ミカタガハラで大敗しました。信長も、敵に囲まれて動けません。しかし翌年、信玄はヤマイに倒れます。`,
+`将軍ヨシアキが、兵を挙げました。信長は七万の大軍で、宇治川を渡って攻め寄せます。ヨシアキは追放され、ムロマチ幕府は、事実上ここで滅びました。`,
+`敵は必ず、今夜退く。そう読んだ信長は、自ら先頭に立って追いかけます。アサクラ軍は総崩れ。百年続いたエチゼンのアサクラ氏は、滅びました。`,
+`休む間もなく、オダニジョウへ総攻撃です。アザイ・ナガマサは、自害しました。妹のお市とサンニンの娘は、燃える城から救い出されます。`,
+`ナガシマの一向一揆を、八万の大軍が囲みます。かつて弟を討たれた相手です。飢えて降伏した人々を撃ち、残る二万人を、焼き殺したとシルサレています。`,
+`タケダ・カツヨリの軍勢が、シタラガハラに攻め寄せます。待ち受けるのは、三重のサクと、大量の鉄砲。武田の名だたる将が、次々と倒れていきました。`,
+`エチゼンの一向一揆へ、三万の兵が攻め込みます。マチは死骸ばかりで、空いた所もない。信長自身が、そう書き残しました。エチゼンは、シバタ・カツイエに任されます。`,
+`琵琶湖のほとりに、アヅチジョウを築きます。金色に輝く最上階、朱塗りのハッカクケイ。だれも見たことのない、テンカビトの城でした。`,
+`味方のとりでが、一万五千の敵に囲まれます。信長は、わずか三千で突入しました。足に鉄砲傷を負いながら、敵を打ち破ります。`,
+`ホンガンジへ兵糧を運ぶ、毛利の水軍です。投げ込まれる火の玉に、織田の船は次々と燃え上がりました。海の戦いは、完敗です。`,
+`北陸では、シバタ・カツイエの軍が、ウエスギ・ケンシンに追撃されます。増水した川で、多くの兵が溺れたと伝わります。ただ、戦いの規模には疑問もあります。`,
+`マツナガ・ヒサヒデが、二度目の裏切りです。名物の茶釜を差し出せば、助ける。ヒサヒデはこれを拒み、城に火を放って自害しました。`,
+`信長は、鉄を張った巨大な船を造らせていました。大砲が火を噴き、毛利の水軍を追い払います。ホンガンジへの海の道は、断たれました。`,
+`重臣のアラキ・ムラシゲが、突然の謀反。説得に向かったクロダ・カンベエは、閉じ込められます。ムラシゲは城を捨てて逃げ、残された妻子ら六百人以上が処刑されました。`,
+`ハリマでは、ハシバ・ヒデヨシがミキジョウを囲みます。兵糧を断つこと、およそ二年。飢えに苦しんだ城は、アルジの自害と引きかえに開きました。`,
+`十年続いた石山ホンガンジとの戦いが、ついに終わります。ホンガンジが去った直後、伽藍はミッカミバン、燃え続けました。`,
+`キョウの都で、大規模な軍事行進が行われます。天皇や公家が見守る中、織田の軍勢が進みました。信長の力を、天下に見せつけます。`,
+`伊賀の国へ、大軍が六つの方向から攻め込みます。土地の侍たちは抵抗しますが、わずか半月ほどで、制圧されました。`,
+`長男のノブタダが、武田を攻めます。城は次々と落ち、タケダ・カツヨリは、テンモクザンのふもとで自害しました。名門武田氏の滅亡。信長は、絶頂にいました。`,
+`ビッチュウでは、秀吉がタカマツジョウを水に沈めていました。毛利の大軍が現れ、秀吉は信長に出陣を願います。先発を命じられたのは、アケチ・ミツヒデでした。`,
+`夜明け前。ミツヒデの一万三千が、ホンノウジを取り囲みます。是非に及ばず。信長は、弓を取り、槍を取って戦いました。やがて奥へ退き、炎の中で自害します。四十九年の生涯でした。`,
+`秀吉は、わずか十日ほどでキョウへ駆け戻り、ミツヒデを破ります。信長が進めた天下統一は、秀吉へ、そして家康へと、引き継がれていきました。`],
+end:`うつけと呼ばれた少年は、弟を殺し、大軍を破り、山を焼きました。恐れられ、あらがう者を許さず、天下に手をかけます。そして最後は、炎の中。織田信長、四十九年の生涯です。`,
+poem:`人間五十年。ゲテンの内をくらぶれば、夢まぼろしの如くなり。`};
+
+/* ---- 語り ---- ブラウザの読み上げを使う。生涯もの・一日もので共通
+   使う側が NARH を用意する： key() いまの場面の印 / text(key) 読む文 / playing() 再生中か / fast() 早送り中か / ui() ボタンの表示を直す */
+const TTS=window.speechSynthesis,NAR={on:false,key:null,L:[],k:0,busy:false,id:0,lim:0,ut:null,vol:1,rate:1.18,pl:false,
+  ja(){return TTS?TTS.getVoices().filter(v=>/^ja/i.test(v.lang)):[];},
+  // 日本語の声がないと分かっているときだけ false（一覧がまだ届かない端末では試してみる）
+  ok(){return !!TTS&&(!TTS.getVoices().length||this.ja().length>0);},
+  // 男性の声を先に探し、なければ自然な声から選ぶ
+  pickV(){const w=[/Keita|圭太/i,/Naoki|Daichi|直紀|大智/i,/Otoya|Hattori/i,/Ichiro|一郎/i,/x-ja[cd]/i,/\bmale\b|男性/i,/Natural|Online/i,/Google/i,/Enhanced|Premium|拡張|プレミアム/i,/Kyoko|O-ren/i],V=this.ja();for(const r of w){const v=V.find(v=>r.test(v.name));if(v)return v;}return V.find(v=>v.default)||V[0]||null;},
+  left(){if(!this.busy)return 0;let n=0;for(let i=this.k;i<this.L.length;i++)n+=this.L[i].length;return n*.19/this.rate;},
+  // 一文ずつ渡し、止めたら次はその文の頭から読む
+  load(){this.key=NARH.key();this.L=(NARH.text(this.key)||'').match(/[^。]+。?」?。?/g)||[];this.k=0;},
+  say(){const id=++this.id;if(this.k>=this.L.length){this.halt();return;}const u=this.ut=new SpeechSynthesisUtterance(this.L[this.k]),v=this.pickV();u.lang='ja-JP';if(v)u.voice=v;u.rate=this.rate;u.pitch=.95;u.volume=this.vol;this.busy=true;
+    // 声が始まらない・終わりの知らせが来ない端末で、時計が止まったままにならないように
+    this.lim=performance.now()+8000;u.onstart=()=>{if(id===this.id)this.lim=performance.now()+4000+u.text.length*400;};
+    u.onend=()=>{if(id===this.id){this.k++;this.say();}};u.onerror=()=>{if(id===this.id){this.k=this.L.length;this.halt();}};TTS.speak(u);},
+  halt(){this.id++;this.busy=false;if(TTS&&(TTS.speaking||TTS.pending))TTS.cancel();},
+  // 場面を選んだとき。止まっていても、その場面を読む
+  cue(){if(!this.on)return;this.halt();this.load();this.say();},
+  // 毎コマ。場面が変われば読み始め、停止すれば黙る
+  go(){const p=NARH.playing(),was=this.pl;this.pl=p;if(!this.on||document.hidden)return;if(was&&!p)this.halt();if(this.busy&&performance.now()>this.lim){this.k=this.L.length;this.halt();}
+    if(this.key!==NARH.key()){this.halt();if(p){this.load();this.say();}}else if(p&&!this.busy&&this.k<this.L.length)this.say();},
+  wait(){return this.busy&&!NARH.fast();},
+  // 残り時間が語りより短いとき、時計をゆるめる割合（早送りでは待たない）
+  slow(rem){return this.wait()?clamp(rem/Math.max(.1,this.left()),.3,1):1;},
+  toggle(){if(!this.on&&!this.ok())return;this.on=!this.on;if(this.on)this.cue();else this.halt();NARH.ui();}};
+addEventListener('pagehide',()=>NAR.halt());document.addEventListener('visibilitychange',()=>{if(document.hidden)NAR.halt();});
+if(TTS&&TTS.addEventListener)TTS.addEventListener('voiceschanged',()=>NARH.ui());
+
 /* =====================================================================
    地図（MAP）と武将（HERO）を受け取る。ここから下に特定の武将の情報は書かない
    座標系：経緯度 → km（東 +x、南 +z、上 +y）
@@ -1674,8 +1762,8 @@ function update(dt){
     if(fly.t>=1)fly=null;}
   else if(ev){
     if(st.playing){
-      if(st.phase<1){st.phase=Math.min(1,st.phase+dt*st.speed/ev.dur);}
-      else{st.hold+=dt*st.speed;if(st.hold>2.2){if(st.idx<EVENTS.length-1)select(st.idx+1,true);else playEnding();}}
+      if(st.phase<1){st.phase=Math.min(1,st.phase+dt*st.speed/ev.dur*NAR.slow((1-st.phase)*ev.dur/st.speed));}
+      else{st.hold+=dt*st.speed;if(NAR.wait())st.hold=Math.min(st.hold,1.2);if(st.hold>2.2){if(st.idx<EVENTS.length-1)select(st.idx+1,true);else playEnding();}}
     }
     if(ev.camKeys&&!userCam){const ks=ev.camKeys;let i=0;while(i<ks.length-1&&st.phase>=ks[i+1][0])i++;let c;
       if(i>=ks.length-1)c=ks[ks.length-1];else{const a=ks[i],b=ks[i+1];let k=(st.phase-a[0])/(b[0]-a[0]);k=k*k*(3-2*k);c=[0,lerp(a[1],b[1],k),lerp(a[2],b[2],k),Math.exp(lerp(Math.log(a[3]),Math.log(b[3]),k)),lerp(a[4],b[4],k),lerp(a[5],b[5],k)];}
@@ -1829,7 +1917,7 @@ function render(){
   else if(st.idx<0){for(let i=0;i<EVENTS.length;i++){const e=EVENTS[i];lab('pin'+i,'','pin',e.w[0],heightAt(...e.w)+0.2,e.w[1],10,{id:'pin'+i,color:TYPES[e.type].c,title:e.title+'（'+Math.floor(e.date)+'）',click:()=>{hideIntro();select(i,false);}});}}
   flushLabels();
 }
-function frame(now){const dt=Math.min(0.05,(now-last)/1000);last=now;if(END.on)drawEnding(dt);else{update(dt);render();}requestAnimationFrame(frame);}
+function frame(now){const dt=Math.min(0.05,(now-last)/1000);last=now;if(END.on)drawEnding(dt);else{update(dt);render();}NAR.go();requestAnimationFrame(frame);}
 
 /* =====================================================================
    UI
@@ -1842,7 +1930,7 @@ function select(i,play){
   st.idx=i;st.phase=0;st.hold=0;userCam=false;if(play!=null)st.playing=play;
   flyTo(camFor(EVENTS[i]));
   updPanel();updTimeline();updHud();updPlayBtn();
-  const capEl=$('#caption');capEl._t='';
+  const capEl=$('#caption');capEl._t='';NAR.cue();
 }
 function updHud(){const e=EVENTS[st.idx];if(!e)return;
   const y=Math.floor(e.date);$('#sYear').textContent=y+'年';$('#sAge').textContent=CLAN?`${headOf(e).name}${headOf(e).role?`（${headOf(e).role}）`:''}`:fmtAge(e);if(CLAN)updClan(e);
@@ -1918,7 +2006,12 @@ ph.addEventListener('change',()=>{ph._drag=false;});
 addEventListener('keydown',e=>{if(END.on){if(e.key==='Escape')closeEnding();return;}if(e.target.tagName==='INPUT'&&e.target.type!=='range')return;
   if(e.code==='Space'){e.preventDefault();$('#bPlay').click();}else if(e.code==='ArrowRight'){$('#bNext').click();}else if(e.code==='ArrowLeft'){$('#bPrev').click();}else if(e.key==='o'||e.key==='O'){$('#bOver').click();}});
 function hideIntro(){$('#intro').style.display='none';}
-$('#bStart').onclick=()=>{hideIntro();select(0,true);};
+$('#bStart').onclick=()=>{hideIntro();NAR.on=!!VOICE&&NAR.ok();narUI();select(0,true);};
+$('#bMute').onclick=()=>{hideIntro();NAR.on=false;narUI();select(0,true);};
+// 語り（仕組みは narration.js）。終幕では、まとめの語りと辞世などの詩を読む
+const NARH={key:()=>END.on?(!END.T?'wait':END.T<END_BURN+2.6?'end':END.T<END_FIN||NAR.key==='poem'?'poem':'fin'):st.idx,text:k=>!VOICE?'':typeof k==='number'?VOICE.ev[k]:VOICE[k],playing:()=>END.on||st.playing,fast:()=>!END.on&&st.speed>1,ui:narUI};
+function narUI(){const ok=!!VOICE&&NAR.ok(),b=$('#bT');b.disabled=!ok;b.classList.toggle('on',NAR.on);b.title=ok?'場面の説明を声で読む':'この端末には日本語の読み上げの声がありません';$('#bMute').style.display=ok?'':'none';$('#narNote').style.display=ok?'':'none';}
+$('#bT').onclick=()=>{NAR.toggle();};narUI();
 $('#bFree').onclick=()=>{hideIntro();flyTo(overCam(),1.5);};
 
 /* ---- 家の物語（HERO.heads）だけの表示：勢力の推移と系図 ---- */
@@ -2259,7 +2352,7 @@ function drawEnding(dt){
   $('#endPoem').style.opacity=sstep(END_BURN+3,END_BURN+4.8,T)*(1-sstep(END_FIN-1.2,END_FIN,T));
   $('#endFin').classList.toggle('show',T>=END_FIN);$('#endSkip').textContent=T>=END_FIN?'閉じる':'とばす';
 }
-function playEnding(){hideIntro();initEnding();st.playing=false;updPlayBtn();fly=null;END.on=true;END.T=0;$('#ending').classList.add('on');$('#endFin').classList.remove('show');}
+function playEnding(){hideIntro();initEnding();st.playing=false;updPlayBtn();fly=null;NAR.halt();NAR.key=null;END.on=true;END.T=0;$('#ending').classList.add('on');$('#endFin').classList.remove('show');}
 function closeEnding(){END.on=false;$('#ending').classList.remove('on');st.hold=0;}
 $('#bEnd').onclick=playEnding;$('#endAgain').onclick=playEnding;$('#endBack').onclick=()=>{closeEnding();userCam=true;flyTo(overCam(),2.2);};$('#endSkip').onclick=()=>{if(END.T<END_FIN)END.T=END_FIN;else closeEnding();};
 </script>

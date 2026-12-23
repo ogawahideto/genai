@@ -252,31 +252,11 @@ function panel(){let h='';const u=st.sel&&BY[st.sel],chip=s=>`<button class="c $
   on('#xE',()=>setEye(null));on('#xU',()=>pick(null));on('#toE',()=>setEye(u.id));on('#toC',()=>{const s=NM[u.id];free();flyTo([s.x/KX+LON0-136,-s.z/KZ+LAT0-35,1.8,cam.yaw,.5],1.6);});on('#pv',()=>goScene(st.sc-1));on('#nx',()=>goScene(st.sc+1));
   B.querySelectorAll('[data-u]').forEach(b=>b.onclick=()=>{const s=NM[b.dataset.u];if(st.eye){cam.ey=Math.atan2(-(s.x-cE[0]),-(s.z-cE[2]));cam.ep=clamp(Math.atan2(s.y-cE[1],Math.hypot(s.x-cE[0],s.z-cE[2])),-.6,.4)-.02;}});B.querySelectorAll('[data-t]').forEach(b=>b.onclick=()=>seek(+b.dataset.t+.05));}
 
-/* ---- 語り ---- ブラウザの読み上げを使う。一文ずつ渡し、止めたら次はその文の頭から読む */
-const TTS=window.speechSynthesis,NAR={on:false,key:'',L:[],k:0,busy:false,id:0,lim:0,ut:null,vol:1,
-  ja(){return TTS?TTS.getVoices().filter(v=>/^ja/i.test(v.lang)):[];},
-  // 日本語の声がないと分かっているときだけ false（一覧がまだ届かない端末では試してみる）
-  ok(){return !!TTS&&(!TTS.getVoices().length||this.ja().length>0);},
-  pickV(){const w=[/Nanami.*(Natural|Online)/i,/Natural|Online/i,/Google/i,/Enhanced|Premium|拡張|プレミアム/i,/Kyoko|O-ren|Otoya|Hattori/i],V=this.ja();for(const r of w){const v=V.find(v=>r.test(v.name));if(v)return v;}return V.find(v=>v.default)||V[0]||null;},
-  left(){if(!this.busy)return 0;let n=0;for(let i=this.k;i<this.L.length;i++)n+=this.L[i].length;return n*.17;},
-  load(){this.key=st.th+st.sc;this.L=(VOICE[st.th][st.sc]||'').match(/[^。]+。?」?。?/g)||[];this.k=0;},
-  say(){const id=++this.id;if(this.k>=this.L.length){this.halt();return;}const u=this.ut=new SpeechSynthesisUtterance(this.L[this.k]),v=this.pickV();u.lang='ja-JP';if(v)u.voice=v;u.rate=1;u.pitch=.95;u.volume=this.vol;this.busy=true;
-    // 声が始まらない・終わりの知らせが来ない端末で、時計が止まったままにならないように
-    this.lim=performance.now()+8000;u.onstart=()=>{if(id===this.id)this.lim=performance.now()+4000+u.text.length*400;};
-    u.onend=()=>{if(id===this.id){this.k++;this.say();}};u.onerror=()=>{if(id===this.id){this.k=this.L.length;this.halt();}};TTS.speak(u);},
-  halt(){this.id++;this.busy=false;if(TTS&&(TTS.speaking||TTS.pending))TTS.cancel();},
-  // 場面を選んだとき。止まっていても、その場面を読む
-  cue(){if(!this.on)return;this.halt();this.load();this.say();},
-  // 毎コマ。場面が変われば読み始める
-  go(){if(!this.on||document.hidden)return;if(this.busy&&performance.now()>this.lim){this.k=this.L.length;this.halt();}
-    if(this.key!==st.th+st.sc){this.halt();if(st.play){this.load();this.say();}}else if(st.play&&!this.busy&&this.k<this.L.length)this.say();},
-  // 時計の進み。読み終わらないうちに次の場面へ行かないよう、ゆるめて待つ（倍速では待たない）
-  pace(){if(!this.busy||st.sp>1)return 1;const n=SC()[st.sc+1],e=n?n.t:T1,r=(e-st.t)/(.045*st.sp*(DAY.pace?DAY.pace(st.t):1));return clamp(r/Math.max(.1,this.left()),.3,1);},
-  stop(t){if(!this.busy||st.sp>1)return t;const n=SC()[st.sc+1];return Math.min(t,(n?n.t:T1)-.002);},
-  toggle(){if(!this.on&&!this.ok())return;this.on=!this.on;if(this.on)this.cue();else this.halt();sync();}};
-addEventListener('pagehide',()=>NAR.halt());document.addEventListener('visibilitychange',()=>{if(document.hidden)NAR.halt();});
-function narUI(){const ok=NAR.ok();$('#bT').disabled=!ok;$('#bT').title=ok?'場面の説明を声で読む':'この端末には日本語の読み上げの声がありません';$('#go').textContent=ok?'一日をはじめる（語りと音）':'一日をはじめる（音あり）';}
-if(TTS&&TTS.addEventListener)TTS.addEventListener('voiceschanged',narUI);
+/* ---- 語り ---- 仕組みは src/narration.js */
+const NARH={key:()=>st.th+st.sc,text:()=>VOICE[st.th][st.sc],playing:()=>st.play,fast:()=>st.sp>1,ui:narUI};
+// 次の場面の始まり。語りの途中では、そこで時計を待たせる
+const sceneEnd=()=>{const n=SC()[st.sc+1];return n?n.t:T1;},rateNow=()=>.045*st.sp*(DAY.pace?DAY.pace(st.t):1);
+function narUI(){const ok=NAR.ok();$('#bT').disabled=!ok;$('#bT').classList.toggle('on',NAR.on);$('#bT').title=ok?'場面の説明を声で読む':'この端末には日本語の読み上げの声がありません';$('#go').textContent=ok?'一日をはじめる（語りと音）':'一日をはじめる（音あり）';}
 
 /* ---- 操作 ---- */
 const sceneAt=t=>{let i=0;SC().forEach((s,k)=>{if(t>=s.t-1e-6)i=k;});return i;};
@@ -288,10 +268,10 @@ function battleView(id){const s=NM[id];if(!s||!s.foe)return null;const F=frontOf
 function toBattle(id,dur=2.2){const b=battleView(id);if(!b)return false;st.bt=id;fly={k:0,dur,a:{...cam},b};return true;}
 function nextBattle(){if(st.eye)setEye(null);if(st.see)$('#bV').click();const L=pairs();if(!L.length){const e=UNITS.flatMap(u=>(u.V[st.th].eng||[]).map(g=>g[0])).filter(t=>t>st.t).sort((a,b)=>a-b)[0];seek((e||DAY.first[st.th])+.12);const M=pairs();if(M.length){st.guide=false;st.sel=null;panel();toBattle(M[0]);sync();}return;}st.guide=false;st.sel=null;panel();toBattle(L[(L.indexOf(st.bt)+1)%L.length]);sync();}
 function free(){st.guide=false;st.bt=null;fly=null;sync();}
-function setPlay(v){st.play=v;if(v&&st.t>=T1-.01){seek(T0);NAR.key='';}if(!v)NAR.halt();else NAR.go();sync();}
+function setPlay(v){st.play=v;if(v&&st.t>=T1-.01){seek(T0);NAR.key=null;}if(!v)NAR.halt();else NAR.go();sync();}
 function setEye(id){st.bt=null;st.eye=id;st.sel=null;$('#menu').classList.remove('open');if(id){seeId=id;fly=null;const s=NM[id],f=s.foe||NM[DAY.see0],k=DAY.look(id,st.t),far=k&&k[2],g=k&&k[0]!=null?W(k[0],k[1]):[f.x,f.z];cam.ey=Math.atan2(-(g[0]-s.x),-(g[1]-s.z));cam.ep=far||-.03;}else if(st.guide)flyTo(SC()[st.sc].cam,1.4);setCam();sync();panel();}
 function setTh(v){if(st.th===v)return;st.bt=null;st.th=v;st.sc=-1;_hud='';ticks();seek(st.t);sync();panel();}
-function sync(){$('#bP').textContent=st.play?'⏸ 停止':'▶ 再生';$('#bP').classList.toggle('on',st.play);$('#bS').textContent='×'+st.sp;$('#bG').classList.toggle('on',st.guide);$('#bB').classList.toggle('on',!!st.bt&&!st.guide);$('#tA').classList.toggle('on',st.th==='a');$('#tB').classList.toggle('on',st.th==='b');$('#bE').classList.toggle('on',!!st.eye);$('#bV').classList.toggle('on',st.see);$('#bN').classList.toggle('on',SND.on);$('#bT').classList.toggle('on',NAR.on);document.body.classList.toggle('eye',!!st.eye);}
+function sync(){$('#bP').textContent=st.play?'⏸ 停止':'▶ 再生';$('#bP').classList.toggle('on',st.play);$('#bS').textContent='×'+st.sp;$('#bG').classList.toggle('on',st.guide);$('#bB').classList.toggle('on',!!st.bt&&!st.guide);$('#tA').classList.toggle('on',st.th==='a');$('#tB').classList.toggle('on',st.th==='b');$('#bE').classList.toggle('on',!!st.eye);$('#bV').classList.toggle('on',st.see);$('#bN').classList.toggle('on',SND.on);narUI();document.body.classList.toggle('eye',!!st.eye);}
 function ticks(){$('#tk').innerHTML=SC().map((s,i)=>`<i style="left:${(s.t-T0)/(T1-T0)*100}%" title="${s.ti}" data-i="${i}"></i>`).join('');$('#tk').querySelectorAll('i').forEach(e=>e.onclick=()=>goScene(+e.dataset.i));}
 // 音。鉄砲は一斉撃ちに合わせ、遠いほど小さく、こもって遅れて届く
 const SND={on:false,ac:null,g:{},cry:null,nd:0,
@@ -322,7 +302,7 @@ $('#go').onclick=()=>{$('#intro').style.display='none';if(!SND.on)SND.toggle();N
 
 /* ---- 毎コマ ---- */
 let last=performance.now(),pt=0;
-function update(dt){st.rt+=dt;if(st.play&&$('#intro').style.display==='none'){const t=NAR.stop(st.t+dt*.045*st.sp*(DAY.pace?DAY.pace(st.t):1)*NAR.pace());if(t>=T1){st.t=T1;setPlay(false);}else st.t=t;const i=sceneAt(st.t);if(i!==st.sc){st.sc=i;if(!st.sel&&st.guide&&!st.eye)flyTo(SC()[i].cam);panel();}}
+function update(dt){st.rt+=dt;if(st.play&&$('#intro').style.display==='none'){const r=rateNow(),e=sceneEnd(),n=st.t+dt*r*NAR.slow((e-st.t)/r),t=NAR.wait()?Math.min(n,e-.002):n;if(t>=T1){st.t=T1;setPlay(false);}else st.t=t;const i=sceneAt(st.t);if(i!==st.sc){st.sc=i;if(!st.sel&&st.guide&&!st.eye)flyTo(SC()[i].cam);panel();}}
   compute();if(fly){fly.k=Math.min(1,fly.k+dt/fly.dur);const k=fly.k<.5?4*fly.k**3:1-(-2*fly.k+2)**3/2;for(const q of ['tx','tz','yaw','p'])cam[q]=lerp(fly.a[q],fly.b[q],k);cam.d=Math.exp(lerp(Math.log(fly.a.d),Math.log(fly.b.d),k));if(fly.k>=1)fly=null;}else if(st.guide&&st.play&&!st.eye&&!st.bt)cam.yaw+=dt*.012;
   if(st.play&&st.guide&&!st.eye&&!st.sel&&!st.see){const w=(CUTS[st.th]||[]).find(c=>st.t>=c[0]&&st.t<c[1]);if(w&&st.bt!==w[2]&&!(st.bt&&fly))toBattle(w[2],1.8);else if(!w&&st.bt)flyTo(SC()[st.sc].cam,2.2);}
   {const f=SC()[st.sc]&&SC()[st.sc].fo;if(f&&st.guide&&!st.eye&&!st.bt&&!fly&&!st.sel){const s=NM[f],k=1-Math.exp(-dt*2.2);cam.tx=lerp(cam.tx,s.x,k);cam.tz=lerp(cam.tz,s.z,k);}}
