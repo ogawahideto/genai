@@ -1,5 +1,7 @@
 <!DOCTYPE html>
 <!--
+このファイルは sengoku-3d-engine/ から自動で組み立てたもの。直接編集せず、heroes/nobunaga.js や src/ を直して node build.mjs を実行する
+
 AI Model: Claude Opus 5.5 / Claude Opus 5.6
 User Prompt: 織田信長の生誕から本能寺の変までの居城の移動や、合戦の歴史を細かく調べたうえで、それを三次元の地図上にアニメーション的に表現してください。
              ただし動画生成ではなく、3Dモデル上で表現し、ユーザが視点を変えることができ、城を描き、合戦の布陣を描き、一生がよくわかるように表現を工夫してください
@@ -43,7 +45,7 @@ html,body{margin:0;height:100%;overflow:hidden;background:#0d0b09;color:var(--pa
 .lb.sea{font-family:var(--mincho);font-size:14px;letter-spacing:.4em;color:rgba(215,236,255,.8);font-style:italic;text-shadow:0 0 4px rgba(0,30,60,.7)}
 .lb.riv{font-family:var(--mincho);font-size:12px;color:#c9e6f5;font-style:italic;text-shadow:0 0 3px #03202e,0 0 5px #03202e}
 .lb.city{font-family:var(--mincho);font-weight:700;font-size:15px;color:#fff;text-shadow:0 0 4px #000}
-.lb.nobu{font-family:var(--mincho);font-weight:700;color:#1a1408;background:linear-gradient(#f7dc8a,#d9a520);padding:2px 8px;border-radius:12px;font-size:12.5px;box-shadow:0 2px 10px rgba(0,0,0,.55)}
+.lb.hero{font-family:var(--mincho);font-weight:700;color:#1a1408;background:linear-gradient(#f7dc8a,#d9a520);padding:2px 8px;border-radius:12px;font-size:12.5px;box-shadow:0 2px 10px rgba(0,0,0,.55)}
 .lb.pin{width:12px;height:12px;border-radius:50%;background:var(--c);border:2px solid #fff;box-shadow:0 0 6px rgba(0,0,0,.7);pointer-events:auto;cursor:pointer;transform-origin:50% 50%}
 .lb.pin:hover::after{content:attr(data-t);position:absolute;left:14px;top:-4px;background:rgba(10,8,6,.9);color:#fff;padding:2px 6px;border-radius:3px;font-size:12px;white-space:nowrap}
 .lb.place{font-family:var(--mincho);font-size:13px;color:#fff;font-weight:700;background:rgba(140,20,15,.85);padding:2px 8px;border-radius:2px}
@@ -208,38 +210,21 @@ html,body{margin:0;height:100%;overflow:hidden;background:#0d0b09;color:var(--pa
 
 <script>
 'use strict';
-/* =====================================================================
-   座標系：経緯度 → km（東 +x、南 +z、上 +y）
-===================================================================== */
-const LON0=136.25, LAT0=35.2, KX=90.96, KZ=110.9;
-const LONMIN=133.5, LONMAX=139.0, LATMIN=33.4, LATMAX=37.0;
-const XMIN=(LONMIN-LON0)*KX, XMAX=(LONMAX-LON0)*KX, ZMIN=-(LATMAX-LAT0)*KZ, ZMAX=-(LATMIN-LAT0)*KZ;
-const VE=2.6;            // 高さ強調
-const LAKE=0.085;        // 琵琶湖水面(km)
-const W=(lon,lat)=>[(lon-LON0)*KX, -(lat-LAT0)*KZ];
+/* 共通の小道具。地図・武将データからも使える */
 const clamp=(v,a,b)=>v<a?a:v>b?b:v;
 const sstep=(a,b,x)=>{const t=clamp((x-a)/(b-a),0,1);return t*t*(3-2*t);};
 const lerp=(a,b,t)=>a+(b-a)*t;
-
-/* =====================================================================
-   勢力（陣営）
-===================================================================== */
-const FAC={
-  oda:{n:'織田',c:'#e3b22b'}, tokugawa:{n:'徳川（松平）',c:'#3fa7c9'}, imagawa:{n:'今川',c:'#9b4dca'},
-  saito:{n:'斎藤',c:'#4d6fd1'}, oda_r:{n:'織田一族（敵対）',c:'#c0703a'}, azai:{n:'浅井',c:'#2f4fa8'},
-  asakura:{n:'朝倉',c:'#4f8a3a'}, takeda:{n:'武田',c:'#d23a32'}, honganji:{n:'本願寺・一向一揆',c:'#8a5a2c'},
-  rokkaku:{n:'六角',c:'#6a8f99'}, miyoshi:{n:'三好',c:'#b0577a'}, ashikaga:{n:'足利将軍家',c:'#dcdcdc'},
-  kitabatake:{n:'北畠',c:'#8a86a8'}, mori:{n:'毛利',c:'#2d8a6e'}, uesugi:{n:'上杉',c:'#4a4a4a'},
-  rebel:{n:'反織田（離反）',c:'#6b6b6b'}, akechi:{n:'明智',c:'#7b6cf0'}, iga:{n:'伊賀惣国一揆',c:'#7a6a4a'},
-  neutral:{n:'',c:'#efe6d2'}
-};
 const hex2rgb=h=>[parseInt(h.substr(1,2),16)/255,parseInt(h.substr(3,2),16)/255,parseInt(h.substr(5,2),16)/255];
-for(const k in FAC){FAC[k].rgb=hex2rgb(FAC[k].c);}
-const teamOf=(side)=>(side==='oda'||side==='tokugawa')?0:(side==='neutral'?2:1);
+// 年月日 → 小数の年（年表の date に使う。月日は旧暦のまま）
+const d=(y,m,dd)=>y+(m-1)/12+(dd-1)/360;
+// 部隊：u(陣営, 名, 兵数, 経路[[t,経,緯]...] または [[経,緯]], オプション)
+const u=(side,name,troops,path,o={})=>({side,name,troops,path:path.map(p=>p.length===3?p:[0,p[0],p[1]]),...o});
+const HERO_GOLD='#e3b22b';   // 主人公の家の色（勢力圏・現在地・居城の輝きもこの金色）
 
-/* =====================================================================
-   地理データ（概略の海岸線・湖・川・山脈・平野）
-===================================================================== */
+/* 地図：岡山あたり〜甲府・駿河（本州中部・近畿・四国北部）。戦国期の川・湖・海岸線。
+   別の地域を作るときは、同じ形の MAP を返すファイルを増やす */
+const MAP=(()=>{
+const LAKE=0.085;        // 琵琶湖水面(km)
 const HONSHU=[133.3,34.45,133.5,34.48,133.75,34.48,133.95,34.55,134.15,34.62,134.40,34.72,134.69,34.77,134.85,34.72,135.0,34.65,135.18,34.68,135.32,34.70,135.42,34.69,
  135.45,34.62,135.40,34.50,135.30,34.40,135.18,34.33,135.08,34.28,135.15,34.20,135.13,34.06,135.16,33.89,135.30,33.77,135.40,33.68,135.60,33.50,135.77,33.45,
  135.92,33.58,136.00,33.72,136.10,33.88,136.22,34.04,136.38,34.16,136.60,34.24,136.82,34.27,136.90,34.40,136.84,34.48,136.72,34.53,136.58,34.60,136.52,34.72,
@@ -261,7 +246,7 @@ const FUKONO=[135.612,34.765,135.635,34.762,135.642,34.722,135.628,34.700,135.61
 const SHINKAI=[135.578,34.702,135.606,34.702,135.606,34.680,135.578,34.680];
 const NAIKO=[136.112,35.160,136.118,35.180,136.134,35.197,136.160,35.207,136.182,35.190,136.174,35.166,136.156,35.158,136.150,35.169,136.132,35.169,136.124,35.156];
 const HAMANA=[137.55,34.72,137.62,34.72,137.63,34.78,137.58,34.82,137.53,34.78];
-// [太さ, 上流→河口の点列, 合流点の高さ(省略時は海)]。流路は戦国期の推定（近世以降の付け替え前）
+// [太さ, 上流→河口の点列, 合流点の高さ(省略時は海), 水面の上限(湖から流れ出る川だけ)]。流路は戦国期の推定（近世以降の付け替え前）
 const RIVERS=[
  [2.2,[137.55,35.75,137.2,35.55,137.05,35.45,136.94,35.392,136.87,35.372,136.82,35.382,136.775,35.374,136.73,35.366,136.688,35.366],0.006], // 木曽川の旧本流（1586年の洪水前・いまの境川筋で墨俣へ）
  [1.0,[136.94,35.392,136.86,35.35,136.79,35.325,136.73,35.29,136.715,35.20,136.735,35.05]], // 木曽川の派川（のちの本流）
@@ -269,7 +254,7 @@ const RIVERS=[
  [2.4,[136.95,35.95,136.90,35.70,136.80,35.50,136.775,35.45,136.70,35.39,136.688,35.366,136.67,35.25,136.70,35.05]], // 長良川
  [1.8,[136.50,35.70,136.57,35.50,136.62,35.37,136.66,35.20,136.69,35.05]],                                            // 揖斐川
  [1.4,[137.10,35.30,136.95,35.22,136.87,35.20,136.84,35.07]],                                                         // 庄内川
- [2.2,[135.885,34.99,135.86,34.90,135.808,34.888,135.784,34.908,135.74,34.908,135.70,34.893,135.65,34.84,135.58,34.76,135.53,34.705,135.49,34.695,135.44,34.685]], // 瀬田川・宇治川（巨椋池へ注ぐ）・淀川
+ [2.2,[135.885,34.99,135.86,34.90,135.808,34.888,135.784,34.908,135.74,34.908,135.70,34.893,135.65,34.84,135.58,34.76,135.53,34.705,135.49,34.695,135.44,34.685],0,LAKE], // 瀬田川・宇治川（巨椋池へ注ぐ）・淀川
  [1.4,[135.55,35.15,135.58,35.02,135.66,35.02,135.70,35.00,135.72,34.95,135.715,34.905],0.028], // 桂川
  [1.0,[135.77,35.07,135.772,34.97,135.728,34.94],0.03], // 鴨川
  [1.4,[136.15,34.75,135.95,34.76,135.82,34.77,135.785,34.83,135.757,34.875,135.735,34.902],0.028], // 木津川（淀の付近で合流）
@@ -346,10 +331,56 @@ const HILLS=[[136.782,35.434,0.30,1.0],[136.912,35.291,0.085,0.5],[136.139,35.15
  [136.314,35.39,0.31,0.8],[135.675,34.895,0.27,0.9],[135.674,34.618,0.43,0.9],[136.983,35.060,0.065,0.7],[137.71,34.775,0.06,5],[135.85,35.03,0.33,0.6],
  [136.075,35.668,0.09,0.45],[136.939,35.388,0.085,0.4],[135.841,35.070,0.75,1.4],[138.06,35.83,0.85,1.5],[137.505,34.925,0.07,0.6],[137.566,34.917,0.14,0.6]];
 
-/* =====================================================================
-   城
-===================================================================== */
-const CASTLES=[
+/* 地名ラベル：[種類 prov=国 / sea=海・湖 / city=町 / riv=川, 名, 経, 緯] */
+const PLACES=[
+ ['prov','尾張',136.95,35.20],['prov','美濃',136.90,35.62],['prov','三河',137.35,34.98],['prov','遠江',137.85,34.88],['prov','駿河',138.40,35.20],
+ ['prov','甲斐',138.62,35.62],['prov','信濃',138.0,36.15],['prov','飛騨',137.20,36.15],['prov','越前',136.30,35.90],['prov','加賀',136.60,36.30],
+ ['prov','越中',137.25,36.62],['prov','若狭',135.80,35.43],['prov','近江',136.25,35.05],['prov','伊勢',136.40,34.55],['prov','伊賀',136.15,34.73],
+ ['prov','志摩',136.80,34.35],['prov','紀伊',135.60,33.95],['prov','大和',135.85,34.42],['prov','山城',135.72,35.10],['prov','摂津',135.35,34.88],
+ ['prov','河内',135.62,34.55],['prov','和泉',135.40,34.40],['prov','丹波',135.30,35.22],['prov','丹後',135.10,35.60],['prov','但馬',134.70,35.42],
+ ['prov','播磨',134.65,35.00],['prov','備前',134.10,34.80],['prov','美作',134.00,35.10],['prov','備中',133.65,34.90],['prov','因幡',134.25,35.38],
+ ['prov','淡路',134.82,34.40],['prov','讃岐',134.00,34.20],['prov','阿波',134.35,33.95],
+ ['sea','伊勢湾',136.75,34.80],['sea','大坂湾',135.25,34.55],['sea','若狭湾',135.60,35.70],['sea','熊野灘',136.50,33.80],['sea','遠州灘',137.75,34.45],
+ ['sea','琵琶湖',136.06,35.30],['sea','日本海',135.60,36.30],['sea','太平洋',137.40,33.90],['sea','播磨灘',134.50,34.50],['sea','駿河湾',138.55,34.80],
+ ['city','京',135.765,35.035],['city','堺',135.475,34.575],['city','津島',136.735,35.177],
+ ['riv','木曽川 旧本流',136.80,35.38],['riv','墨俣',136.688,35.366],['riv','巨椋池',135.760,34.915],['riv','深野池',135.627,34.73],['riv','大和川 旧流路',135.59,34.64],
+ ['riv','矢作川',137.147,34.92],['riv','安土の内湖',136.150,35.188],['riv','淀川',135.62,34.81],['riv','宇治川',135.84,34.895],['riv','長良川',136.68,35.28],['riv','揖斐川',136.62,35.37]
+];
+
+return {
+  id:'central-japan',
+  origin:[136.25,35.2], kmPerDeg:[90.96,110.9],           // 原点の経緯度と、1度あたりの km（東西・南北）
+  bounds:{lon:[133.5,139.0],lat:[33.4,37.0]},
+  grid:[1249,997],                                        // 地形の格子（4で割り切れる数＋1）。約0.4km間隔
+  overview:[136.25,35.25,560,0,1.08],                     // 全体表示のカメラ [経,緯,距離km,向き,仰角]
+  land:[HONSHU,SHIKOKU,AWAJI,SHODO],
+  lakes:[[OGURA,0.03],[FUKONO,0.005],[SHINKAI,0.004],[HAMANA,0.002],[NAIKO,LAKE],[BIWA,LAKE]],   // [湖岸, 水面の高さkm]
+  lakeLevel:LAKE,
+  rivers:RIVERS, ranges:RANGES, plains:PLAINS, hills:HILLS, places:PLACES,
+  // 近づいたときだけ描く小川：長篠の連吾川
+  streams:[{w:0.035,near:40,pts:[[137.524,34.948],[137.5215,34.935],[137.5225,34.922],[137.521,34.910],[137.5225,34.898],[137.519,34.886]]}],
+  note:`地形は主要な山脈・平野・海岸線から生成した概略で、高さは約2.6倍に強調しています。川・湖・海岸線は、木曽川の1586年の洪水、宇治川・矢作川・大和川の付け替え、巨椋池などの干拓より<b>前の姿</b>を推定したものです。当時の流路には諸説があり、細部は推定です（天竜川など、旧流路を確かめられなかった川は現在の流路に近い形です）。部隊の配置は通説・有力説に基づく概略です。`
+};
+})();
+
+/* 陣営の名前と色。金色（HERO_GOLD）は主人公の家専用なので、ここでは使わない */
+const FACTIONS={
+  oda:{n:'織田',c:'#e0702a'}, tokugawa:{n:'徳川（松平）',c:'#3fa7c9'}, imagawa:{n:'今川',c:'#9b4dca'},
+  saito:{n:'斎藤',c:'#4d6fd1'}, oda_r:{n:'織田一族',c:'#c0703a'}, azai:{n:'浅井',c:'#2f4fa8'},
+  asakura:{n:'朝倉',c:'#4f8a3a'}, takeda:{n:'武田',c:'#d23a32'}, honganji:{n:'本願寺・一向一揆',c:'#8a5a2c'},
+  rokkaku:{n:'六角',c:'#6a8f99'}, miyoshi:{n:'三好',c:'#b0577a'}, ashikaga:{n:'足利将軍家',c:'#dcdcdc'},
+  kitabatake:{n:'北畠',c:'#8a86a8'}, mori:{n:'毛利',c:'#2d8a6e'}, uesugi:{n:'上杉',c:'#4a4a4a'},
+  rebel:{n:'離反勢',c:'#6b6b6b'}, akechi:{n:'明智',c:'#7b6cf0'}, iga:{n:'伊賀惣国一揆',c:'#7a6a4a'},
+  neutral:{n:'',c:'#efe6d2'}
+};
+// 武将ごとの上書き：factions({takeda:{c:HERO_GOLD}, 新しい陣営:{n:'名',c:'#rrggbb'}})
+const factions=(over={})=>{const o={};for(const k of new Set([...Object.keys(FACTIONS),...Object.keys(over)]))o[k]={...FACTIONS[k],...over[k]};return o;};
+
+/* 城の台帳（どの武将でも使い回す）
+   id, n=名, n2=[年,改名後], ll=[経,緯], t=天守の段数, k='yakata'館 / 'temple'寺・御所,
+   imp=1 常に表示 / 2 近づくと表示, own=[[年,陣営]...] 城主の移り変わり, to=廃城の年, gold=金の天主
+   own の先頭 1534 は「1534年の時点で」の意味。それより前を扱うときは castlesFrom を使う */
+const CASTLE_BOOK=[
  {id:'shobata',n:'勝幡城',ll:[136.7577,35.2076],t:1,imp:1,own:[[1534,'oda']]},
  {id:'nagoya',n:'那古野城',ll:[136.8992,35.1856],t:2,imp:1,own:[[1534,'imagawa'],[1538,'oda']]},
  {id:'furuwatari',n:'古渡城',ll:[136.904,35.152],t:1,imp:2,own:[[1539,'oda']],to:1549},
@@ -397,12 +428,13 @@ const CASTLES=[
  {id:'shinpu',n:'新府城',ll:[138.40,35.76],t:2,imp:2,own:[[1581.9,'takeda']],to:1582.18},
  {id:'tsutsuji',n:'躑躅ヶ崎館',ll:[138.58,35.68],k:'yakata',imp:1,own:[[1534,'takeda'],[1582.2,'oda']]}
 ];
-const CBYID={};CASTLES.forEach(c=>{CBYID[c.id]=c;c.w=W(...c.ll);});
-// 信長の居城
-const RES=[[1534.36,'shobata','誕生'],[1538.0,'nagoya','那古野城主に'],[1555.3,'kiyosu','清洲城を奪取'],[1563.5,'komaki','小牧山城を築く'],[1567.65,'gifu','岐阜と改名'],[1576.15,'azuchi','安土城を築く']];
-const resAt=d=>{let r=RES[0];for(const x of RES) if(x[0]<=d+1e-6) r=x; return r;};
+// 1534年より前から始まる武将用：1534年時点の城主を、指定の年までさかのぼらせる（仮の扱い。違う城は own を書き直す）
+const castlesFrom=(year,over={})=>CASTLE_BOOK.map(c=>({...c,own:c.own.map((o,i)=>i===0&&o[0]===1534?[Math.min(year,1534),o[1]]:o),...over[c.id]}));
 
-/* 勢力圏：[名称, 経, 緯, 半径km, 開始, 終了, 同盟] */
+/* 織田信長 */
+const HERO=(()=>{
+
+/* 勢力圏：[名称, 経, 緯, 半径km, 開始, 終了, 同盟なら1] */
 const DOM=[
  ['尾張(一部)',136.76,35.22,15,1534.3,1559.2],['尾張(一部)',136.92,35.15,11,1538.0,1559.2],['尾張',136.90,35.20,30,1559.2],
  ['東美濃',137.10,35.45,20,1565.6],['美濃',136.75,35.52,42,1567.6],['北伊勢',136.55,35.0,22,1568.1],['南近江',136.10,35.05,28,1568.7],
@@ -415,30 +447,7 @@ const DOM=[
  ['三河(徳川)',137.30,34.95,32,1562.0,null,1],['遠江(徳川)',137.85,34.85,30,1569.0,null,1],['駿河(徳川)',138.40,35.15,28,1582.2,null,1],
  ['備前・美作(宇喜多)',134.0,34.85,30,1579.8,null,1]
 ];
-DOM.forEach(d=>{d.w=W(d[1],d[2]);d.a=0;});
 
-/* 地名ラベル */
-const PLACES=[
- ['prov','尾張',136.95,35.20],['prov','美濃',136.90,35.62],['prov','三河',137.35,34.98],['prov','遠江',137.85,34.88],['prov','駿河',138.40,35.20],
- ['prov','甲斐',138.62,35.62],['prov','信濃',138.0,36.15],['prov','飛騨',137.20,36.15],['prov','越前',136.30,35.90],['prov','加賀',136.60,36.30],
- ['prov','越中',137.25,36.62],['prov','若狭',135.80,35.43],['prov','近江',136.25,35.05],['prov','伊勢',136.40,34.55],['prov','伊賀',136.15,34.73],
- ['prov','志摩',136.80,34.35],['prov','紀伊',135.60,33.95],['prov','大和',135.85,34.42],['prov','山城',135.72,35.10],['prov','摂津',135.35,34.88],
- ['prov','河内',135.62,34.55],['prov','和泉',135.40,34.40],['prov','丹波',135.30,35.22],['prov','丹後',135.10,35.60],['prov','但馬',134.70,35.42],
- ['prov','播磨',134.65,35.00],['prov','備前',134.10,34.80],['prov','美作',134.00,35.10],['prov','備中',133.65,34.90],['prov','因幡',134.25,35.38],
- ['prov','淡路',134.82,34.40],['prov','讃岐',134.00,34.20],['prov','阿波',134.35,33.95],
- ['sea','伊勢湾',136.75,34.80],['sea','大坂湾',135.25,34.55],['sea','若狭湾',135.60,35.70],['sea','熊野灘',136.50,33.80],['sea','遠州灘',137.75,34.45],
- ['sea','琵琶湖',136.06,35.30],['sea','日本海',135.60,36.30],['sea','太平洋',137.40,33.90],['sea','播磨灘',134.50,34.50],['sea','駿河湾',138.55,34.80],
- ['city','京',135.765,35.035],['city','堺',135.475,34.575],['city','津島',136.735,35.177],
- ['riv','木曽川 旧本流',136.80,35.38],['riv','墨俣',136.688,35.366],['riv','巨椋池',135.760,34.915],['riv','深野池',135.627,34.73],['riv','大和川 旧流路',135.59,34.64],
- ['riv','矢作川',137.147,34.92],['riv','安土の内湖',136.150,35.188],['riv','淀川',135.62,34.81],['riv','宇治川',135.84,34.895],['riv','長良川',136.68,35.28],['riv','揖斐川',136.62,35.37]
-];
-
-/* =====================================================================
-   出来事（年表）
-   u(陣営, 名, 兵数, 経路[[t,経,緯]...], オプション)
-===================================================================== */
-const u=(side,name,troops,path,o={})=>({side,name,troops,path:path.map(p=>p.length===3?p:[0,p[0],p[1]]),...o});
-const d=(y,m,dd)=>y+(m-1)/12+(dd-1)/360;
 const ERAS=[
  {n:'第一章 誕生と「うつけ」',a:1533.6,b:1552.0,c:'#5f6d4b'},
  {n:'第二章 尾張統一',a:1552.0,b:1560.0,c:'#7a6a3a'},
@@ -447,8 +456,8 @@ const ERAS=[
  {n:'第五章 天下布武',a:1574.0,b:1581.0,c:'#6a3f7a'},
  {n:'第六章 絶頂と本能寺',a:1581.0,b:1583.0,c:'#34507a'}
 ];
-const TYPES={life:{n:'生涯',c:'#c9b98f'},castle:{n:'居城',c:'#e3b22b'},battle:{n:'合戦',c:'#d23a32'},siege:{n:'攻城戦',c:'#e0702a'},politics:{n:'政治',c:'#4da3d6'},legend:{n:'伝承',c:'#9a9a9a'},epilogue:{n:'その後',c:'#7b6cf0'}};
 
+/* 出来事（年表）。書き方は README.md */
 const EVENTS=[
 /* ---------------- 第一章 ---------------- */
 {date:d(1534,5,12),jp:'天文3年5月12日（1534年6月23日）',title:'吉法師、誕生',type:'life',place:'尾張国 勝幡城',loc:[136.7577,35.2076],cam:[136.80,35.18,34,0.15,0.95],dur:7,
@@ -812,7 +821,7 @@ const EVENTS=[
         u('oda','加太口（織田信雄）',10000,[[0,136.32,34.84],[0.5,136.17,34.78]]),u('oda','大和口（筒井順慶）',8000,[[0,136.05,34.63],[0.5,136.11,34.74]]),
         u('oda','初瀬口（浅野長政）',6000,[[0,136.12,34.60],[0.5,136.12,34.72]]),u('iga','伊賀惣国一揆',10000,[[136.13,34.765]],{rout:0.7})],
  steps:[[0,'六方面から一斉に侵攻'],[0.5,'伊賀盆地に殺到'],[0.7,'各地の城砦が陥落'],[0.9,'半月ほどで伊賀平定']]},
-{date:d(1582,3,11),jp:'天正10年2月〜3月11日（1582年）',title:'甲州征伐（武田氏滅亡）',type:'battle',place:'甲斐国 天目山',loc:[138.79,35.66],cam:[138.25,35.55,120,0.2,1.0],nobu:[138.58,35.68],
+{date:d(1582,3,11),jp:'天正10年2月〜3月11日（1582年）',title:'甲州征伐（武田氏滅亡）',type:'battle',place:'甲斐国 天目山',loc:[138.79,35.66],cam:[138.25,35.55,120,0.2,1.0],heroAt:[138.58,35.68],
  camKeys:[[0,137.90,35.55,110,0.1,1.0],[0.45,138.10,35.75,70,0.2,0.95],[0.8,138.55,35.70,65,0.3,0.95],[1,138.40,35.50,130,0.2,1.05]],dur:20,
  text:`武田一門の木曽義昌が織田に寝返ったのを機に、嫡男<b>織田信忠</b>を総大将とする大軍が伊那口から信濃へ侵攻。駿河からは<b>徳川家康</b>、関東からは北条氏も攻め込んだ。武田方の城は次々と降伏・逃亡し、唯一激しく抵抗した<b>高遠城</b>の<b>仁科盛信</b>も3月2日に玉砕した。<br><b>武田勝頼</b>は完成したばかりの<b>新府城</b>に火を放って逃れたが、頼った小山田信茂にも裏切られ、3月11日、<b>天目山</b>の麓・田野で一族とともに自害。名門武田氏は滅亡した。<br>遅れて甲斐に入った信長は、戦後処理を終えると、家康の饗応を受けながら<b>富士山を見物</b>しつつ東海道を通って凱旋した。生涯の絶頂である。`,
  sides:[['oda','織田信忠','約50,000（信長本隊は後続）'],['tokugawa','徳川家康','約10,000'],['takeda','武田勝頼','急速に離散']],result:'武田氏滅亡。甲斐・信濃・駿河・上野が織田方の支配下に。',
@@ -857,15 +866,89 @@ const EVENTS=[
  fx:[{type:'mark',ll:[135.675,34.895],name:'天王山'},{type:'mark',ll:[135.697,34.923],name:'勝竜寺城'}],
  steps:[[0,'秀吉、毛利と和睦'],[0.2,'中国大返し、姫路へ'],[0.38,'尼崎に到着'],[0.6,'山崎で明智軍と対峙'],[0.72,'明智軍崩れる'],[0.85,'光秀、勝竜寺城から坂本へ逃れる'],[1,'光秀、小栗栖で討たれる']]}
 ];
+
+/* 顔：年齢ごとの数値。数値の意味は README.md */
+const FACE_KEYS=[
+ {y:'天文6年（1537）',a:'満3歳',n:'吉法師',s:'親兄弟でさえ殺し合う世に生まれる',jaw:.50,chin:-.66,fat:1,bone:.0,ridge:.15,sock:.25,ny:-.13,nh:.10,nw:.066,er:0.98,eo:0.74,ey:.02,bt:-.02,bk:.35,my:-.345,mw:.125,lip:1.15,mc:.004,mou:0,goa:0,wr:0,sak:0,kl:.10,km:.35,gr:0,dirt:.10,blood:0,scar:0,bang:1,nk:.23,stub:0,sh:.72,
+  skin:[.80,.56,.43],c1:[.34,.05,.04],c2:[.75,.66,.48],arm:0,b1:[.20,.16,.13],b2:[.035,.03,.03],key:[1.25,1.10,.95],fire:.15,rain:0,camp:0},
+ {y:'天文16年（1547）',a:'満13歳',n:'初陣',s:'敵地に火を放ち、戦を知る',jaw:.50,chin:-.76,fat:.45,bone:.35,ridge:.4,sock:.5,ny:-.18,nh:.155,nw:.074,er:0.97,eo:0.58,ey:.045,bt:.03,bk:.6,my:-.41,mw:.145,lip:1.0,mc:-.004,mou:0,goa:0,wr:0,sak:.8,kl:.20,km:.35,gr:0,dirt:.35,blood:0,scar:0,bang:0,nk:.27,stub:0,sh:.86,
+  skin:[.74,.50,.37],c1:[.05,.08,.16],c2:[.55,.56,.58],arm:.6,b1:[.17,.18,.20],b2:[.02,.025,.035],key:[1.2,1.1,1.0],fire:.55,rain:0,camp:.6},
+ {y:'天文21年（1552）',a:'満17歳',n:'「大うつけ」',s:'父の葬儀で、位牌に抹香を投げつける',jaw:.51,chin:-.83,fat:.18,bone:.7,ridge:.7,sock:.75,ny:-.21,nh:.20,nw:.080,er:0.96,eo:0.5,ey:.06,bt:.065,bk:.85,my:-.45,mw:.165,lip:.9,mc:.010,mou:0,goa:0,wr:.05,sak:.75,kl:.42,km:1,gr:0,dirt:.45,blood:0,scar:0,bang:0,nk:.30,stub:.15,sh:.98,
+  skin:[.68,.44,.32],c1:[.24,.12,.03],c2:[.30,.05,.04],arm:0,b1:[.22,.16,.09],b2:[.03,.02,.015],key:[1.35,1.12,.85],fire:.25,rain:0,camp:0},
+ {y:'弘治3年（1557）',a:'満23歳',n:'弟を斬る',s:'謀反を企てた実の弟・信勝を、清洲城で殺す',jaw:.52,chin:-.87,fat:.05,bone:.9,ridge:.9,sock:.95,ny:-.225,nh:.225,nw:.082,er:0.96,eo:0.42,ey:.065,bt:.085,bk:.95,my:-.47,mw:.17,lip:.75,mc:-.012,mou:.4,goa:.15,wr:.18,sak:1,kl:.24,km:.2,gr:0,dirt:.25,blood:.45,scar:0,bang:0,nk:.32,stub:.45,sh:1.04,
+  skin:[.65,.43,.32],c1:[.03,.03,.035],c2:[.62,.60,.56],arm:0,b1:[.10,.11,.13],b2:[.010,.010,.014],key:[1.15,1.15,1.2],fire:.12,rain:0,camp:0},
+ {y:'永禄3年（1560）',a:'満26歳',n:'桶狭間',s:'豪雨を突いて大軍へ斬り込み、義元の首を獲る',jaw:.53,chin:-.88,fat:0,bone:1,ridge:1,sock:1,ny:-.23,nh:.235,nw:.084,er:0.96,eo:0.44,ey:.065,bt:.10,bk:1,my:-.475,mw:.175,lip:.7,mc:-.016,mou:.65,goa:.35,wr:.35,sak:1,kl:.26,km:.7,gr:0,dirt:.9,blood:.75,scar:.5,bang:0,nk:.34,stub:.7,sh:1.10,
+  skin:[.62,.41,.31],c1:[.025,.022,.022],c2:[.40,.05,.035],arm:1,b1:[.15,.18,.21],b2:[.018,.022,.03],key:[1.0,1.12,1.28],fire:.18,rain:1,camp:.7},
+ {y:'元亀2年（1571）',a:'満37歳',n:'比叡山焼き討ち',s:'堂塔を焼き、数千ともいう人びとを討つ',jaw:.53,chin:-.89,fat:0,bone:1.05,ridge:1.05,sock:1.05,ny:-.235,nh:.24,nw:.087,er:0.96,eo:0.36,ey:.065,bt:.11,bk:1,my:-.48,mw:.175,lip:.55,mc:-.024,mou:1,goa:.85,wr:.65,sak:1,kl:.23,km:.15,gr:.10,dirt:.8,blood:.35,scar:1,bang:0,nk:.34,stub:.6,sh:1.12,
+  skin:[.60,.39,.29],c1:[.025,.022,.022],c2:[.45,.30,.09],arm:1,b1:[.34,.10,.025],b2:[.05,.012,.006],key:[1.35,.85,.48],fire:.95,rain:0,camp:1},
+ {y:'天正4年（1576）',a:'満41歳',n:'天下布武',s:'恐れられ、抗う者を許さず、安土に君臨する',jaw:.52,chin:-.895,fat:0,bone:1.1,ridge:1.05,sock:1.1,ny:-.24,nh:.245,nw:.088,er:0.96,eo:0.33,ey:.065,bt:.105,bk:.95,my:-.485,mw:.172,lip:.5,mc:-.026,mou:1.1,goa:1,wr:.85,sak:1,kl:.22,km:0,gr:.25,dirt:.10,blood:0,scar:.9,bang:0,nk:.34,stub:.3,sh:1.16,
+  skin:[.62,.41,.31],c1:[.12,.008,.010],c2:[.66,.45,.13],arm:.25,b1:[.20,.135,.05],b2:[.018,.012,.008],key:[1.4,1.15,.80],fire:.2,rain:0,camp:.4},
+ {y:'天正10年6月2日（1582）',a:'満48歳',n:'本能寺',s:'明智光秀、謀反。一万三千の兵が寺を囲む',jaw:.505,chin:-.90,fat:0,bone:1.2,ridge:1.1,sock:1.2,ny:-.245,nh:.25,nw:.089,er:0.95,eo:0.37,ey:.062,bt:.085,bk:.9,my:-.49,mw:.17,lip:.45,mc:-.022,mou:1.1,goa:1.1,wr:1.1,sak:1,kl:.22,km:.65,gr:.5,dirt:.75,blood:.9,scar:.9,bang:0,nk:.32,stub:.6,sh:1.08,
+  skin:[.60,.40,.31],c1:[.50,.47,.42],c2:[.62,.59,.54],arm:0,b1:[.36,.095,.02],b2:[.05,.010,.005],key:[1.45,.80,.40],fire:1.15,rain:0,camp:.5}];
+
+return {
+  out:'nobunaga-3d-map',                                  // 出力先フォルダ（リポジトリ直下）
+  name:'織田信長', short:'信長', house:'織田', born:d(1534,5,12),
+  sides:['oda'], allies:['tokugawa'],                     // 本人が属した陣営 / 味方として扱う陣営
+  names:['織田信長'],                                     // この名を含む部隊を本人とみなす（改名したら並べる）
+  pageTitle:'天下布武 3D ― 織田信長の生涯と合戦',
+  app:'天下布武 3D', subtitle:'織田信長の生涯 1534–1582', introTitle:'天下布武',
+  intro:`  <p>天文3年（1534）尾張・勝幡城に生まれた「うつけ」は、桶狭間で今川義元を討ち、美濃を奪って岐阜へ、足利義昭を奉じて上洛し、信長包囲網を打ち破り、安土に天下を見下ろす天主を築きました。そして天正10年（1582）6月2日、京都・本能寺で生涯を終えます。</p>
+  <p>この地図では、<b>居城の移り変わり</b>、約50の<b>合戦・出来事</b>、そして<b>合戦ごとの布陣と部隊の動き</b>を、自由に視点を変えられる3D地形の上で再現します。部隊の位置や兵力は『信長公記』などに基づく通説・有力説を参考にした概略で、諸説あるものは解説に記しています。</p>`,
+  start:1534.3, timeline:[1533.5,1583],                   // 最初の画面の年 / 年表の左右の端
+  factions:factions({oda:{c:HERO_GOLD},oda_r:{n:'織田一族（敵対）'},rebel:{n:'反織田（離反）'}}),
+  legend:[['oda'],['tokugawa','徳川(同盟)'],['takeda'],['azai'],['asakura'],['honganji','本願寺'],['imagawa'],['akechi']],
+  castles:CASTLE_BOOK,
+  residences:[[1534.36,'shobata','誕生'],[1538.0,'nagoya','那古野城主に'],[1555.3,'kiyosu','清洲城を奪取'],[1563.5,'komaki','小牧山城を築く'],[1567.65,'gifu','岐阜と改名'],[1576.15,'azuchi','安土城を築く']],
+  domains:DOM, eras:ERAS, events:EVENTS,
+  ending:{
+    keys:FACE_KEYS, finale:'burn', years:'1534 ― 1582',   // finale: 'burn' 燃え落ちる / 'fade' 静かに暗くなる
+    last:{y:'天正10年6月2日（1582）　満48歳',n:'「是非に及ばず」',s:'燃えさかる炎の中で、自ら生涯を閉じる'},
+    poem:`人間五十年<br>　下天の内をくらぶれば<br>　　夢幻の如くなり`,
+    note:'顔つきと装束は、伝わる肖像画の特徴（細面、高い鼻、口ひげ）を参考に立体造形した想像図です。刀傷や返り血は、戦国の世を表す演出です。'
+  },
+  doc:{
+    model:`Claude Opus 5.5 / Claude Opus 5.6`,
+    prompt:`織田信長の生誕から本能寺の変までの居城の移動や、合戦の歴史を細かく調べたうえで、それを三次元の地図上にアニメーション的に表現してください。
+             ただし動画生成ではなく、3Dモデル上で表現し、ユーザが視点を変えることができ、城を描き、合戦の布陣を描き、一生がよくわかるように表現を工夫してください`,
+    approach:`外部ライブラリなしの素の WebGL2 で、手作りの海岸線ポリゴン（本州中部〜近畿・四国北部）と山脈・平野・城山の
+             パラメトリック地形から 0.8km 格子の立体地図を生成。城（天守・石垣・旗）、合戦ごとの部隊（陣形ブロック・幟・進軍の矢印）、
+             馬防柵・包囲網・炎・鉄砲の硝煙・水攻めの水面などをプリミティブで描画し、HTML ラベルを投影して重ねる。
+             約50の出来事を年表として持ち、カメラが各地へ飛び、合戦は時間軸（フェーズ）に沿って部隊が動く。
+             織田家の勢力圏を国単位の円で塗り、居城の移り変わりを金色の線で残す。`,
+    intent:`信長の一生（尾張の一領主から天下人目前まで）を「場所」と「時間」の両方で直感的に理解できる教育用 3D 絵巻。
+             年表の最後には、頭部を距離関数で立体造形し、骨格・ひげ・しわの数値を補間しながらレイマーチングで描くエンディング（幼少期から本能寺までの顔つきの変化）を流す。
+             視点は自由（回転・移動・拡大）、再生・一時停止・年表ジャンプ・戦況スライダーで好きな場面を観察できる。`
+  }
+};
+})();
+
+/* =====================================================================
+   地図（MAP）と武将（HERO）を受け取る。ここから下に特定の武将の情報は書かない
+   座標系：経緯度 → km（東 +x、南 +z、上 +y）
+===================================================================== */
+const [LON0,LAT0]=MAP.origin,[KX,KZ]=MAP.kmPerDeg,[LONMIN,LONMAX]=MAP.bounds.lon,[LATMIN,LATMAX]=MAP.bounds.lat;
+const XMIN=(LONMIN-LON0)*KX, XMAX=(LONMAX-LON0)*KX, ZMIN=-(LATMAX-LAT0)*KZ, ZMAX=-(LATMIN-LAT0)*KZ;
+const VE=2.6;            // 高さ強調
+const LAKE=MAP.lakeLevel;
+const W=(lon,lat)=>[(lon-LON0)*KX, -(lat-LAT0)*KZ];
+const FAC=HERO.factions;for(const k in FAC)FAC[k].rgb=hex2rgb(FAC[k].c);
+const isHeroSide=s=>HERO.sides.includes(s);
+const teamOf=side=>isHeroSide(side)||(HERO.allies||[]).includes(side)?0:(side==='neutral'?2:1);
+const {castles:CASTLES,residences:RES,domains:DOM,eras:ERAS,events:EVENTS,born:BORN}=HERO;
+const PLACES=[...MAP.places,...(HERO.places||[])];
+const CBYID={};CASTLES.forEach(c=>{CBYID[c.id]=c;c.w=W(...c.ll);});
+const resAt=d=>{let r=RES[0];for(const x of RES) if(x[0]<=d+1e-6) r=x; return r;};
+DOM.forEach(d=>{d.w=W(d[1],d[2]);d.a=0;});
+const TYPES={life:{n:'生涯',c:'#c9b98f'},castle:{n:'居城',c:'#e3b22b'},battle:{n:'合戦',c:'#d23a32'},siege:{n:'攻城戦',c:'#e0702a'},politics:{n:'政治',c:'#4da3d6'},legend:{n:'伝承',c:'#9a9a9a'},epilogue:{n:'その後',c:'#7b6cf0'}};
 EVENTS.forEach((e,i)=>{e.i=i;e.w=W(...e.loc);if(!e.dur)e.dur=10;
-  // 信長の位置
-  if(e.after) e.nobuW=null;
-  else if(e.nobu) e.nobuW=W(...e.nobu);
-  else if(e.absent){const r=resAt(e.date);e.nobuW=CBYID[r[1]].w.slice();e.absentAt=CBYID[r[1]].n;}
-  else e.nobuW=e.w.slice();
+  // 主人公の位置
+  if(e.after) e.heroW=null;
+  else if(e.heroAt) e.heroW=W(...e.heroAt);
+  else if(e.absent){const r=resAt(e.date);e.heroW=CBYID[r[1]].w.slice();e.absentAt=CBYID[r[1]].n;}
+  else e.heroW=e.w.slice();
   e.era=ERAS.findIndex(x=>e.date>=x.a&&e.date<x.b);
 });
-const BORN=d(1534,5,12);
 
 /* =====================================================================
    WebGL 初期化
@@ -1000,7 +1083,7 @@ const P_T=prog(TERR_VS,TERR_FS), P_O=prog(OBJ_VS,OBJ_FS), P_F=prog(FLAT_VS,FLAT_
    地形の生成
 ===================================================================== */
 const SMALL=Math.min(screen.width,screen.height)<600;   // スマホは格子を粗くする
-const NX=SMALL?625:1249, NZ=SMALL?497:997, DX=(XMAX-XMIN)/(NX-1), DZ=(ZMAX-ZMIN)/(NZ-1);
+const [NX,NZ]=MAP.grid.map(n=>SMALL?(n-1)/2+1:n), DX=(XMAX-XMIN)/(NX-1), DZ=(ZMAX-ZMIN)/(NZ-1);
 const dispH=new Float32Array(NX*NZ);
 function mkCanvas(w,h){const c=document.createElement('canvas');c.width=w;c.height=h;return c;}
 // 海岸線・湖岸：概略の点の間をフラクタルに細分して、入り江や岬のある自然な線にする
@@ -1012,9 +1095,9 @@ const _rough=new Map();
 function polyPath(ctx,arr,w,h){if(!_rough.has(arr))_rough.set(arr,roughen(arr));ctx.beginPath();_rough.get(arr).forEach((p,i)=>{const px=(p[0]-XMIN)/(XMAX-XMIN)*w,py=(p[1]-ZMIN)/(ZMAX-ZMIN)*h;if(i===0)ctx.moveTo(px,py);else ctx.lineTo(px,py);});ctx.closePath();}
 function drawLand(ctx,w,h){
   ctx.fillStyle='#000';ctx.fillRect(0,0,w,h);
-  ctx.fillStyle='rgb(255,0,0)';for(const p of [HONSHU,SHIKOKU,AWAJI,SHODO]){polyPath(ctx,p,w,h);ctx.fill();}
+  ctx.fillStyle='rgb(255,0,0)';for(const p of MAP.land){polyPath(ctx,p,w,h);ctx.fill();}
   ctx.globalCompositeOperation='lighter';
-  ctx.fillStyle='rgb(0,255,0)';for(const p of [BIWA,HAMANA,OGURA,FUKONO,SHINKAI,NAIKO]){polyPath(ctx,p,w,h);ctx.fill();}
+  ctx.fillStyle='rgb(0,255,0)';for(const [p] of MAP.lakes){polyPath(ctx,p,w,h);ctx.fill();}
   ctx.globalCompositeOperation='source-over';
 }
 function boxBlur(src,w,h,r,passes=3){let a=Float32Array.from(src),b=new Float32Array(w*h);const n=2*r+1;
@@ -1030,14 +1113,14 @@ function fbm(x,y,oct=5){let s=0,a=0.5,f=1;for(let o=0;o<oct;o++){s+=a*vnoise(x*f
 function segDist(px,pz,ax,az,bx,bz){const vx=bx-ax,vz=bz-az,wx=px-ax,wz=pz-az;const L=vx*vx+vz*vz;let t=L>0?(wx*vx+wz*vz)/L:0;t=clamp(t,0,1);const dx=wx-vx*t,dz=wz-vz*t;return Math.sqrt(dx*dx+dz*dz);}
 let terrain=null, skirt=null, overTex=null, rivTex=null;
 /* ---- 川筋：制御点を滑らかにつなぎ、点の間だけ蛇行させる ---- */
-const LAKES=[[OGURA,0.03],[FUKONO,0.005],[SHINKAI,0.004],[HAMANA,0.002],[NAIKO,LAKE],[BIWA,LAKE]].map(([a,h])=>{let x0=1e9,x1=-1e9,z0=1e9,z1=-1e9;for(let i=0;i<a.length;i+=2){const w=W(a[i],a[i+1]);x0=Math.min(x0,w[0]);x1=Math.max(x1,w[0]);z0=Math.min(z0,w[1]);z1=Math.max(z1,w[1]);}return {h,x0:x0-3,x1:x1+3,z0:z0-3,z1:z1+3};});
+const LAKES=MAP.lakes.map(([a,h])=>{let x0=1e9,x1=-1e9,z0=1e9,z1=-1e9;for(let i=0;i<a.length;i+=2){const w=W(a[i],a[i+1]);x0=Math.min(x0,w[0]);x1=Math.max(x1,w[0]);z0=Math.min(z0,w[1]);z1=Math.max(z1,w[1]);}return {h,x0:x0-3,x1:x1+3,z0:z0-3,z1:z1+3};});
 const lakeH=(x,z)=>{for(const l of LAKES)if(x>l.x0&&x<l.x1&&z>l.z0&&z<l.z1)return l.h;return LAKE;};
-function riverLines(){return RIVERS.map(([wd,a,base],ri)=>{const P=[];for(let i=0;i<a.length;i+=2)P.push(W(a[i],a[i+1]));const o=[];
+function riverLines(){return MAP.rivers.map(([wd,a,base,cap],ri)=>{const P=[];for(let i=0;i<a.length;i+=2)P.push(W(a[i],a[i+1]));const o=[];
   for(let i=0;i<P.length-1;i++){const p0=P[Math.max(0,i-1)],p1=P[i],p2=P[i+1],p3=P[Math.min(P.length-1,i+2)];const len=Math.hypot(p2[0]-p1[0],p2[1]-p1[1]),n=Math.max(2,Math.ceil(len/0.25));
     const tx=(p2[0]-p1[0])/len,tz=(p2[1]-p1[1])/len,amp=Math.min(1.7,len*0.09);
     for(let k=0;k<n;k++){const t=k/n,t2=t*t,t3=t2*t;const c=d=>0.5*(2*p1[d]+(p2[d]-p0[d])*t+(2*p0[d]-5*p1[d]+4*p2[d]-p3[d])*t2+(3*p1[d]-p0[d]-3*p2[d]+p3[d])*t3);
       const q=Math.sin(Math.PI*t)*amp*2.2*fbm(t*len*0.16+ri*17.3,i*5.1+ri,3);o.push([c(0)-tz*q,c(1)+tx*q]);}}
-  o.push(P[P.length-1]);return {w:wd,pts:o,ri,base:base||0,seta:a[0]===135.885};});}
+  o.push(P[P.length-1]);return {w:wd,pts:o,ri,base:base||0,cap};});}
 /* ---- 浸食：雨水の集まる所ほど深く削れる、という規則で尾根と谷を彫る ----
    h を目標の高さ T へ持ち上げつつ、下流のマスへ向けて流量に応じて削る（陰解法なので安定）。 */
 function erode(h,T,fix,soft,nx,nz,dx,iters){
@@ -1065,10 +1148,10 @@ function buildTerrain(){
   for(let k=0;k<N;k++){land[k]=img[k*4]/255;lake[k]=img[k*4+1]/255;}
   const L=boxBlur(land,NX,NZ,1,2), I=boxBlur(land,NX,NZ,7,3), LK=boxBlur(lake,NX,NZ,1,2), LW=boxBlur(lake,NX,NZ,3,3);
   // 山脈の前処理
-  const R=RANGES.map(r=>{const pts=[];for(let i=0;i<r[0].length;i+=2)pts.push(W(r[0][i],r[0][i+1]));let x0=1e9,x1=-1e9,z0=1e9,z1=-1e9;pts.forEach(p=>{x0=Math.min(x0,p[0]);x1=Math.max(x1,p[0]);z0=Math.min(z0,p[1]);z1=Math.max(z1,p[1]);});
+  const R=MAP.ranges.map(r=>{const pts=[];for(let i=0;i<r[0].length;i+=2)pts.push(W(r[0][i],r[0][i+1]));let x0=1e9,x1=-1e9,z0=1e9,z1=-1e9;pts.forEach(p=>{x0=Math.min(x0,p[0]);x1=Math.max(x1,p[0]);z0=Math.min(z0,p[1]);z1=Math.max(z1,p[1]);});
     const m=r[2]*3;return {pts,h:r[1],w:r[2],cone:r[3]==='cone',x0:x0-m,x1:x1+m,z0:z0-m,z1:z1+m};});
-  const PL=PLAINS.map(p=>{const w=W(p[0],p[1]);return {x:w[0],z:w[1],rx:p[2],rz:p[3],fl:p[4],b:p[5]||0};});
-  const HL=HILLS.map(p=>{const w=W(p[0],p[1]);return {x:w[0],z:w[1],h:p[2],r:p[3]};});
+  const PL=MAP.plains.map(p=>{const w=W(p[0],p[1]);return {x:w[0],z:w[1],rx:p[2],rz:p[3],fl:p[4],b:p[5]||0};});
+  const HL=MAP.hills.map(p=>{const w=W(p[0],p[1]);return {x:w[0],z:w[1],h:p[2],r:p[3]};});
   const xz=new Float32Array(N*2),hh=new Float32Array(N),ll=new Float32Array(N);
   const T=new Float32Array(N),fix=new Uint8Array(N),soft=new Float32Array(N),PW=new Float32Array(N),FLR=new Float32Array(N);
   // 1) 目標の高さ（山脈の大きな形）
@@ -1098,7 +1181,7 @@ function buildTerrain(){
   for(const rv of RL){const base=rv.base;let d=0,lv=base,prev=null;
     for(let i=rv.pts.length-1;i>=0;i--){const q=rv.pts[i];if(prev)d+=Math.hypot(q[0]-prev[0],q[1]-prev[1]);prev=q;
       const k=Math.round((q[1]-ZMIN)/DZ)*NX+Math.round((q[0]-XMIN)/DX);if(!(k>=0&&k<N)||fix[k])continue;
-      let c=base+0.00025*Math.pow(d,1.6);if(rv.seta)c=Math.min(c,LAKE);
+      let c=base+0.00025*Math.pow(d,1.6);if(rv.cap!=null)c=Math.min(c,rv.cap);
       lv=Math.max(lv,Math.min(c,T[k]*0.6));bed.set(k,Math.min(bed.has(k)?bed.get(k):9,Math.max(lv,0.002)));}}
   // 川沿いに谷底の平地をつくる
   {const m=new Float32Array(N);for(const k of bed.keys())m[k]=1;const b=boxBlur(m,NX,NZ,SMALL?1:3,2);for(let k=0;k<N;k++)if(b[k]>0)T[k]*=1-0.88*Math.min(1,b[k]*(SMALL?2.5:6));}
@@ -1213,9 +1296,9 @@ function setModel(x,y,z,ry,sx,sy,sz){const c=Math.cos(ry),s=Math.sin(ry);MM[0]=c
    状態
 ===================================================================== */
 const cam={tx:0,tz:0,ty:0,dist:520,yaw:0,pitch:1.05};
-const OVERVIEW=[136.25,35.25,560,0,1.08];
+const OVERVIEW=HERO.overview||MAP.overview;
 let fly=null, userCam=false;
-const st={idx:-1,phase:0,playing:false,speed:1,hold:0,showDom:true,showLab:true,time:0,nobuFrom:null,nobuT:1};
+const st={idx:-1,phase:0,playing:false,speed:1,hold:0,showDom:true,showLab:true,time:0,heroFrom:null,heroT:1};
 let VP=null, eye=[0,0,0], vw=1, vh=1;
 
 function camFor(e){if(e.camKeys){const k=e.camKeys[0];return [k[1],k[2],k[3],k[4],k[5]];}return e.cam||[...e.loc,25,0,0.9];}
@@ -1268,7 +1351,7 @@ function drawCastle(c,s,dt,isRes){
   if(isRes){ resGlow.push([x,y,z,s]); }
 }
 const resGlow=[];
-const RENGO=densify([[137.524,34.948],[137.5215,34.935],[137.5225,34.922],[137.521,34.910],[137.5225,34.898],[137.519,34.886]].map(p=>W(...p)),0.08);
+const STREAMS=(MAP.streams||[]).map(s=>({...s,pts:densify(s.pts.map(p=>W(...p)),0.08)}));
 
 /* ---- 部隊 ---- */
 function unitPos(un,t){const p=un.path;if(t<p[0][0]-1e-6)return null;if(un.hideAfter!=null&&t>un.hideAfter)return null;
@@ -1277,18 +1360,18 @@ function unitPos(un,t){const p=un.path;if(t<p[0][0]-1e-6)return null;if(un.hideA
   if(i>=p.length-1){lon=p[i][1];lat=p[i][2];if(i>0){dl=p[i][1]-p[i-1][1];dt=p[i][2]-p[i-1][2];}}
   else{const a=p[i],b=p[i+1];let k=(t-a[0])/(b[0]-a[0]);k=k*k*(3-2*k);lon=lerp(a[1],b[1],k);lat=lerp(a[2],b[2],k);dl=b[1]-a[1];dt=b[2]-a[2];mv=(Math.abs(dl)+Math.abs(dt))>1e-7;}
   const w=W(lon,lat);return {x:w[0],z:w[1],dx:dl*KX,dz:-dt*KZ,mv,seg:i};}
-// 信長本人の足取り（その出来事の中で t までに通った点の列）
-const isNobuUnit=x=>x.side==='oda'&&/織田信長/.test(x.name);
-function nobuTrack(e,t){
-  if(!e||!e.nobuW)return null;
-  if(e.absent)return [e.nobuW];
-  const un=e.units&&e.units.find(isNobuUnit);
+// 主人公本人の足取り（その出来事の中で t までに通った点の列）
+const isHeroUnit=x=>isHeroSide(x.side)&&HERO.names.some(n=>x.name.includes(n));
+function heroTrack(e,t){
+  if(!e||!e.heroW)return null;
+  if(e.absent)return [e.heroW];
+  const un=e.units&&e.units.find(isHeroUnit);
   if(un){const P=un.path.map(q=>W(q[1],q[2]));if(t<un.path[0][0])return [P[0]];
     const p=unitPos(un,Math.min(t,un.hideAfter!=null?un.hideAfter:1));if(!p)return P;return P.slice(0,p.seg+1).concat([[p.x,p.z]]);}
   const r=e.route;
-  if(r&&r.side==='oda'){const P=r.pts.map(q=>W(...q));const k=clamp((t-(r.t0||0))/((r.t1||1)-(r.t0||0)),0,1);return partial(P,k);}
-  return [e.nobuW];}
-const nobuEnd=e=>{if(!e._end){const tr=nobuTrack(e,1);e._end=tr?tr[tr.length-1]:null;}return e._end;};
+  if(r&&isHeroSide(r.side)){const P=r.pts.map(q=>W(...q));const k=clamp((t-(r.t0||0))/((r.t1||1)-(r.t0||0)),0,1);return partial(P,k);}
+  return [e.heroW];}
+const heroEnd=e=>{if(!e._end){const tr=heroTrack(e,1);e._end=tr?tr[tr.length-1]:null;}return e._end;};
 function unitSize(un){return (0.05+0.0055*Math.sqrt(un.troops))*(un.wide?Math.sqrt(un.wide):1);}
 
 function drawUnit(un,ps,dir,f,t){
@@ -1321,7 +1404,7 @@ function drawUnit(un,ps,dir,f,t){
       const sw=Math.sin(st.time*3+c)*0.08;dm(MBOX,bx+Math.cos(dir)*S*0.035,by+hp*0.55,bz-Math.sin(dir)*S*0.035,dir+sw,S*0.06,hp*0.42,S*0.008,ban,0.25);}
     // 馬印
     const o=rot(0,-Dp*0.2,dir);const bx=ps.x+o[0],bz=ps.z+o[1];const by=heightAt(bx,bz);
-    dm(MBOX,bx,by,bz,dir,S*0.016,S*0.6,S*0.016,DARK);dm(MOCTA,bx,by+S*0.6,bz,st.time,S*0.09,S*0.09,S*0.09,un.side==='oda'?GOLDC:ban,0.5);
+    dm(MBOX,bx,by,bz,dir,S*0.016,S*0.6,S*0.016,DARK);dm(MOCTA,bx,by+S*0.6,bz,st.time,S*0.09,S*0.09,S*0.09,isHeroSide(un.side)?GOLDC:ban,0.5);
   }
   return y0;
 }
@@ -1408,9 +1491,9 @@ function update(dt){
   cam.tx=clamp(cam.tx,XMIN,XMAX);cam.tz=clamp(cam.tz,ZMIN,ZMAX);cam.dist=clamp(cam.dist,0.6,900);cam.pitch=clamp(cam.pitch,0.1,1.52);
   const ty=heightAt(cam.tx,cam.tz);cam.ty=lerp(cam.ty,ty,1-Math.exp(-dt*6));
   // 勢力圏のフェード
-  const dd=ev?ev.date:1534;
+  const dd=ev?ev.date:Math.floor(HERO.start);
   for(const D of DOM){const on=D[4]<=dd+1e-6&&!(D[5]!=null&&dd>=D[5]);D.a+=((on?1:0)-D.a)*(1-Math.exp(-dt*2.2));}
-  st.nobuT=Math.min(1,st.nobuT+dt/1.2);
+  st.heroT=Math.min(1,st.heroT+dt/1.2);
   // テロップ・雨
   const capEl=document.getElementById('caption');
   if(ev&&ev.steps&&!fly){let s=null;for(const x of ev.steps)if(x[0]<=st.phase+1e-4)s=x;if(s){if(capEl._t!==s[1]){capEl.textContent=s[1];capEl._t=s[1];}capEl.classList.add('show');}else capEl.classList.remove('show');
@@ -1430,7 +1513,7 @@ function render(){
   const P=persp(0.78,vw/vh,Math.max(0.02,cam.dist*0.02),cam.dist*10+700);const V=lookAt(eye,[cam.tx,cam.ty,cam.tz],[0,1,0]);VP=mul(P,V);
   const fogD=cam.dist*7+260, fogC=[0.80,0.85,0.88];
   gl.enable(gl.DEPTH_TEST);gl.disable(gl.BLEND);gl.depthMask(true);gl.enable(gl.CULL_FACE);gl.cullFace(gl.BACK);
-  const ev=EVENTS[st.idx];const dt=ev?ev.date:1534.3;const t=st.phase;
+  const ev=EVENTS[st.idx];const dt=ev?ev.date:HERO.start;const t=st.phase;
   // 地形
   gl.useProgram(P_T.p);let U=P_T.U;
   gl.uniformMatrix4fv(U.uVP,false,VP);gl.uniform1f(U.uVE,VE);gl.uniform4f(U.uB,XMIN,ZMIN,XMAX-XMIN,ZMAX-ZMIN);
@@ -1476,21 +1559,21 @@ function render(){
       else{const o=cen[tm===0?1:0];if(o[2]){dir=Math.atan2(o[0]/o[2]-p.x,o[1]/o[2]-p.z);}else if(p.dx||p.dz)dir=Math.atan2(p.dx,p.dz);else dir=0;}
       un._dir=dir;drawUnit(un,p,dir,unitF,t);
       const routed=un.rout!=null&&t>=un.rout;const S=unitSize(un)*unitF;
-      lab('u_'+st.idx+'_'+i,`<b>${un.name}</b><small>${un.troops>=100&&!un.ship?un.troops.toLocaleString()+'人':''}</small>`,'unit'+(routed?' rout':''),p.x,heightAt(p.x,p.z)+S*0.75,p.z,un.side==='oda'?72:70,{id:un.side,color:FAC[un.side].c});
+      lab('u_'+st.idx+'_'+i,`<b>${un.name}</b><small>${un.troops>=100&&!un.ship?un.troops.toLocaleString()+'人':''}</small>`,'unit'+(routed?' rout':''),p.x,heightAt(p.x,p.z)+S*0.75,p.z,isHeroSide(un.side)?72:70,{id:un.side,color:FAC[un.side].c});
       if(un.dead!=null&&t>=un.dead){lab('d_'+st.idx+'_'+i,'✖ '+(un.deadName||un.name+' 討死'),'dead',p.x,heightAt(p.x,p.z)+S*1.4,p.z,92);}
     });
   }
-  // 信長マーカー
-  let nobuPos=null;
-  const curTrack=nobuTrack(ev,t);
-  if(curTrack){const to=curTrack[curTrack.length-1];const from=st.nobuFrom||to;const k=easeIO(st.nobuT);nobuPos=[lerp(from[0],to[0],k),lerp(from[1],to[1],k)];
-    const dead=ev.units&&ev.units.find(x=>/織田信長/.test(x.name)&&x.dead!=null&&t>=x.dead);
-    if(!dead){const s=clamp(cam.dist*0.018,0.06,9);const y0=heightAt(nobuPos[0],nobuPos[1]),y=y0+s*2.2;
+  // 主人公の現在地
+  let heroPos=null;
+  const curTrack=heroTrack(ev,t);
+  if(curTrack){const to=curTrack[curTrack.length-1];const from=st.heroFrom||to;const k=easeIO(st.heroT);heroPos=[lerp(from[0],to[0],k),lerp(from[1],to[1],k)];
+    const dead=ev.units&&ev.units.find(x=>isHeroUnit(x)&&x.dead!=null&&t>=x.dead);
+    if(!dead){const s=clamp(cam.dist*0.018,0.06,9);const y0=heightAt(heroPos[0],heroPos[1]),y=y0+s*2.2;
       // 地面の輪と支柱で、真下の一点が現在地だと分かるようにする
-      for(let i=0;i<20;i++){const a=i/20*Math.PI*2,rx=nobuPos[0]+Math.cos(a)*s*0.8,rz=nobuPos[1]+Math.sin(a)*s*0.8;dm(MBOX,rx,heightAt(rx,rz),rz,-a,s*0.1,s*0.1,s*0.27,GOLDC,0.7);}
-      dm(MCYL,nobuPos[0],y0,nobuPos[1],0,s*0.09,s*2.25,s*0.09,GOLDC,0.7);
-      dm(MOCTA,nobuPos[0],y,nobuPos[1],st.time*1.2,s*0.7,s*1.0,s*0.7,GOLDC,0.55);
-      const age=Math.floor(ev.date-BORN);lab('nobu',`信長 ${age}歳${ev.absent&&!fly?'（'+ev.absentAt+'）':''}`,'nobu',nobuPos[0],y+s*1.2,nobuPos[1],99);}
+      for(let i=0;i<20;i++){const a=i/20*Math.PI*2,rx=heroPos[0]+Math.cos(a)*s*0.8,rz=heroPos[1]+Math.sin(a)*s*0.8;dm(MBOX,rx,heightAt(rx,rz),rz,-a,s*0.1,s*0.1,s*0.27,GOLDC,0.7);}
+      dm(MCYL,heroPos[0],y0,heroPos[1],0,s*0.09,s*2.25,s*0.09,GOLDC,0.7);
+      dm(MOCTA,heroPos[0],y,heroPos[1],st.time*1.2,s*0.7,s*1.0,s*0.7,GOLDC,0.55);
+      const age=Math.floor(ev.date-BORN);lab('hero',`${HERO.short} ${age}歳${ev.absent&&!fly?'（'+ev.absentAt+'）':''}`,'hero',heroPos[0],y+s*1.2,heroPos[1],99);}
   }
   // ---- 半透明パス ----
   gl.enable(gl.BLEND);gl.blendFunc(gl.SRC_ALPHA,gl.ONE_MINUS_SRC_ALPHA);gl.depthMask(false);
@@ -1513,8 +1596,8 @@ function render(){
     const put=(v,a)=>{FL.pos.push(...v);FL.col.push(1,0.80,0.30,a*pl);};
     for(let q=0;q<3;q++)for(let i=0;i<n;i++){const a=V(R[q],i),b=V(R[q],i+1),e=V(R[q+1],i),f=V(R[q+1],i+1);put(a,A[q]);put(e,A[q+1]);put(b,A[q]);put(b,A[q]);put(e,A[q+1]);put(f,A[q+1]);}}
   if(resGlow.length){gl.blendFunc(gl.SRC_ALPHA,gl.ONE);flushFlat();gl.blendFunc(gl.SRC_ALPHA,gl.ONE_MINUS_SRC_ALPHA);}
-  // 連吾川（長篠の戦場の小川）
-  if(cam.dist<40)ribbon(RENGO,0.035,[0.30,0.48,0.55,1],false,0.012);
+  // 近景だけの小川
+  for(const s of STREAMS)if(cam.dist<s.near)ribbon(s.pts,s.w,[0.30,0.48,0.55,1],false,0.012);
   // 居城の移転（金の太線）
   const rp=RES.filter(r=>r[0]<=dt+1e-6).map(r=>CBYID[r[1]].w);if(rp.length>1&&!(ev&&(ev.units||ev.route)&&cam.dist<250)){ribbon(densify(rp,1.0),cam.dist*0.006,[0.98,0.72,0.12,0.85],false,lift*1.4);}
   // 出来事のルート
@@ -1548,10 +1631,10 @@ function frame(now){const dt=Math.min(0.05,(now-last)/1000);last=now;if(END.on)d
    UI
 ===================================================================== */
 const $=s=>document.querySelector(s);
-function fmtAge(e){const m=Math.floor(e.date-BORN);const k=Math.floor(e.date)-1534+1;return e.after?'（没後）':`満${m}歳（数え${k}）`;}
+function fmtAge(e){const m=Math.floor(e.date-BORN);const k=Math.floor(e.date)-Math.floor(BORN)+1;return e.after?'（没後）':`満${m}歳（数え${k}）`;}
 function select(i,play){
   i=clamp(i,0,EVENTS.length-1);const prev=EVENTS[st.idx];
-  st.nobuFrom=prev?nobuEnd(prev):null;st.nobuT=st.nobuFrom?0:1;
+  st.heroFrom=prev?heroEnd(prev):null;st.heroT=st.heroFrom?0:1;
   st.idx=i;st.phase=0;st.hold=0;userCam=false;if(play!=null)st.playing=play;
   flyTo(camFor(EVENTS[i]));
   updPanel();updTimeline();updHud();updPlayBtn();
@@ -1560,18 +1643,18 @@ function select(i,play){
 function updHud(){const e=EVENTS[st.idx];if(!e)return;
   const y=Math.floor(e.date);$('#sYear').textContent=y+'年';$('#sAge').textContent=fmtAge(e);
   const r=resAt(e.date);$('#sRes').textContent=e.after?'—':castleName(CBYID[r[1]],e.date);
-  const names=[];for(const D of DOM){if(D[6])continue;if(D[4]<=e.date+1e-6&&!(D[5]!=null&&e.date>=D[5])){const n=D[0];if(n==='尾張(一部)'&&names.includes(n))continue;if(!names.includes(n))names.push(n);}}
+  const names=[];for(const D of DOM){if(D[6])continue;if(D[4]<=e.date+1e-6&&!(D[5]!=null&&e.date>=D[5])){const n=D[0];if(!names.includes(n))names.push(n);}}
   $('#sDom').textContent=names.length?names.join('・'):'—';}
 function updPanel(){const e=EVENTS[st.idx];if(!e)return;const ty=TYPES[e.type];
   let h=`<div class="era">${ERAS[e.era]?ERAS[e.era].n:''}　｜　${st.idx+1} / ${EVENTS.length}</div><h2>${e.title}</h2><div class="date">${e.jp}　・　${fmtAge(e)}</div>
   <div class="tags"><span class="tag" style="background:${ty.c};color:#111">${ty.n}</span><span class="tag">${e.place}</span></div>`;
-  if(e.absent)h+=`<div class="absent">このとき信長は<b>${e.absentAt}</b>にあり、戦場にはいない（地図上の金色の印）。</div>`;
+  if(e.absent)h+=`<div class="absent">このとき${HERO.short}は<b>${e.absentAt}</b>にあり、戦場にはいない（地図上の金色の印）。</div>`;
   h+=`<p>${e.text}</p>`;
   if(e.sides){h+=`<h3>布陣・兵力</h3><table>`;for(const [s,n,tr] of e.sides)h+=`<tr><td><span class="chip" style="background:${FAC[s].c}"></span>${FAC[s].n}</td><td>${n}</td><td>${tr}</td></tr>`;h+=`</table>`;}
   if(e.result)h+=`<h3>結果と意味</h3><p>${e.result}</p>`;
   if(e.steps){h+=`<h3>戦況の推移（クリックで移動）</h3><div class="steps">`;e.steps.forEach((s,k)=>{h+=`<div data-t="${s[0]}" data-k="${k}">${Math.round(s[0]*100)}%　${s[1]}</div>`;});h+=`</div>`;}
   if(e.units){h+=`<p class="note">地図上の四角い隊列が各部隊、色つきの矢印がその進路。旗の色が陣営、✖は討死・自害を示します。</p>`;}
-  if(st.idx>=EVENTS.length-2)h+=`<p><button id="evEnd">終幕：信長の顔でたどる生涯 ▶</button></p>`;
+  if(st.idx>=EVENTS.length-2)h+=`<p><button id="evEnd">終幕：${HERO.short}の顔でたどる生涯 ▶</button></p>`;
   $('#infoBody').innerHTML=h;$('#info').scrollTop=0;if($('#evEnd'))$('#evEnd').onclick=playEnding;
   $('#infoBody').querySelectorAll('.steps div').forEach(el=>el.onclick=()=>{st.phase=+el.dataset.t;st.hold=0;fly=null;});
 }
@@ -1579,10 +1662,10 @@ let _stepHi=null;
 function updStepHi(e,s){const k=s?e.steps.indexOf(s):-1;if(_stepHi===k)return;_stepHi=k;$('#infoBody').querySelectorAll('.steps div').forEach(el=>el.classList.toggle('on',+el.dataset.k===k));}
 function updPlayBtn(){$('#bPlay').textContent=st.playing?'⏸ 停止':'▶ 再生';$('#bPlay').classList.toggle('on',st.playing);}
 // タイムライン
-const Y0=1533.5,Y1=1583;const xp=y=>(y-Y0)/(Y1-Y0)*100;
+const [Y0,Y1]=HERO.timeline;const xp=y=>(y-Y0)/(Y1-Y0)*100;
 function buildTimeline(){const bar=$('#bar');let h='';
   for(const e of ERAS)h+=`<div class="era" style="left:${xp(e.a)}%;width:${xp(e.b)-xp(e.a)}%;background:${e.c}">${e.n}</div>`;
-  h+='<div class="axis"></div>';for(let y=1535;y<=1580;y+=5)h+=`<div class="yr" style="left:${xp(y)}%">${y}</div>`;
+  h+='<div class="axis"></div>';for(let y=Math.ceil(Y0/5)*5;y<Y1;y+=5)h+=`<div class="yr" style="left:${xp(y)}%">${y}</div>`;
   let lastX=-99,stack=0;
   EVENTS.forEach((e,i)=>{const x=xp(e.date);if(x-lastX<0.9)stack++;else stack=0;lastX=x;h+=`<div class="dot" data-i="${i}" style="left:${x}%;top:${24-stack*7}px;background:${TYPES[e.type].c}"></div>`;});
   h+='<div class="now" id="now"></div>';bar.innerHTML=h;
@@ -1599,9 +1682,9 @@ function buildTimeline(){const bar=$('#bar');let h='';
 function updTimeline(){document.querySelectorAll('#bar .dot').forEach(el=>el.classList.toggle('on',+el.dataset.i===st.idx));
   const e=EVENTS[st.idx];if(e)$('#now').style.left=xp(e.date)+'%';
   document.querySelectorAll('#chron .ev').forEach(el=>{const on=+el.dataset.i===st.idx;el.classList.toggle('on',on);if(on&&$('#chron').classList.contains('open'))el.scrollIntoView({block:'nearest'});});}
-function showCastle(c){const e=EVENTS[st.idx];const dt=e?e.date:1534;const hist=c.own.map(o=>`${Math.floor(o[0])}年〜 ${FAC[o[1]].n||'—'}`).join('<br>');
+function showCastle(c){const e=EVENTS[st.idx];const dt=e?e.date:Math.floor(HERO.start);const hist=c.own.map(o=>`${Math.floor(o[0])}年〜 ${FAC[o[1]].n||'—'}`).join('<br>');
   const r=RES.find(x=>x[1]===c.id);
-  $('#infoBody').innerHTML=`<div class="era">城の情報</div><h2>${castleName(c,dt)}</h2>${r?`<div class="tags"><span class="tag" style="background:#e3b22b;color:#111">信長の居城</span><span class="tag">${Math.floor(r[0])}年〜：${r[2]}</span></div>`:''}
+  $('#infoBody').innerHTML=`<div class="era">城の情報</div><h2>${castleName(c,dt)}</h2>${r?`<div class="tags"><span class="tag" style="background:#e3b22b;color:#111">${HERO.short}の居城</span><span class="tag">${Math.floor(r[0])}年〜：${r[2]}</span></div>`:''}
   <h3>城主の変遷（概略）</h3><p>${hist}${c.to?`<br>${Math.floor(c.to)}年ごろ 廃城・焼失`:''}</p><p class="note">出来事の解説に戻るには、年表か下のタイムラインを選んでください。</p>
   <p><button id="backEv" style="background:#3d3322;color:#fff;border:1px solid #6b5a33;border-radius:4px;padding:4px 12px;cursor:pointer">← 出来事の解説に戻る</button></p>`;
   $('#backEv').onclick=updPanel;
@@ -1625,32 +1708,50 @@ function hideIntro(){$('#intro').style.display='none';}
 $('#bStart').onclick=()=>{hideIntro();select(0,true);};
 $('#bFree').onclick=()=>{hideIntro();flyTo(OVERVIEW,1.5);};
 
+// カメラ操作
+const ptrs=new Map();let pinch=null;
+cv.addEventListener('contextmenu',e=>e.preventDefault());
+cv.addEventListener('pointerdown',e=>{cv.setPointerCapture(e.pointerId);ptrs.set(e.pointerId,{x:e.clientX,y:e.clientY,b:e.button,mod:e.shiftKey||e.ctrlKey||e.metaKey});if(ptrs.size===2)pinch=null;});
+function pan(dx,dy){const k=cam.dist*0.0016;const c=Math.cos(cam.yaw),s=Math.sin(cam.yaw);cam.tx-=(c*dx)*k;cam.tz-=(-s*dx)*k;cam.tx+=(-s)*dy*k;cam.tz+=(-c)*dy*k;}
+function interact(){userCam=true;fly=null;}
+cv.addEventListener('pointermove',e=>{const p=ptrs.get(e.pointerId);if(!p)return;const dx=e.clientX-p.x,dy=e.clientY-p.y;
+  if(ptrs.size===1){if(Math.abs(dx)+Math.abs(dy)<0.5)return;interact();
+    if(p.b===2||p.b===1||p.mod)pan(dx,dy);else{cam.yaw-=dx*0.006;cam.pitch=clamp(cam.pitch+dy*0.004,0.1,1.52);}}
+  p.x=e.clientX;p.y=e.clientY;
+  if(ptrs.size===2){const a=[...ptrs.values()];const mx=(a[0].x+a[1].x)/2,my=(a[0].y+a[1].y)/2,d=Math.hypot(a[0].x-a[1].x,a[0].y-a[1].y);
+    if(pinch){interact();cam.dist=clamp(cam.dist*pinch.d/d,0.6,900);pan(mx-pinch.mx,my-pinch.my);const ang=Math.atan2(a[1].y-a[0].y,a[1].x-a[0].x);cam.yaw-=(ang-pinch.ang);pinch.ang=ang;}
+    pinch={mx,my,d,ang:pinch?pinch.ang:Math.atan2(a[1].y-a[0].y,a[1].x-a[0].x)};}});
+const up=e=>{ptrs.delete(e.pointerId);pinch=null;};cv.addEventListener('pointerup',up);cv.addEventListener('pointercancel',up);
+cv.addEventListener('wheel',e=>{e.preventDefault();interact();cam.dist=clamp(cam.dist*Math.exp(e.deltaY*0.0011),0.6,900);},{passive:false});
+
 /* =====================================================================
-   エンディング：信長の顔（幼少期 → 本能寺）
+   起動
+===================================================================== */
+setTimeout(()=>{
+  const t0=performance.now();
+  MBOX=meshFromTris(frustumTris(1));MROOF=meshFromTris(frustumTris(0.3));MBASE=meshFromTris(frustumTris(0.82));MCYL=meshFromTris(cylTris(8));MCONE=meshFromTris(cylTris(6,0));
+  MOCTA=meshFromTris(octaTris());MBOAT=meshFromTris(boatTris());
+  buildTerrain();
+  const w=W(OVERVIEW[0],OVERVIEW[1]);cam.tx=w[0];cam.tz=w[1];cam.dist=OVERVIEW[2];cam.yaw=OVERVIEW[3];cam.pitch=OVERVIEW[4];cam.ty=heightAt(cam.tx,cam.tz);
+  buildTimeline();
+  $('#loadMsg').textContent=`準備完了（地形生成 ${Math.round(performance.now()-t0)}ms）`;
+  $('#infoBody').innerHTML=`<div class="era">はじめに</div><h2>${HERO.app}</h2><p>下のタイムラインの点、または「年表」から出来事を選ぶと、カメラがその場所へ飛び、合戦では部隊が動き出します。「▶ 再生」で生涯を順にたどります。</p>
+  <h3>地図の見方</h3><p>◆ 金色に輝く城：そのときの${HERO.short}の居城<br>◆ 金色の太線：居城の移り変わり（合戦や行軍の場面では隠れます）<br>◆ 矢印：軍勢の進路（陣営の色。${HERO.house}は金）<br>◆ 金色に塗られた範囲：${HERO.house}家の勢力圏（国単位の概略）／水色：同盟者<br>◆ 金の菱形と、その真下の地面の輪：${HERO.short}の現在地<br>◆ 城の旗の色：その時点の城主の陣営（城名をクリックで詳細）</p>
+  <p class="note">${MAP.note}</p>`;
+  requestAnimationFrame(frame);
+  setTimeout(initEnding,4000);
+},30);
+
+/* =====================================================================
+   エンディング：顔つきの変化でたどる生涯（HERO.ending）
    頭部を距離関数で立体造形し、レイマーチングで描く。骨格・肉付き・ひげ・しわなどの
    数値を年齢ごとに持ち、間を連続補間するので、同じ人物のまま年を取っていく
 ===================================================================== */
 const END={on:false,T:0,gl:null,scale:1,slow:0};
 // 顔の数値の並び（シェーダの K[] と対応）
 const FP=['jaw','chin','fat','bone','ridge','sock','ny','nh','nw','er','eo','ey','bt','bk','my','mw','lip','mc','mou','goa','wr','sak','kl','km','gr','dirt','blood','scar','bang','nk','stub','sh'];
-const FACE_KEYS=[
- {y:'天文6年（1537）',a:'満3歳',n:'吉法師',s:'親兄弟でさえ殺し合う世に生まれる',jaw:.50,chin:-.66,fat:1,bone:.0,ridge:.15,sock:.25,ny:-.13,nh:.10,nw:.066,er:0.98,eo:0.74,ey:.02,bt:-.02,bk:.35,my:-.345,mw:.125,lip:1.15,mc:.004,mou:0,goa:0,wr:0,sak:0,kl:.10,km:.35,gr:0,dirt:.10,blood:0,scar:0,bang:1,nk:.23,stub:0,sh:.72,
-  skin:[.80,.56,.43],c1:[.34,.05,.04],c2:[.75,.66,.48],arm:0,b1:[.20,.16,.13],b2:[.035,.03,.03],key:[1.25,1.10,.95],fire:.15,rain:0,camp:0},
- {y:'天文16年（1547）',a:'満13歳',n:'初陣',s:'敵地に火を放ち、戦を知る',jaw:.50,chin:-.76,fat:.45,bone:.35,ridge:.4,sock:.5,ny:-.18,nh:.155,nw:.074,er:0.97,eo:0.58,ey:.045,bt:.03,bk:.6,my:-.41,mw:.145,lip:1.0,mc:-.004,mou:0,goa:0,wr:0,sak:.8,kl:.20,km:.35,gr:0,dirt:.35,blood:0,scar:0,bang:0,nk:.27,stub:0,sh:.86,
-  skin:[.74,.50,.37],c1:[.05,.08,.16],c2:[.55,.56,.58],arm:.6,b1:[.17,.18,.20],b2:[.02,.025,.035],key:[1.2,1.1,1.0],fire:.55,rain:0,camp:.6},
- {y:'天文21年（1552）',a:'満17歳',n:'「大うつけ」',s:'父の葬儀で、位牌に抹香を投げつける',jaw:.51,chin:-.83,fat:.18,bone:.7,ridge:.7,sock:.75,ny:-.21,nh:.20,nw:.080,er:0.96,eo:0.5,ey:.06,bt:.065,bk:.85,my:-.45,mw:.165,lip:.9,mc:.010,mou:0,goa:0,wr:.05,sak:.75,kl:.42,km:1,gr:0,dirt:.45,blood:0,scar:0,bang:0,nk:.30,stub:.15,sh:.98,
-  skin:[.68,.44,.32],c1:[.24,.12,.03],c2:[.30,.05,.04],arm:0,b1:[.22,.16,.09],b2:[.03,.02,.015],key:[1.35,1.12,.85],fire:.25,rain:0,camp:0},
- {y:'弘治3年（1557）',a:'満23歳',n:'弟を斬る',s:'謀反を企てた実の弟・信勝を、清洲城で殺す',jaw:.52,chin:-.87,fat:.05,bone:.9,ridge:.9,sock:.95,ny:-.225,nh:.225,nw:.082,er:0.96,eo:0.42,ey:.065,bt:.085,bk:.95,my:-.47,mw:.17,lip:.75,mc:-.012,mou:.4,goa:.15,wr:.18,sak:1,kl:.24,km:.2,gr:0,dirt:.25,blood:.45,scar:0,bang:0,nk:.32,stub:.45,sh:1.04,
-  skin:[.65,.43,.32],c1:[.03,.03,.035],c2:[.62,.60,.56],arm:0,b1:[.10,.11,.13],b2:[.010,.010,.014],key:[1.15,1.15,1.2],fire:.12,rain:0,camp:0},
- {y:'永禄3年（1560）',a:'満26歳',n:'桶狭間',s:'豪雨を突いて大軍へ斬り込み、義元の首を獲る',jaw:.53,chin:-.88,fat:0,bone:1,ridge:1,sock:1,ny:-.23,nh:.235,nw:.084,er:0.96,eo:0.44,ey:.065,bt:.10,bk:1,my:-.475,mw:.175,lip:.7,mc:-.016,mou:.65,goa:.35,wr:.35,sak:1,kl:.26,km:.7,gr:0,dirt:.9,blood:.75,scar:.5,bang:0,nk:.34,stub:.7,sh:1.10,
-  skin:[.62,.41,.31],c1:[.025,.022,.022],c2:[.40,.05,.035],arm:1,b1:[.15,.18,.21],b2:[.018,.022,.03],key:[1.0,1.12,1.28],fire:.18,rain:1,camp:.7},
- {y:'元亀2年（1571）',a:'満37歳',n:'比叡山焼き討ち',s:'堂塔を焼き、数千ともいう人びとを討つ',jaw:.53,chin:-.89,fat:0,bone:1.05,ridge:1.05,sock:1.05,ny:-.235,nh:.24,nw:.087,er:0.96,eo:0.36,ey:.065,bt:.11,bk:1,my:-.48,mw:.175,lip:.55,mc:-.024,mou:1,goa:.85,wr:.65,sak:1,kl:.23,km:.15,gr:.10,dirt:.8,blood:.35,scar:1,bang:0,nk:.34,stub:.6,sh:1.12,
-  skin:[.60,.39,.29],c1:[.025,.022,.022],c2:[.45,.30,.09],arm:1,b1:[.34,.10,.025],b2:[.05,.012,.006],key:[1.35,.85,.48],fire:.95,rain:0,camp:1},
- {y:'天正4年（1576）',a:'満41歳',n:'天下布武',s:'恐れられ、抗う者を許さず、安土に君臨する',jaw:.52,chin:-.895,fat:0,bone:1.1,ridge:1.05,sock:1.1,ny:-.24,nh:.245,nw:.088,er:0.96,eo:0.33,ey:.065,bt:.105,bk:.95,my:-.485,mw:.172,lip:.5,mc:-.026,mou:1.1,goa:1,wr:.85,sak:1,kl:.22,km:0,gr:.25,dirt:.10,blood:0,scar:.9,bang:0,nk:.34,stub:.3,sh:1.16,
-  skin:[.62,.41,.31],c1:[.12,.008,.010],c2:[.66,.45,.13],arm:.25,b1:[.20,.135,.05],b2:[.018,.012,.008],key:[1.4,1.15,.80],fire:.2,rain:0,camp:.4},
- {y:'天正10年6月2日（1582）',a:'満48歳',n:'本能寺',s:'明智光秀、謀反。一万三千の兵が寺を囲む',jaw:.505,chin:-.90,fat:0,bone:1.2,ridge:1.1,sock:1.2,ny:-.245,nh:.25,nw:.089,er:0.95,eo:0.37,ey:.062,bt:.085,bk:.9,my:-.49,mw:.17,lip:.45,mc:-.022,mou:1.1,goa:1.1,wr:1.1,sak:1,kl:.22,km:.65,gr:.5,dirt:.75,blood:.9,scar:.9,bang:0,nk:.32,stub:.6,sh:1.08,
-  skin:[.60,.40,.31],c1:[.50,.47,.42],c2:[.62,.59,.54],arm:0,b1:[.36,.095,.02],b2:[.05,.010,.005],key:[1.45,.80,.40],fire:1.15,rain:0,camp:.5}];
-const END_SEG=3.6, END_H=END_SEG*7, END_CLOSE=END_H+6, END_BURN=END_CLOSE+1.8, END_FIN=END_BURN+8.5;
+const FACE_KEYS=HERO.ending.keys, END_N=FACE_KEYS.length-1, BURN=HERO.ending.finale==='burn';
+const END_SEG=3.6, END_H=END_SEG*END_N, END_CLOSE=END_H+6, END_BURN=END_CLOSE+1.8, END_FIN=END_BURN+8.5;
 const FACE_FS=`#version 300 es
 precision highp float;
 //PRE
@@ -1885,7 +1986,7 @@ void main(){
  col+=(h2(gl_FragCoord.xy+fract(T)*91.)-.5)*.035;
  O=vec4(col*fadeIn,1.);}
 #endif`;
-function faceAt(T){const u=clamp(T/END_SEG,0,7),i=Math.min(6,Math.floor(u)),k=sstep(0.40,1,u-i),A=FACE_KEYS[i],B=FACE_KEYS[i+1],P={k,txt:k<0.5?A:B};
+function faceAt(T){const u=clamp(T/END_SEG,0,END_N),i=Math.min(END_N-1,Math.floor(u)),k=sstep(0.40,1,u-i),A=FACE_KEYS[i],B=FACE_KEYS[i+1],P={k,txt:k<0.5?A:B};
   for(const q in A){if(typeof A[q]==='number')P[q]=lerp(A[q],B[q],k);else if(Array.isArray(A[q]))P[q]=mixc(A[q],B[q],k);}return P;}
 // 専用の WebGL を先に用意（シェーダの準備は並行で進み、地図の操作を止めない）
 function initEnding(){if(END.gl||END.fail)return;const g=$('#endCv').getContext('webgl2',{antialias:false,alpha:false,powerPreference:'high-performance'});if(!g){END.fail=true;return;}END.gl=g;END.par=g.getExtension('KHR_parallel_shader_compile');
@@ -1905,14 +2006,14 @@ function drawEnding(dt){
     const s=Math.min(Math.min(devicePixelRatio||1,1.5),Math.sqrt(760000/(w*h)))*END.scale,W2=Math.max(2,Math.round(w*s)),H2=Math.max(2,Math.round(h*s));if(e.width!==W2||e.height!==H2){e.width=W2;e.height=H2;}
     const pw=Math.ceil(W2/8),ph=Math.ceil(H2/8);if(END.pw!==pw||END.ph!==ph){END.pw=pw;END.ph=ph;g.bindTexture(g.TEXTURE_2D,END.tex);g.texImage2D(g.TEXTURE_2D,0,g.RGBA8,pw,ph,0,g.RGBA,g.UNSIGNED_BYTE,null);g.bindFramebuffer(g.FRAMEBUFFER,END.fb);g.framebufferTexture2D(g.FRAMEBUFFER,g.COLOR_ATTACHMENT0,g.TEXTURE_2D,END.tex,0);}
     const bl=T<END_CLOSE?Math.pow(Math.max(0,Math.sin(T*1.37+1.1)),160):0,close=sstep(END_CLOSE,END_CLOSE+1.4,T);
-    const one={arm:P.arm,fire:P.fire+.35*sstep(END_H,END_CLOSE,T),rain:P.rain,camp:P.camp,shut:Math.max(bl,close),burn:clamp((T-END_BURN)/4.6,0,1),night:sstep(END_BURN+1.5,END_BURN+5,T),fadeIn:sstep(0,1.2,T),yaw:Math.sin(T*.42+.6)*.30};
+    const one={arm:P.arm,fire:P.fire+(BURN?.35*sstep(END_H,END_CLOSE,T):0),rain:P.rain,camp:P.camp,shut:Math.max(bl,close),burn:BURN?clamp((T-END_BURN)/4.6,0,1):0,night:sstep(END_BURN+1.5,END_BURN+5,T),fadeIn:sstep(0,1.2,T)*(BURN?1:1-.94*sstep(END_BURN,END_BURN+3.5,T)),yaw:Math.sin(T*.42+.6)*.30};
     for(const o of [END.pre,END.main]){const m=o===END.main,U=n=>n in o.loc?o.loc[n]:(o.loc[n]=g.getUniformLocation(o.p,n));
     g.useProgram(o.p);g.bindFramebuffer(g.FRAMEBUFFER,m?null:END.fb);g.viewport(0,0,m?W2:pw,m?H2:ph);g.uniform2f(U('R'),W2,H2);g.uniform1f(U('T'),T+3);g.uniform1fv(U('K[0]'),FP.map(q=>P[q]));
     for(const q in one)g.uniform1f(U(q),one[q]);
     for(const [n,v] of [['skin',P.skin],['c1',P.c1],['c2',P.c2],['b1',P.b1],['b2',P.b2],['keyC',P.key]])g.uniform3fv(U(n),v);
     if(!m)g.bindTexture(g.TEXTURE_2D,null);else g.bindTexture(g.TEXTURE_2D,END.tex);
     g.drawArrays(g.TRIANGLES,0,3);}}
-  const tx=P.txt,cap=$('#endCap');let html=`<div class="y">${tx.y}　${tx.a}</div><div class="n">${tx.n}</div><div class="s">${tx.s}</div>`;if(T>END_H+3)html=`<div class="y">天正10年6月2日（1582）　満48歳</div><div class="n">「是非に及ばず」</div><div class="s">燃えさかる炎の中で、自ら生涯を閉じる</div>`;
+  const tx=P.txt,cap=$('#endCap');let html=`<div class="y">${tx.y}　${tx.a}</div><div class="n">${tx.n}</div><div class="s">${tx.s}</div>`;const L=HERO.ending.last;if(T>END_H+3&&L)html=`<div class="y">${L.y}</div><div class="n">${L.n}</div><div class="s">${L.s}</div>`;
   if(cap._h!==html){cap._h=html;cap.innerHTML=html;}cap.style.opacity=T>END_BURN?1-sstep(END_BURN,END_BURN+1.2,T):(T>END_H?1:Math.min(sstep(0,.8,T),clamp(Math.abs(P.k-.5)*5,0,1)));
   $('#endPoem').style.opacity=sstep(END_BURN+3,END_BURN+4.8,T)*(1-sstep(END_FIN-1.2,END_FIN,T));
   $('#endFin').classList.toggle('show',T>=END_FIN);$('#endSkip').textContent=T>=END_FIN?'閉じる':'とばす';
@@ -1920,40 +2021,6 @@ function drawEnding(dt){
 function playEnding(){hideIntro();initEnding();st.playing=false;updPlayBtn();fly=null;END.on=true;END.T=0;$('#ending').classList.add('on');$('#endFin').classList.remove('show');}
 function closeEnding(){END.on=false;$('#ending').classList.remove('on');st.hold=0;}
 $('#bEnd').onclick=playEnding;$('#endAgain').onclick=playEnding;$('#endBack').onclick=()=>{closeEnding();userCam=true;flyTo(OVERVIEW,2.2);};$('#endSkip').onclick=()=>{if(END.T<END_FIN)END.T=END_FIN;else closeEnding();};
-
-// カメラ操作
-const ptrs=new Map();let pinch=null;
-cv.addEventListener('contextmenu',e=>e.preventDefault());
-cv.addEventListener('pointerdown',e=>{cv.setPointerCapture(e.pointerId);ptrs.set(e.pointerId,{x:e.clientX,y:e.clientY,b:e.button,mod:e.shiftKey||e.ctrlKey||e.metaKey});if(ptrs.size===2)pinch=null;});
-function pan(dx,dy){const k=cam.dist*0.0016;const c=Math.cos(cam.yaw),s=Math.sin(cam.yaw);cam.tx-=(c*dx)*k;cam.tz-=(-s*dx)*k;cam.tx+=(-s)*dy*k;cam.tz+=(-c)*dy*k;}
-function interact(){userCam=true;fly=null;}
-cv.addEventListener('pointermove',e=>{const p=ptrs.get(e.pointerId);if(!p)return;const dx=e.clientX-p.x,dy=e.clientY-p.y;
-  if(ptrs.size===1){if(Math.abs(dx)+Math.abs(dy)<0.5)return;interact();
-    if(p.b===2||p.b===1||p.mod)pan(dx,dy);else{cam.yaw-=dx*0.006;cam.pitch=clamp(cam.pitch+dy*0.004,0.1,1.52);}}
-  p.x=e.clientX;p.y=e.clientY;
-  if(ptrs.size===2){const a=[...ptrs.values()];const mx=(a[0].x+a[1].x)/2,my=(a[0].y+a[1].y)/2,d=Math.hypot(a[0].x-a[1].x,a[0].y-a[1].y);
-    if(pinch){interact();cam.dist=clamp(cam.dist*pinch.d/d,0.6,900);pan(mx-pinch.mx,my-pinch.my);const ang=Math.atan2(a[1].y-a[0].y,a[1].x-a[0].x);cam.yaw-=(ang-pinch.ang);pinch.ang=ang;}
-    pinch={mx,my,d,ang:pinch?pinch.ang:Math.atan2(a[1].y-a[0].y,a[1].x-a[0].x)};}});
-const up=e=>{ptrs.delete(e.pointerId);pinch=null;};cv.addEventListener('pointerup',up);cv.addEventListener('pointercancel',up);
-cv.addEventListener('wheel',e=>{e.preventDefault();interact();cam.dist=clamp(cam.dist*Math.exp(e.deltaY*0.0011),0.6,900);},{passive:false});
-
-/* =====================================================================
-   起動
-===================================================================== */
-setTimeout(()=>{
-  const t0=performance.now();
-  MBOX=meshFromTris(frustumTris(1));MROOF=meshFromTris(frustumTris(0.3));MBASE=meshFromTris(frustumTris(0.82));MCYL=meshFromTris(cylTris(8));MCONE=meshFromTris(cylTris(6,0));
-  MOCTA=meshFromTris(octaTris());MBOAT=meshFromTris(boatTris());
-  buildTerrain();
-  const w=W(OVERVIEW[0],OVERVIEW[1]);cam.tx=w[0];cam.tz=w[1];cam.dist=OVERVIEW[2];cam.yaw=OVERVIEW[3];cam.pitch=OVERVIEW[4];cam.ty=heightAt(cam.tx,cam.tz);
-  buildTimeline();
-  $('#loadMsg').textContent=`準備完了（地形生成 ${Math.round(performance.now()-t0)}ms）`;
-  $('#infoBody').innerHTML=`<div class="era">はじめに</div><h2>天下布武 3D</h2><p>下のタイムラインの点、または「年表」から出来事を選ぶと、カメラがその場所へ飛び、合戦では部隊が動き出します。「▶ 再生」で生涯を順にたどります。</p>
-  <h3>地図の見方</h3><p>◆ 金色に輝く城：そのときの信長の居城<br>◆ 金色の太線：居城の移り変わり（合戦や行軍の場面では隠れます）<br>◆ 矢印：軍勢の進路（陣営の色。織田は金）<br>◆ 金色に塗られた範囲：織田家の勢力圏（国単位の概略）／水色：同盟者<br>◆ 金の菱形と、その真下の地面の輪：信長の現在地<br>◆ 城の旗の色：その時点の城主の陣営（城名をクリックで詳細）</p>
-  <p class="note">地形は主要な山脈・平野・海岸線から生成した概略で、高さは約2.6倍に強調しています。川・湖・海岸線は、木曽川の1586年の洪水、宇治川・矢作川・大和川の付け替え、巨椋池などの干拓より<b>前の姿</b>を推定したものです。当時の流路には諸説があり、細部は推定です（天竜川など、旧流路を確かめられなかった川は現在の流路に近い形です）。部隊の配置は通説・有力説に基づく概略です。</p>`;
-  requestAnimationFrame(frame);
-  setTimeout(initEnding,4000);
-},30);
 </script>
 </body>
 </html>
