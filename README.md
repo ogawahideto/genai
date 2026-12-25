@@ -451,7 +451,7 @@ AI・チャットアプリケーション
 #### [惑星軌道アニメーション - 地球中心相対座標系](planetary-orbit-relative/) (2025-09-26)
 実験的アプリケーション
 
-#### [聖夜の便り ｜ A Christmas Letter](popup-card-infinity/) (2026-12-22)
+#### [聖夜の便り ｜ A Christmas Letter](popup-card-infinity/) (2026-12-25)
 実験的アプリケーション
 
 #### [山頭火の人生相談 ― 歩くほかない道がある](santoka/) (2026-12-17)
