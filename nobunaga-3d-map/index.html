@@ -1064,8 +1064,8 @@ const TTS=window.speechSynthesis,NAR={on:false,key:null,L:[],k:0,busy:false,id:0
   ok(){return !!TTS&&(!TTS.getVoices().length||this.ja().length>0);},
   // 男性の声を先に探し、なければ自然な声から選ぶ
   pickV(){const w=[/Keita|圭太/i,/Naoki|Daichi|直紀|大智/i,/Otoya|Hattori/i,/Ichiro|一郎/i,/x-ja[cd]/i,/\bmale\b|男性/i,/Natural|Online/i,/Google/i,/Enhanced|Premium|拡張|プレミアム/i,/Kyoko|O-ren/i],V=this.ja();for(const r of w){const v=V.find(v=>r.test(v.name));if(v)return v;}return V.find(v=>v.default)||V[0]||null;},
-  // ×2では声を1.5倍にし、読み終わりを場面の終わりで待つ。×4では待たない
-  quick(){return NARH.sp()>1;},spd(){return this.rate*(this.quick()?1.5:1);},
+  // 声は×2で1.2倍、×4で1.5倍。どの速さでも、読み終わりを場面の終わりで待つ
+  quick(){return NARH.sp()>1;},spd(){return this.rate*(NARH.sp()>2?1.5:this.quick()?1.2:1);},
   left(){if(!this.busy)return 0;let n=0;for(let i=this.k;i<this.L.length;i++)n+=this.L[i].length;return n*.19/this.spd();},
   // 一文ずつ渡し、止めたら次はその文の頭から読む
   load(){this.key=NARH.key();this.L=(NARH.text(this.key)||'').match(/[^。]+。?」?。?/g)||[];this.k=0;},
@@ -1079,7 +1079,7 @@ const TTS=window.speechSynthesis,NAR={on:false,key:null,L:[],k:0,busy:false,id:0
   // 毎コマ。場面が変われば読み始め、停止すれば黙る
   go(){const p=NARH.playing(),was=this.pl;this.pl=p;if(!this.on||document.hidden)return;if(was&&!p)this.halt();if(this.busy&&performance.now()>this.lim){this.k=this.L.length;this.halt();}
     if(this.key!==NARH.key()){this.halt();if(p){this.load();this.say();}}else if(p&&!this.busy&&this.k<this.L.length)this.say();},
-  wait(){return this.busy&&NARH.sp()<=2;},
+  wait(){return this.busy;},
   // 残り時間が語りより短いとき、時計をゆるめる割合（早送りではゆるめない）
   slow(rem){return this.wait()&&!this.quick()?clamp(rem/Math.max(.1,this.left()),.3,1):1;},
   toggle(){if(!this.on&&!this.ok())return;this.on=!this.on;if(this.on)this.cue();else this.halt();NARH.ui();}};
