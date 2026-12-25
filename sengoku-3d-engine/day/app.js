@@ -253,7 +253,7 @@ function panel(){let h='';const u=st.sel&&BY[st.sel],chip=s=>`<button class="c $
   B.querySelectorAll('[data-u]').forEach(b=>b.onclick=()=>{const s=NM[b.dataset.u];if(st.eye){cam.ey=Math.atan2(-(s.x-cE[0]),-(s.z-cE[2]));cam.ep=clamp(Math.atan2(s.y-cE[1],Math.hypot(s.x-cE[0],s.z-cE[2])),-.6,.4)-.02;}});B.querySelectorAll('[data-t]').forEach(b=>b.onclick=()=>seek(+b.dataset.t+.05));}
 
 /* ---- 語り ---- 仕組みは src/narration.js */
-const NARH={key:()=>st.th+st.sc,text:()=>VOICE[st.th][st.sc],playing:()=>st.play,fast:()=>st.sp>1,ui:narUI};
+const NARH={key:()=>st.th+st.sc,text:()=>VOICE[st.th][st.sc],playing:()=>st.play,sp:()=>st.sp,ui:narUI};
 // 次の場面の始まり。語りの途中では、そこで時計を待たせる
 const sceneEnd=()=>{const n=SC()[st.sc+1];return n?n.t:T1;},rateNow=()=>.045*st.sp*(DAY.pace?DAY.pace(st.t):1);
 function narUI(){const ok=NAR.ok();$('#bT').disabled=!ok;$('#bT').classList.toggle('on',NAR.on);$('#bT').title=ok?'場面の説明を声で読む':'この端末には日本語の読み上げの声がありません';$('#go').textContent=ok?'一日をはじめる（語りと音）':'一日をはじめる（音あり）';}

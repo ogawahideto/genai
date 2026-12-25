@@ -923,7 +923,7 @@ function hideIntro(){$('#intro').style.display='none';}
 $('#bStart').onclick=()=>{hideIntro();NAR.on=!!VOICE&&NAR.ok();narUI();select(0,true);};
 $('#bMute').onclick=()=>{hideIntro();NAR.on=false;narUI();select(0,true);};
 // 語り（仕組みは narration.js）。終幕では、まとめの語りと辞世などの詩を読む
-const NARH={key:()=>END.on?(!END.T?'wait':END.T<END_BURN+2.6?'end':END.T<END_FIN||NAR.key==='poem'?'poem':'fin'):st.idx,text:k=>!VOICE?'':typeof k==='number'?VOICE.ev[k]:VOICE[k],playing:()=>END.on||st.playing,fast:()=>!END.on&&st.speed>1,ui:narUI};
+const NARH={key:()=>END.on?(!END.T?'wait':END.T<END_BURN+2.6?'end':END.T<END_FIN||NAR.key==='poem'?'poem':'fin'):st.idx,text:k=>!VOICE?'':typeof k==='number'?VOICE.ev[k]:VOICE[k],playing:()=>END.on||st.playing,sp:()=>END.on?1:st.speed,ui:narUI};
 function narUI(){const ok=!!VOICE&&NAR.ok(),b=$('#bT');b.disabled=!ok;b.classList.toggle('on',NAR.on);b.title=ok?'場面の説明を声で読む':'この端末には日本語の読み上げの声がありません';$('#bMute').style.display=ok?'':'none';$('#narNote').style.display=ok?'':'none';}
 $('#bT').onclick=()=>{NAR.toggle();};narUI();
 $('#bFree').onclick=()=>{hideIntro();flyTo(overCam(),1.5);};
