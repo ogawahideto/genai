@@ -1,0 +1,850 @@
+<!doctype html>
+<html lang="ja">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>今年、あと何秒？</title>
+<style>
+*{box-sizing:border-box}
+:root{--red:#f23818;--ink:#191915}
+body{margin:0;background:#f7f4e8;color:var(--ink);font: bold 16px Arial,"Yu Gothic",sans-serif}
+main{width:min(91%,1230px);margin:auto;min-height:100svh;display:flex;flex-direction:column;padding:clamp(16px,3vh,36px) 0}
+header,footer,.row,button,.brand{display:flex;align-items:center;justify-content:space-between}
+header{border-bottom:2px solid;padding-bottom:15px}
+.brand{font:italic 1000 clamp(19px,2vw,31px) Arial;letter-spacing:-.07em;-webkit-text-stroke:.6px;gap:8px}
+.mark{background:repeating-linear-gradient(90deg,var(--red) 0 22%,transparent 22% 33%);width:1.4em;height:.83em;transform:skew(-21deg);margin-left:4px}
+button{border:1.6px solid;background:none;color:inherit;padding:8px 15px;border-radius:40px;gap:9px;cursor:pointer;font:bold 12px Arial;letter-spacing:.06em}
+button:hover,button[aria-pressed=true]{background:var(--ink);color:white;border-color:var(--ink)}
+section{margin:auto 0;text-align:center;padding:12px 0 24px}
+canvas{display:block;width:100%;height:clamp(155px,30vh,375px)}
+.stage{position:relative;cursor:pointer;touch-action:manipulation;user-select:none;-webkit-tap-highlight-color:transparent}
+.stage:focus-visible{outline:2px dashed var(--red)}
+#hint{position:absolute;left:1%;bottom:6%;background:var(--ink);color:var(--paper,#f7f4e8);font-size:clamp(11px,1.3vw,19px);padding:5px 10px;transform:rotate(-6deg);pointer-events:none}
+#hint.active{background:var(--red);color:white;transform:rotate(-9deg) scale(1.08)}
+#combo{position:absolute;right:1%;top:8%;font:italic 1000 clamp(16px,3vw,40px) Arial;color:var(--red);transform:rotate(6deg);pointer-events:none}
+h1{font-size:clamp(22px,3.3vw,54px);letter-spacing:.03em;margin:0 0 1.3vh;font-weight:1000;line-height:1.35;-webkit-text-stroke:.035em}
+#counter{display:block;width:100%;fill:var(--red);font:1000 190px Arial;letter-spacing:-7px;stroke:var(--red);stroke-width:4}
+#fraction{font-size:112px;stroke-width:2}
+#unit{font-size:65px;stroke-width:2}
+#message{font-size:clamp(14px,1.5vw,23px);margin:2vh 0 0}
+.row{font-size:clamp(12px,1.2vw,18px)}
+#track{height:17px;border:2px solid;margin:9px 0 20px;padding:2px}
+#bar{height:100%;background:repeating-linear-gradient(-55deg,var(--red) 0 6px,transparent 6px 9px);min-width:2px}
+footer{font-size:13px;gap:8px}
+time,#percent,b{font-family:Consolas,monospace;font-weight:bold}
+b{color:var(--red);font-size:1.35em}
+time{letter-spacing:.04em}
+@media(max-width:650px){
+main{width:92%}canvas{height:29svh}button{font-size:10px;padding:7px 10px}
+footer{flex-direction:column-reverse;gap:15px}time{font-size:11px}
+h1{margin-bottom:18px}#counter{height:24vw}#message{margin-top:20px}
+}
+#loss,#alarm,#edges{position:fixed;pointer-events:none;z-index:4;opacity:0}
+#loss{font:italic 1000 clamp(22px,4vw,62px) Arial;color:var(--red);text-shadow:2px 2px #f7f4e8,-2px -2px #f7f4e8}
+#alarm{position:absolute;top:47%;left:50%;background:var(--ink);color:white;padding:.25em .65em;white-space:nowrap;font-size:clamp(18px,4vw,58px);border-block:5px solid var(--red);box-shadow:5px 6px var(--red)}
+#edges{inset:0;z-index:2;box-shadow:inset 0 0 var(--depth) #f23818aa}
+#edges:before,#edges:after{content:"";position:absolute;left:0;right:0;height:var(--stripe);background:repeating-linear-gradient(-55deg,var(--ink) 0 15px,var(--red) 15px 30px)}
+#edges:after{bottom:0}
+#edges:before{top:0}
+#reporter{position:absolute;left:4%;bottom:20%;width:min(13vw,14.5vh);transform:rotate(-9deg)}
+#runner{display:block;overflow:visible;width:100%}
+#speech{position:absolute;left:1%;top:2%;background:#fffdf4;border:3px solid;padding:.36em .75em;border-radius:1.3em;font-size:clamp(15px,min(1.65vw,2.8vh),30px);white-space:nowrap;box-shadow:3px 3px var(--ink);transform:rotate(-3deg)}
+#speech:after{content:"";position:absolute;bottom:-9px;left:26%;width:13px;height:13px;background:inherit;border:solid var(--ink);border-width:0 3px 3px 0;transform:skew(-18deg) rotate(45deg)}
+#speech.hot{color:white;background:var(--red);border-color:var(--ink)}
+#message{font-variant-numeric:tabular-nums}
+@keyframes sprint{to{transform:translateY(-6%) rotate(10deg)}}
+@keyframes stride{to{transform:rotate(67deg)}}
+@keyframes shout{to{transform:scaleY(.4)}}
+@media(prefers-reduced-motion:no-preference){
+  #runner{animation:sprint .18s infinite alternate}
+  .leg{transform-origin:60px 86px;transform:rotate(-60deg);animation:stride .18s infinite alternate}
+  .leg.back{animation-direction:alternate-reverse}
+  #mouth{transform-origin:65px 75px;animation:shout .11s infinite alternate}
+  #reporter.hot #runner,#reporter.hot .leg{animation-duration:.085s}
+}
+@media(max-width:760px){
+  #reporter{width:19%;left:1%;bottom:22%}
+  #speech{left:1%;top:3%;font-size:clamp(12px,3.6vw,18px);border-width:2px}
+  #speech:after{left:12%;border-width:0 2px 2px 0}
+  #message{font-size:clamp(12px,3.5vw,16px)}
+}
+#guest{position:absolute;right:1%;bottom:3%;display:flex;flex-direction:column;align-items:flex-end;gap:10px;pointer-events:none}
+#guest svg{width:min(13vw,15vh);margin-right:2vw;overflow:visible}
+#guest g{display:none}
+#guest g.on{display:block}
+#wisdom{position:relative;background:var(--ink);color:#fffdf4;font-size:clamp(14px,min(1.45vw,2.3vh),24px);padding:.45em .95em;border-radius:14px;line-height:1.38;white-space:pre-line;box-shadow:3px 3px var(--red)}
+#wisdom:before{content:"";position:absolute;right:30%;top:-9px;border:6px solid transparent;border-bottom:10px solid var(--ink);border-top:0}
+#combo{top:0;right:19%;background:#fffdf4}
+@keyframes hoverGuest{to{transform:translateY(-9%) rotate(7deg)}}
+@keyframes hurry{to{transform:rotate(-13deg) translateX(-9%)}}
+@keyframes slump{to{transform:translateY(8%) scaleY(.86) rotate(6deg)}}
+@keyframes flipGlass{0%,70%{transform:rotate(0)}100%{transform:rotate(360deg)}}
+@media(prefers-reduced-motion:no-preference){
+  #guest[data-id="0"] svg{animation:flipGlass 2s infinite}
+  #guest[data-id="1"] svg{animation:hurry .24s infinite alternate}
+  #guest[data-id="2"] svg{animation:hoverGuest .8s ease-in-out infinite alternate}
+  #guest[data-id="3"] svg{animation:slump 1.4s ease-in-out infinite alternate;transform-origin:bottom}
+}
+@media(max-width:760px){
+  #guest svg{width:min(19vw,12vh);margin-right:1vw}
+  #wisdom{font-size:clamp(11px,3.1vw,15px);padding:.45em .65em}
+  #guest{bottom:2%}
+}
+#partner{width:100%;overflow:visible}
+#partner g:not(.on),#partner:not(.on),#reporter.paired #runner{display:none}
+#speech{white-space:pre-line;line-height:1.23}
+.talk #speech{font-size:clamp(12px,min(1.4vw,2vh),22px);top:0}
+.talk #reporter{bottom:16%;width:min(12vw,13vh)}
+.talk #guest{bottom:5%}
+.talk #guest svg{width:min(12vw,13vh)}
+.talk #wisdom{font-size:clamp(12px,min(1.4vw,2vh),22px)}
+#guest.speaking #wisdom{background:var(--red);box-shadow:3px 3px var(--ink)}
+#guest.speaking #wisdom:before{border-bottom-color:var(--red)}
+@media(max-width:760px){
+  .talk #guest svg,.talk #reporter{width:min(18vw,11vh)}
+  .talk #reporter{bottom:21%}
+  .talk #speech,.talk #wisdom{font-size:clamp(10px,3vw,14px)}
+}
+#edges{overflow:hidden;--depth:60px;--stripe:8px;border-inline:var(--stripe) solid #d9270d;box-shadow:inset 0 0 var(--depth) #ed1907cc}
+.tape{position:absolute;left:0;right:0;overflow:hidden;background:#191915;color:#ff4825;font:1000 clamp(14px,2.4vw,40px)/1.15 Arial;letter-spacing:.06em;white-space:nowrap;text-align:center}
+.tape:first-child{top:var(--stripe)}
+.tape:last-child{bottom:var(--stripe)}
+#threat{position:absolute;top:50%;left:50%;transform:translate(-50%,-50%);font:1000 min(39vw,58vh)/1 Arial;color:transparent;-webkit-text-stroke:clamp(3px,.6vw,10px) #ec240f33}
+@media(prefers-reduced-motion:no-preference){
+  #reporter.paired #partner{animation:hurry .28s infinite alternate}
+  #reporter.paired.hot #partner{animation:hurry .095s infinite alternate}
+}
+#units{display:grid;grid-template-columns:repeat(3,1fr);gap:2%;margin-top:1.6vh}
+.unit{position:relative;display:flex;align-items:baseline;justify-content:center;gap:.45em;border-top:2px solid;padding:.45em 0 .6em;background:#19191508;font-size:clamp(12px,1.25vw,18px)}
+.unit strong{font:1000 clamp(22px,3.2vw,46px)/1 Arial;letter-spacing:-.035em;font-variant-numeric:tabular-nums}
+.unit i{position:absolute;bottom:0;left:0;right:0;height:4px;background:var(--red);transform-origin:left}
+.unit em{position:absolute;top:0;left:50%;transform:translate(-50%,-85%) rotate(-5deg);font-style:normal;color:white;background:var(--ink);padding:4px 10px;white-space:nowrap;z-index:5;opacity:0}
+.unit.hit{background:var(--red);color:white}
+.unit.hit em{opacity:1}
+.unit.hit i{background:var(--ink)}
+@media(min-width:761px){
+  canvas{height:clamp(165px,26vh,340px)}
+  #counter{height:clamp(100px,18vh,165px)}
+  section{padding:8px 0 14px}
+  #message{margin-top:1.3vh}
+}
+@media(max-width:760px){
+  .unit{flex-wrap:wrap;gap:3px;padding:6px 0 9px}
+  .unit strong{order:-1;width:100%;font-size:clamp(17px,5.3vw,30px)}
+  .unit em{font-size:11px;padding:4px}
+  #units{margin-top:18px}
+  #message{margin-top:14px}
+}
+header{gap:8px}
+.brand{margin-right:auto;letter-spacing:-.04em}
+#lang{border-radius:6px;letter-spacing:0}
+:lang(en) .brand{font-size:clamp(16px,2vw,30px)}
+html[lang=en] #speech,html[lang=en] #wisdom{max-width:29vw;white-space:pre-line;overflow-wrap:anywhere}
+html[lang=en] #speech:after{left:20%}
+@media(max-width:650px){
+  header{gap:5px}
+  .brand{font-size:clamp(14px,4.6vw,19px);gap:4px}
+  html[lang=en] .brand{max-width:43%;line-height:1.05}
+  header button{padding:7px;gap:4px}
+  html[lang=en] #speech,html[lang=en] #wisdom{font-size:clamp(10px,2.85vw,14px);padding:.45em .55em}
+  html[lang=en] #hint{font-size:10px}
+  html[lang=en] .unit em{font-size:10px}
+}
+@media(max-width:360px){header button svg{display:none}}
+</style>
+<div id="edges" aria-hidden="true"><div class="tape"></div><div id="threat"></div><div class="tape"></div></div><div id="loss" aria-hidden="true">−1秒</div>
+<main>
+<header><div class="brand"><i class="mark"></i><span id="title">今年、あと何秒？</span></div>
+<button aria-pressed="false"><svg width="18" height="16" viewBox="0 0 18 16" fill="none" stroke="currentColor" stroke-width="2"><path d="M1 6v4m4-7v10M9 0v16m4-12v8m4-6v4"/></svg><span>SOUND OFF</span></button><button id="lang" lang="en">English</button></header>
+<section>
+<div class="stage" role="button" tabindex="0" aria-label="爆弾をつつく。5連打で大爆発">
+  <canvas aria-hidden="true"></canvas>
+  <div id="reporter">
+    <svg id="runner" viewBox="0 0 120 120" fill="none" stroke="#191915" stroke-width="5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+      <g class="leg back"><path d="M60 86v23h12" stroke-width="8"/></g>
+      <g class="leg"><path d="M60 86v24h13" stroke-width="8"/></g>
+      <path d="M28 67Q10 73 6 55M91 70Q108 73 114 52" stroke-width="6"/>
+      <g fill="#fffdf4"><circle cx="6" cy="52" r="7"/><circle cx="114" cy="49" r="7"/></g>
+      <path d="M60 27V12m-6 0h12M25 24l15 16m54-16L80 40"/>
+      <path fill="#f23818" d="M10 39C-1 19 22 0 40 13ZM80 13C98 0 121 19 110 39Z"/>
+      <circle cx="60" cy="59" r="39" fill="#f23818"/>
+      <circle cx="60" cy="59" r="31" fill="#fffdf4" stroke-width="3"/>
+      <path id="eyes" d="M40 45l13-6m23 0 12 7M55 51v7m24-7v7" stroke-width="6"/>
+      <ellipse id="mouth" cx="65" cy="74" rx="11" ry="10" fill="#191915"/>
+      <path d="M60 79q5-5 10 0" stroke="#f23818" stroke-width="3"/>
+      <path d="M38 51q-9 15 0 15t0-15" fill="#fffdf4" stroke-width="2"/>
+      <path d="M7 12 0 5M2 25h-9M111 8l6-7" stroke="#f23818"/>
+    </svg>
+  </div>
+  <div id="speech"></div>
+  <div id="guest">
+    <svg viewBox="0 0 120 120" stroke="#191915" stroke-width="5" fill="#fffdf4" stroke-linecap="round" stroke-linejoin="round" role="img">
+      <g>
+        <path d="M27 14Q26 48 55 60Q26 72 27 106H93Q94 72 65 60Q94 48 93 14Z"/>
+        <path fill="#f23818" stroke="none" d="M33 30H87Q82 49 60 58Q38 49 33 30M31 100Q60 70 89 100Z"/>
+        <path stroke="#f23818" stroke-dasharray="2 7" d="M60 57V89"/>
+        <rect x="17" y="6" width="86" height="12" rx="6" fill="#f23818"/>
+        <rect x="17" y="102" width="86" height="12" rx="6" fill="#f23818"/>
+        <path d="M29 48Q9 44 7 63M91 48Q112 56 114 35"/>
+        <circle cx="46" cy="38" r="11"/><circle cx="74" cy="38" r="11"/>
+        <path d="M57 37h6M44 38h1m26 0h1M60 53q-9-8-17 3 11 3 17-3 6 6 17 3-8-11-17-3Z" fill="#191915"/>
+      </g>
+      <g>
+        <path d="M44 51C-9 2 32-16 56 44C57-19 94-6 75 46Q108 56 97 87Q88 115 48 107Q13 100 16 75Q18 58 44 51Z"/>
+        <path stroke="#f23818" d="M33 19l13 19M73 15l-6 22"/>
+        <path fill="#f23818" d="M86 93l31-19-8 17 8 10-30 2M37 104Q64 112 91 94L96 106Q75 123 37 114Z"/>
+        <path d="M29 60l13 5m16 0 12-7M37 72v4m27-4v4M44 85q6 6 12 0"/>
+        <path stroke="#f23818" d="M20 82h7m46 0h7"/>
+        <path d="M94 20h18M90 31h11M5 50h13"/>
+      </g>
+      <g>
+        <path d="M9 98Q17 87 17 58C17 2 91-4 94 49Q94 83 115 86Q103 119 77 95Q58 120 41 96Q19 111 9 98Z"/>
+        <path d="M34 45v10m28-10v10" stroke-width="9"/>
+        <ellipse cx="47" cy="68" rx="6" ry="8" fill="#191915"/>
+        <path d="M31 71q-13-15-21-3t11 18M79 71Q62 59 61 76q0 7 12 9"/>
+        <path fill="#f23818" d="M33 21L48 2l18 15Z"/>
+        <path stroke="#f23818" d="M89 15h18m-9-9v18"/>
+      </g>
+      <g>
+        <path d="M86 89Q118 106 111 70" fill="none" stroke-width="10"/>
+        <path fill="#191915" d="M19 53L15 12 45 30Q58 26 69 30L96 10 94 54Q109 76 90 83Q103 112 70 109H37Q12 108 24 84Q3 77 19 53Z"/>
+        <path fill="#f23818" stroke="none" d="M22 25L34 35 24 40ZM88 24L77 35 88 40Z"/>
+        <path stroke="#fffdf4" d="M24 57L45 51M67 51L87 57M39 58v5m34-5v5M48 78q8-9 16 0M53 68h6" stroke-width="4"/>
+        <path stroke="#f23818" d="M31 88Q54 96 83 88" stroke-width="7"/>
+        <path d="M22 65L4 61m18 11L5 76m84-11 19-5m-18 12 17 4"/>
+        <path stroke="#fffdf4" stroke-width="3" d="M44 100v8m24-8v8"/>
+        <path stroke="#f23818" stroke-width="3" d="M44 9v9M54 4v13M64 8v10"/>
+      </g>
+    </svg>
+    <div id="wisdom"></div>
+  </div>
+  <div id="alarm" aria-hidden="true"></div>
+  <span id="hint">連打注意！</span><span id="combo"></span>
+</div>
+<h1><span id="year"></span>年、爆発まであと</h1>
+<svg id="counter" viewBox="0 0 1200 165" preserveAspectRatio="none" role="img">
+<text id="digits" x="0" y="139" textLength="910" lengthAdjust="spacingAndGlyphs"></text>
+<text id="fraction" x="917" y="139" textLength="195" lengthAdjust="spacingAndGlyphs"></text>
+<text id="unit" x="1130" y="135">秒</text>
+</svg>
+<div id="units" aria-label="年末までの残り時間を単位別に表示">
+  <div class="unit">残り<strong></strong>分<i></i><em></em></div>
+  <div class="unit">残り<strong></strong>時間<i></i><em></em></div>
+  <div class="unit">残り<strong></strong>日<i></i><em></em></div>
+</div>
+<p id="message"></p>
+</section>
+<div class="row"><span>今年の消化率</span><span id="percent"></span></div>
+<div id="track"><div id="bar"></div></div>
+<footer><time></time><div>開いてから、もう <b>0</b> 秒消えた。</div></footer>
+</main>
+<script>
+(()=>{
+  const $=s=>document.querySelector(s)
+  const canvas=$('canvas'), ctx=canvas.getContext('2d')
+  const reduced=matchMedia('(prefers-reduced-motion: reduce)')
+  const started=Date.now(), format=n=>n.toLocaleString('en-US')
+  let audio, sound=false, previous, year, start, end, burst=-10000
+  $('button').onclick=async()=>{
+    audio??=new AudioContext()
+    await audio.resume()
+    sound=!sound
+    $('button').setAttribute('aria-pressed',sound)
+    $('button span').textContent='SOUND '+(sound?'ON':'OFF')
+    if(sound) tick()
+  }
+  function tick(delay=0,pitch=1150){
+    const osc=audio.createOscillator(), gain=audio.createGain(), t=audio.currentTime+delay
+    osc.frequency.setValueAtTime(pitch,t)
+    osc.frequency.exponentialRampToValueAtTime(120,t+.065)
+    gain.gain.setValueAtTime(.25,t)
+    gain.gain.exponentialRampToValueAtTime(.0001,t+.09)
+    osc.connect(gain).connect(audio.destination)
+    osc.start(t)
+    osc.stop(t+.1)
+  }
+  const ink='#191915', red='#f23818', paper='#f7f4e8'
+  function circle(x,y,r,color){
+    ctx.fillStyle=color
+    ctx.beginPath()
+    ctx.arc(x,y,r,0,Math.PI*2)
+    ctx.fill()
+  }
+  function line(path,width,color){
+    ctx.strokeStyle=color
+    ctx.lineWidth=width
+    ctx.stroke(new Path2D(path))
+  }
+  const stage=$('.stage'), hint=$('#hint'), combo=$('#combo')
+  const cries=['ギュイーン！','逃げろー！','ペシャン！','分裂した！','ドッカーン！']
+  let action=-1, began=-Infinity, lastTap=-Infinity, hits=0, autoAt=started+5500, sequence=0
+  function trigger(kind,ms,manual){
+    action=kind
+    began=ms
+    autoAt=ms+7500
+    hint.textContent=en?['SPIN!','RUN!','SPLAT!','TRIPLE!','BOOM!'][kind]:cries[kind]
+    hint.classList.add('active')
+    combo.textContent=manual?'× '+hits:''
+    if(reduced.matches) return
+    const kick=kind===4?9:3
+    $('#counter').animate([0,-1,1,-.6,.4,0].map(x=>({
+      transform:'translate('+x*kick+'px,'+Math.abs(x)*kick/2+'px)'
+    })),{duration:kind===4?440:200})
+    if(sound && manual) tick()
+  }
+  function tap(){
+    const now=Date.now()
+    hits=now-lastTap<1100?hits+1:1
+    lastTap=now
+    say((en?['Don’t tap!','Again!?','The fuse!','One more…','AAAAH!']:['押すなよ！','また押したな！','導火線がっ！','あと１回で…','ぎゃあああ！'])[(hits-1)%5],true)
+    if(action===4 && now-began<500){
+      combo.textContent='× '+hits
+      return
+    }
+    trigger(hits%5===0?4:sequence++%4,now,true)
+  }
+  stage.onclick=tap
+  stage.onkeydown=e=>{
+    if(e.key==='Enter'||e.key===' '){
+      e.preventDefault()
+      if(!e.repeat) tap()
+    }
+  }
+  function draw(ms){
+    if(ms>=autoAt && !reduced.matches && ms-burst>5000){
+      trigger(sequence++%4,ms,false)
+    }
+    const elapsed=ms-began
+    if(elapsed>1500 && action!==-1){
+      action=-1
+      hint.classList.remove('active')
+      hint.textContent=en?'Tap 5× to blow up!':'5連打で爆発！'
+      combo.textContent=''
+    }
+    const p=reduced.matches?1:Math.min(1,Math.max(0,elapsed/(action===4?1350:1050)))
+    const wave=Math.sin(Math.PI*p)
+    const w=canvas.clientWidth,h=canvas.clientHeight,d=Math.min(devicePixelRatio,2)
+    if(canvas.width!==Math.round(w*d)||canvas.height!==Math.round(h*d)){
+      canvas.width=Math.round(w*d)
+      canvas.height=Math.round(h*d)
+    }
+    ctx.setTransform(d,0,0,d,0,0)
+    ctx.clearRect(0,0,w,h)
+    const t=reduced.matches?0:ms/1000, pulse=reduced.matches?0:Math.pow(1-t%1,6)
+    const scale=Math.min(h/270,w/380)
+    ctx.translate(w/2,h*.59)
+    ctx.scale(scale,scale)
+    ctx.lineCap='round'
+    for(let side of [-1,1]){
+      ctx.save()
+      ctx.scale(side,1)
+      for(let i=0;i<48;i++){
+        const a=Math.sin(i*35)*.39, x=129+((i*97+t*160)%510)
+        ctx.save()
+        ctx.rotate(a)
+        line('M'+x+' 0h'+(12+(i*37)%110),i%5===0?3:1,i%7?ink:red)
+        ctx.restore()
+      }
+      ctx.restore()
+    }
+    ctx.save()
+    ctx.scale(1,.065)
+    circle(0,1220,72-pulse*12,ink)
+    ctx.restore()
+    ctx.save()
+    if(action===0) ctx.rotate(2*Math.PI*p*p*(3-2*p))
+    if(action===1){
+      const dx=Math.sin(p*4*Math.PI)*wave
+      ctx.translate(dx*Math.min(270,w/scale*.26),-32*Math.abs(dx))
+      ctx.rotate(dx*.85)
+    }
+    if(action===2){
+      const squash=wave*Math.sin(p*5*Math.PI)
+      ctx.translate(0,70*squash*.52)
+      ctx.scale(1+squash*.55,1-squash*.52)
+    }
+    if(action===3 && p<1){
+      const reach=wave*Math.min(w/scale*.32,235)
+      for(const side of [-1,1]){
+        ctx.save()
+        ctx.translate(side*reach,-60*wave)
+        ctx.rotate(side*p*6)
+        ctx.fillStyle=ink
+        ctx.fillRect(-9,-42,18,15)
+        circle(0,0,34,ink)
+        circle(-13,-14,6,paper)
+        circle(0,-45,7,red)
+        ctx.restore()
+      }
+      ctx.scale(1-wave*.33,1-wave*.33)
+    }
+    if(action===4 && p<1){
+      ctx.save()
+      ctx.globalAlpha=1-p
+      ctx.strokeStyle=red
+      ctx.lineWidth=12*(1-p)
+      ctx.beginPath()
+      ctx.arc(0,0,70+340*p,0,Math.PI*2)
+      ctx.stroke()
+      for(let i=0;i<92;i++){
+        ctx.save()
+        ctx.rotate(i*2.4)
+        ctx.translate(20+(150+i%13*38)*Math.sqrt(p),0)
+        ctx.rotate(i+p*9)
+        ctx.fillStyle=i%3?red:ink
+        ctx.fillRect(-6,-4,10+i%15,8)
+        ctx.restore()
+      }
+      ctx.restore()
+      const size=Math.max(0,Math.min(1,(p-.56)*3))
+      ctx.scale(size,size)
+    }
+    ctx.translate(0,-pulse*13)
+    ctx.rotate(.32+.045*Math.sin(t*6)+pulse*.1)
+    const fuse='M0 -71 C-7 -139 50 -86 53 -133'
+    line(fuse,10,ink)
+    ctx.setLineDash([2,6])
+    line(fuse,5,paper)
+    ctx.setLineDash([])
+    ctx.fillStyle=ink
+    ctx.fillRect(-21,-84,42,28)
+    circle(0,0,71,ink)
+    line('M-57 -8 Q-53 -39 -23 -51',10,paper)
+    circle(-60,9,4,paper)
+    line('M32 52 Q53 39 58 17',3,paper)
+    ctx.translate(53,-133)
+    ctx.rotate(t*.7)
+    ctx.beginPath()
+    for(let i=0;i<24;i++){
+      const a=i*Math.PI/12,r=i%2?14:32+9*Math.sin(i*47+t*20)+pulse*15
+      ctx.lineTo(Math.cos(a)*r,Math.sin(a)*r)
+    }
+    ctx.closePath()
+    ctx.fillStyle=red
+    ctx.fill()
+    circle(0,0,7,paper)
+    for(let i=0;i<18;i++){
+      const r=36+(t*54+i*31)%27
+      ctx.rotate(2.4)
+      line('M'+r+' 0h'+(i%4+2),3,red)
+    }
+    ctx.restore()
+    if(!reduced.matches && ms-burst<3000){
+      const p=(ms-burst)/3000
+      for(let i=0;i<150;i++)circle(Math.sin(i*91)*p*650,(i%19-14)*p*36+p*p*380,6*(1-p),i%2?ink:red)
+    }
+  }
+  function beat(remaining,ms){
+    const level=remaining===0?4:remaining%1000===0?3:remaining%100===0?2:remaining%10===0?1:0
+    const urgent=remaining<=10
+    const count=remaining%10
+    const incoming=count>0 && count<=3
+    if(sound){
+      tick()
+      for(let i=1;i<=level*2;i++) tick(i*.11,1500+i*280)
+      if(!level && (urgent||incoming)) tick(.18,2900-count*300)
+    }
+    const alarm=$('#alarm')
+    if(level){
+      alarm.textContent=en?(remaining===0?'LAST SECOND!':remaining<=1000?format(remaining)+'s LEFT!':
+        ['','10 SECONDS GONE!','100 SECONDS LOST!','1,000 SECONDS GONE!'][level]):remaining===0?'最後の1秒！':remaining<=1000?'残り'+format(remaining)+'秒！':
+        ['','また10秒が消えた！','100秒、もう戻らない！','1,000秒が吹き飛んだ！'][level]
+      const pose='translate(-50%,-50%) rotate(-5deg)'
+      alarm.animate([
+        {opacity:1,transform:pose+' scale('+(reduced.matches?1:1.45)+')'},
+        {opacity:1,transform:pose,offset:.16},
+        {opacity:1,transform:pose,offset:.8},
+        {opacity:0,transform:pose}
+      ],[0,900,1550,2400,960][level])
+    }
+    if(reduced.matches) return
+    const box=$('#counter').getBoundingClientRect(), loss=$('#loss')
+    loss.style.left=box.left+box.width*.70+'px'
+    loss.style.top=box.top+'px'
+    const drift=remaining%2?36:-36
+    loss.animate([
+      {opacity:0,transform:'translateY(10px) scale(.5)'},
+      {opacity:1,transform:'translateY(-45%)',offset:.16},
+      {opacity:1,transform:'translate('+drift+'px,-140%) rotate(-12deg)',offset:.65},
+      {opacity:0,transform:'translate('+drift*1.5+'px,-210%) rotate(-20deg)'}
+    ],780)
+    $('#digits').animate([{transform:'translateY(-8px)'},{transform:'translateY(4px)'},{transform:'none'}],190)
+    if(!level && !urgent && !incoming) return
+    const edges=$('#edges')
+    const power=level?level+2:urgent?4:4-count
+    const label=urgent?'FINAL SECONDS':level>=2?'TIME CRITICAL':'WARNING'
+    const mark=incoming?count:level?'!':remaining
+    $('#threat').textContent=mark
+    edges.style.setProperty('--depth',3+power*3+'vmin')
+    edges.style.setProperty('--stripe',Math.min(innerWidth*.024,3+power*2)+'px')
+    const duration=level?570+level*380:940
+    edges.querySelectorAll('.tape').forEach((tape,i)=>{
+      tape.textContent=(' ⚠ '+label+'  //  '+mark+'  ').repeat(12)
+      tape.animate([{textIndent:i?'-12em':'-2em'},{textIndent:i?'-2em':'-12em'}],duration)
+    })
+    edges.animate([{opacity:0,transform:'scale(1.09)'},{opacity:1,transform:'scale(1)',offset:.15},
+      {opacity:.88,transform:'scale(1)',offset:.68},{opacity:0,transform:'scale(1)'}],duration)
+    if(level && ms-lastTap>1300) trigger(level>=2?4:0,ms,false)
+    if(level>=2){
+      const duration=level===2?1450:2300
+      for(let i=0;i<level*18;i++){
+        const piece=document.createElement('div')
+        piece.style.cssText='position:fixed;pointer-events:none;z-index:3;top:38%;left:50%;width:8px;height:21px;background:'+(i%3?red:ink)
+        document.body.append(piece)
+        const x=(Math.random()-.5)*130,y=-Math.random()*48
+        piece.animate([
+          {transform:'scale(0)'},
+          {transform:'translate('+x*.65+'vw,'+y+'vh) rotate(270deg)',offset:.32},
+          {transform:'translate('+x+'vw,75vh) rotate(820deg)'}
+        ],duration*(.65+Math.random()*.35)).onfinish=()=>piece.remove()
+      }
+    }
+  }
+  const lines=[
+    '待って、もう１秒!?','今の秒、返して！','あっ、また消えた！','ちょ、速すぎる！',
+    '誰か秒針を！','つかまえてー！','今年の目標は？','まだ考えてる？','考えてる間にも…','ほら！ 減った！',
+    '取り消せないぞ！','今すぐ動けー！','秒針、止まれっ！','止まらないっ！','誰かブレーキ！','うわっ、坂道だ！',
+    '転がるーっ！','止めてくれー！','「あとで」っていつ？','明日も忙しいぞ！','今なら間に合う！','まず１個やろう！',
+    '小さいことでいい！','スタートだ！','息を吸って！','吐いて！','はい、もう２秒！','息するだけで!?',
+    '深呼吸したら…','さらに減った！','あの秒を追え！','追いつけない！','足がもつれた！','先に行ってくれ！','やっぱり待って！','置いてかないで！'
+  ]
+  function say(words,hot){
+    const bubble=$('#speech')
+    bubble.textContent=words
+    bubble.classList.toggle('hot',hot)
+    $('#reporter').classList.toggle('hot',hot)
+    $('#eyes').setAttribute('d',hot?'M46 46l12 8-12 7m39-15-12 8 12 7':
+      scriptIndex%3?'M40 45l13-6m23 0 12 7M55 51v7m24-7v7':'M42 40l15 6m16 0 14-6M54 54v4m23-4v4')
+    $('#mouth').setAttribute('rx',hot?13:scriptIndex%2?6:10)
+    if(!reduced.matches) bubble.animate([
+      {transform:'rotate(3deg) scale(.86)'},{transform:'rotate(-5deg) scale(1.06)'},{transform:'rotate(-3deg)'}
+    ],210)
+  }
+  const guests=[
+    ['砂時計の博士',[
+      '砂は戻せる。|時は戻らん。','一粒を笑う者は|一年に泣くぞ。','明日を待つ間も|今日は減る。','時を量るより|時を使え。','一年の正体は|今の積み重ねじゃ。'
+    ]],
+    ['せっかちウサギ',[
+      '待って！ 走っても|秒針に追いつけない！','寝坊したら終わりだ！|寝るのも怖い！','カメはもう着いた!?|僕まだここだよ！','急げ急げ急げ！|何するんだっけ!?','時計を見るたび|残りが減ってる！'
+    ]],
+    ['きのうのオバケ',[
+      '昨日の僕も|明日やるってさ。','後悔はいつも|あとから来るよ。','消えた一秒にも|夢はあったのに。','「あとで」の墓場が|僕の家だよ。','明日の君を救うのは|今日の君だよ。'
+    ]],
+    ['悲観屋のクロネコ',[
+      '予定は真っ白。|先行きは真っ暗。','どうせ来年も|同じこと言ってる。','締切だけは|遅刻しないんだよ。','寝ても覚めても|時間は減るだけ。','九つ命があっても|今年は一度か…。'
+    ]]
+  ]
+  // 右、左の順で二往復。4 は目覚まし時計。
+  const scenes=[
+    [3,1,'カメならもう|帰ったよ。','えっ、ゴールは!?','片付けてたよ。','僕のレースは|いつ終わったの!?'],
+    [3,1,'その時計、|遅れてるよ。','何分!? 何秒!?','昨日から|止まってる。','じゃあ今日って|いつから今日!?'],
+    [3,1,'昼寝してたね。','５分だけだよね!?','日付が変わった。','起こしてよぉ！'],
+    [3,1,'締切、今日だね。','夜まである！','正午って書いてる。','午前を返して！'],
+    [3,1,'靴ひも、ほどけてる。','結ぶ暇ないよ！','もう片方は？','靴ごとないっ！'],
+    [3,1,'終電、行ったよ。','追えば間に合う！','次は始発だね。','朝まで走るの!?'],
+    [3,1,'今年の目標は？','早めに動くこと！','去年も聞いた。','１年たってる!?'],
+    [3,1,'その行列、最後尾？','うん、急がなきゃ！','受付は隣だよ。','２時間並んだのに！'],
+    [3,1,'残り時間、見た？','さっき見たよ！','もう古い情報だ。','何回見ればいいの！'],
+    [3,1,'息が切れてるね。','休んでいい!?','秒針は休まない。','僕だけ休めない！'],
+    [3,1,'近道を教えようか。','早く！ どっち!?','今、通り過ぎた。','戻るのもロスだ！'],
+    [3,1,'目覚まし鳴ったよ。','あと５分だけ！','それ、１２回目。','１時間消えたぁ！'],
+    [0,1,'一粒一秒じゃ。','砂をせき止めろ！','もう下に落ちたぞ。','袋！ 袋持ってきて！'],
+    [0,1,'急がば回れじゃ。','何周すればいい!?','もう十分じゃよ。','先に言ってぇ！'],
+    [0,1,'時は金なり。','おつりはどこ!?','使い切りじゃ。','１秒も戻らない!?'],
+    [0,1,'一日は何秒じゃ？','えっと、えっと！','もう３秒使ったぞ。','計算中も減るの!?'],
+    [2,1,'僕、昨日の君だよ。','何しに来たの!?','宿題を届けに。','昨日やっといてよ！'],
+    [2,1,'落とし物だよ。','僕の時間!?','昨日の予定表。','全部未完了だぁ！'],
+    [2,1,'去年も走ってたね。','今年は速いよ！','同じ景色だね。','ここ周回コース!?'],
+    [2,1,'後ろ見てごらん。','何か来てる!?','先送りした用事。','群れになってる！'],
+    [3,4,'君、働きすぎ。','じゃ、止まる？','時間は止まらない。','僕だけクビ!?'],
+    [3,4,'秒針、痩せたね。','毎日走ってる！','一歩も進んでない。','また１２のとこだ！'],
+    [3,4,'明日の予定は？','朝６時に起こす！','また嫌われるね。','鳴るのが仕事だよ！'],
+    [3,4,'電池あと何本？','１本で十分！','液漏れしてるよ。','替えを！ 今すぐ！'],
+    [0,4,'一刻を争うぞ。','何秒あるの!?','説明すると長い。','説明はあとで！'],
+    [0,4,'光陰矢の如し。','矢が見えない！','もう刺さっとる。','どこ!? どこに!?'],
+    [0,4,'時を刻むのじゃ。','刻んでるよ！','細かくしすぎじゃ。','ミリ秒まで見て！'],
+    [0,4,'針を戻してみよ。','戻った！ 過去だ！','遅刻しただけじゃ。','元に戻してぇ！'],
+    [2,4,'僕の命日は昨日。','毎日そう言うね？','毎日違う僕だよ。','何人いるんだよ！'],
+    [2,4,'昨日を呼んだ？','忘れ物があって！','返品はできないよ。','まだ聞いてない！'],
+    [2,4,'昨日の音、聞く？','何の音だろう？','スヌーズ７連発。','僕の悲鳴だ！'],
+    [2,4,'昨日は楽しかった？','あっという間！','今日はもっと速いよ。','加速しないで！'],
+    [3,2,'昨日に帰りたい。','満席だよ。','明日は？','予約でいっぱい。'],
+    [3,2,'未練はある？','山ほどね。','片付けたら？','それは明日にする。'],
+    [3,2,'消えた時間はどこ？','僕の中だよ。','返してくれる？','僕も消えかけでね。'],
+    [3,2,'君、顔色悪いよ。','昨日からね。','明日はもっと悪い。','明日も出番か…。'],
+    [0,3,'猫に小判じゃな。','小判なら欲しい。','一秒と交換じゃ。','残高が足りない。'],
+    [0,3,'明けぬ夜はない。','寝る時間が減る。','前向きに考えよ。','朝から眠いな。'],
+    [0,3,'塵も積もれば山。','仕事もね。','一つずつ崩すのじゃ。','今、雪崩が来た。'],
+    [0,3,'一年の計は元旦に。','元旦は寝てた。','ならば今日から。','今日も眠いな。']
+  ]
+  const partner=$('#guest svg').cloneNode(true)
+  partner.id='partner'
+  $('#reporter').append(partner)
+  function cast(svg,id){
+    svg.setAttribute('aria-label',(en?englishGuests:guests)[id][0])
+    svg.querySelectorAll('g').forEach((group,i)=>group.classList.toggle('on',i===id))
+  }
+  let guestTurn=-1, talking=false
+  const order=scenes.map((_,i)=>i)
+  function shuffle(){
+    // 初回はクロネコとウサギ。以降は全話を一巡するまで重複なし。
+    for(let i=order.length-1;i>1;i--){
+      const j=1+Math.floor(Math.random()*i)
+      ;[order[i],order[j]]=[order[j],order[i]]
+    }
+  }
+  shuffle()
+  function visit(ms,whole){
+    const elapsed=Math.max(0,ms-started)
+    const round=Math.floor(elapsed/12000)
+    const part=Math.floor(elapsed%12000/2000)
+    const turn=round*6+Math.min(part,4)
+    const solo=whole<=10 || ms-burst<5000
+    if(turn===guestTurn && (!solo || !talking)) return
+
+    guestTurn=turn
+    if(round && round%order.length===0 && part===0) shuffle()
+    const [right,left,...jaDialogue]=scenes[order[round%order.length]]
+    const dialogue=en?englishScenes[order[round%order.length]]:jaDialogue
+    const wasTalking=talking
+    talking=part<4 && !solo
+    if(wasTalking && !talking && !solo) say(en?'My turn!':'次は僕の番！',false)
+    stage.classList.toggle('talk',talking)
+    const paired=talking && left!==4
+    $('#reporter').classList.toggle('paired',paired)
+    partner.classList.toggle('on',paired)
+    if(paired) cast(partner,left)
+    const id=talking?right:round%guests.length
+    const guest=$('#guest'), quotes=(en?englishGuests:guests)[id][1]
+    guest.dataset.id=id
+    cast(guest.querySelector('svg'),id)
+    guest.classList.toggle('speaking',talking && part%2===0)
+    const rightText=talking?dialogue[part-part%2]:quotes[Math.floor(round/guests.length)%quotes.length]
+    $('#wisdom').textContent=rightText.replace('|','\n')
+    if(talking){
+      const reply=part===0?'…':dialogue[part%2?part:part-1]
+      if(ms-lastTap>750) say(reply.replace('|','\n'),part%2===1)
+    }
+    if(!reduced.matches && (!talking || part%2===0)) guest.animate([
+      {transform:'translateY(12%) scale(.8)',opacity:.4},
+      {transform:'translateY(-4%) scale(1.06)',opacity:1,offset:.75},
+      {transform:'none'}
+    ],300)
+  }
+  let scriptIndex=0
+  function report(ms,whole,nights){
+    const spent=Math.floor((ms-start)/1000)
+    const until=whole%10
+    const newYear=ms-burst<5000
+    let words
+    if(en && newYear) words=['New year!','No time!','Two gone!','Run!','We’re late!'][Math.max(0,Math.floor((ms-burst)/1000))]
+    else if(en && whole<=10) words=whole?whole+'s left!':'Time’s up!'
+    else if(en && !until) words=whole%1000===0?'1,000 gone!':whole%100===0?'100 gone!':'10 gone!'
+    else if(en && until<=3) words=['','One!','Two!','Three!'][until]
+    else if(newYear) words=['年が明けた！','喜んでる場合か！','新年もう２秒！','今年も走れ！','出遅れたー！'][Math.max(0,Math.floor((ms-burst)/1000))]
+    else if(whole<=10) words=whole?'あと'+whole+'秒だぞ！':'今年が終わるー！'
+    else if(!until) words=whole%1000===0?'千秒もぉぉ!?':whole%100===0?'百秒が一瞬で!?':'また十秒だ！'
+    else if(until<=3) words=['','いちっ！','にっ！','来るぞ、３！'][until]
+    else {
+      if(until===9 && scriptIndex%6) scriptIndex+=6-scriptIndex%6
+      words=(en?englishLines:lines)[scriptIndex++%lines.length]
+    }
+    if(!talking && ms-lastTap>750) say(words,newYear||until<=3||whole<=10)
+    const monthly=nights===1?'今日が最後！ 次の午前０時で今年は終了。':
+      nights<=31?'あと'+nights+'回寝たら、今年はもう帰ってこない。':
+      '今年の残りは、あと'+Math.floor(whole/86400)+'日と'+Math.floor(whole%86400/3600)+'時間ほど。'
+    const facts=en?[
+      format(spent)+' seconds of this year already gone.',
+      nights===1?'Last day! It all ends at midnight.':nights+' more sleeps until the new year.',
+      'An hour of hesitation costs 3,600 seconds.',
+      (whole%60+1)+'s until the next minute.',
+      'Just '+format(Math.floor(whole/60))+' full minutes left this year.',
+      'Putting it off a day costs 86,400 seconds.'
+    ]:[
+      '今年はもう '+format(spent)+' 秒も消えた。',monthly,
+      '今から１時間迷うと、さらに3,600秒消える。',
+      '次の１分が終わるまで、あと '+(whole%60+1)+' 秒！',
+      '今年の残りは、１分ずつ使ってもあと '+format(Math.floor(whole/60))+' 回。',
+      '１日先延ばしにするたび、86,400秒が消える。'
+    ]
+    $('#message').textContent=en && newYear?'New year! The next countdown has begun.':
+      en && whole<60?'Final minute! '+whole+'s left!':newYear?'新年スタート！ もう次のカウントダウンが始まった。':
+      whole<60?'今年最後の１分！ 残り '+whole+' 秒台！':facts[Math.floor(Math.max(0,ms-started)/3000)%facts.length]
+  }
+  const units=[...document.querySelectorAll('.unit')].map((node,index)=>({
+    node, value:node.querySelector('strong'), gauge:node.querySelector('i'),
+    tag:node.querySelector('em'), step:[60,3600,86400][index],
+    label:['分','時間','日'][index], until:0
+  }))
+  function updateUnits(whole,ms){
+    units.forEach((unit,index)=>{
+      const {node,value,gauge,tag,step,label}=unit
+      const count=Math.floor(whole/step)
+      value.textContent=format(count)
+      if(en && index===2) value.nextSibling.textContent=count===1?'day':'days'
+      gauge.style.transform='scaleX('+((whole%step+1)/step)+')'
+      if(document.hidden || previous===undefined || previous-whole!==1) return
+      if(Math.floor(previous/step)===count) return
+      const milestone=count>0 && count%10===0
+      const duration=1900+index*850+(milestone?900:0)
+      const short=['min','hr','day'][index]
+      tag.textContent=en?(count===0?'Under 1 '+short+'!':milestone?format(count)+' '+short+(index===2?'s':'')+' left!':'1 '+short+' gone!'):count===0?'１'+label+'を切った！':milestone?'あと'+format(count)+label+'！':
+        ['１分消滅！','１時間消滅！','１日消滅！'][index]
+      unit.until=ms+duration
+      node.classList.add('hit')
+      if(sound) tick(.12+index*.19,850+index*650)
+      if(reduced.matches) return
+      const moves=[
+        ['translateY(-60%)','translateY(20%)','translateY(-10%)','none'],
+        ['rotate(-22deg)','rotate(18deg)','rotate(-10deg)','none'],
+        ['perspective(300px) rotateX(-95deg)','perspective(300px) rotateX(32deg)','none']
+      ]
+      value.animate(moves[index].map(transform=>({transform})),{duration:700+index*330,iterations:milestone?2:1})
+      tag.animate([{scale:'0.3'},{scale:'1.12'},{scale:'1'}],350)
+      const rect=node.getBoundingClientRect()
+      for(let j=0;j<10+index*6;j++){
+        const shard=document.createElement('span')
+        shard.setAttribute('aria-hidden','true')
+        shard.textContent=['−1','◷','▤'][index]
+        shard.style.cssText='position:fixed;pointer-events:none;z-index:4;font:bold 19px Arial;color:'+(j%2?red:ink)+';left:'+(rect.left+rect.width/2)+'px;top:'+rect.top+'px'
+        document.body.append(shard)
+        const angle=(j*2.4),x=Math.cos(angle)*rect.width*.42,y=-(45+Math.random()*85)
+        shard.animate([
+          {opacity:0,transform:'scale(.4)'},
+          {opacity:1,transform:'translate('+x+'px,'+y+'px) rotate('+j*30+'deg)',offset:.45},
+          {opacity:0,transform:'translate('+x*1.5+'px,30px) rotate('+j*60+'deg)'}
+        ],1000+index*430+j*25).onfinish=()=>shard.remove()
+      }
+    })
+  }
+  function frame(){
+    const ms=Date.now(), date=new Date(ms)
+    if(year!==date.getFullYear()){
+      if(year!==undefined){
+        burst=ms
+        trigger(4,ms,false)
+      }
+      year=date.getFullYear()
+      start=+new Date(year,0,1)
+      end=+new Date(year+1,0,1)
+      $('#year').textContent=year
+    }
+    const left=end-ms, progress=100*(ms-start)/(end-start)
+    const whole=Math.floor(left/1000)
+    visit(ms,whole)
+    for(const unit of units){
+      if(unit.until && ms>=unit.until){
+        unit.node.classList.remove('hit')
+        unit.until=0
+      }
+    }
+    if(previous!==whole){
+      updateUnits(whole,ms)
+      if(previous!==undefined && !document.hidden && whole===previous-1) beat(whole,ms)
+      previous=whole
+      const value=format(whole)
+      $('#digits').textContent=value
+      $('#counter').setAttribute('aria-label',en?value+' seconds left':'残り約'+value+'秒')
+      $('time').textContent=date.toLocaleString('sv-SE').replaceAll('-','.')
+      const nights=Math.round((Date.UTC(year+1,0,1)-Date.UTC(year,date.getMonth(),date.getDate()))/86400000)
+      report(ms,whole,nights)
+    }
+    $('#fraction').textContent='.'+String(left%1000).padStart(3,'0')
+    $('#percent').textContent=progress.toFixed(7)+'%'
+    $('#bar').style.width=progress+'%'
+    $('b').textContent=format(Math.max(0,Math.floor((ms-started)/1000)))
+    draw(ms)
+    requestAnimationFrame(frame)
+  }
+  const englishScenes=[
+    ["Tortoise went home.","Where’s the finish!?","They packed it up.","I missed my race!?"],
+    ["Your watch is slow.","By how much!?","Stopped yesterday.","What DAY is it!?"],
+    ["Nice nap.","Five minutes, right?","It’s tomorrow.","Why let me sleep!?"],
+    ["Due today.","I’ve got till tonight!","It says noon.","I need my morning!"],
+    ["Shoelace is loose.","No time to tie it!","And the other one?","My shoe’s gone!"],
+    ["Last train’s gone.","I’ll catch it!","Next one’s at dawn.","Run all night!?"],
+    ["Your resolution?","Start early!","You said that before.","A year ago!?"],
+    ["End of the line?","Yep! Hurry!","Wrong line.","Two hours wasted!"],
+    ["Checked the time?","Just did!","Already out of date.","Check AGAIN!?"],
+    ["Out of breath?","Can I rest!?","Time won’t.","Neither can I!"],
+    ["Want a shortcut?","Which way!?","Just passed it.","No time to turn!"],
+    ["Alarm went off.","Five more minutes!","Twelfth time today.","An hour gone!?"],
+    ["One grain a second.","Plug the hole!","Too late.","Get a bucket!"],
+    ["Take the long way.","How many laps!?","That’s plenty.","Tell me sooner!"],
+    ["Time is money.","Where’s my change?","No refunds.","Not one second!?"],
+    ["Seconds in a day?","Uh, let me think!","Three gone already.","Thinking counts!?"],
+    ["I’m you yesterday.","What do you want?","Your homework.","Do it yesterday!"],
+    ["You lost this.","My time!?","Yesterday’s list.","Nothing’s done!"],
+    ["You ran last year.","I’m faster now!","Same view, though.","It’s a loop!?"],
+    ["Look behind you.","What’s coming!?","All those chores.","A whole herd!"],
+    ["You work too hard.","Should I stop?","Time won’t.","Am I fired!?"],
+    ["Thin second hand.","I run every day!","Getting nowhere.","Back at twelve!"],
+    ["Tomorrow’s plan?","Wake them at six!","They’ll hate you.","It’s my job!"],
+    ["Batteries left?","One’s enough!","It’s leaking.","Get a spare!"],
+    ["Every second counts.","How many left?","Long story.","Tell me later!"],
+    ["Time flies.","Where did it go?","Right past you.","Which way!?"],
+    ["Mark the time.","I do!","Too many marks.","Milliseconds!"],
+    ["Turn back the clock.","I’m in the past!","You’re just late.","Undo! Undo!"],
+    ["I died yesterday.","You say that daily.","Different ghost.","How many of you!?"],
+    ["You rang?","I forgot something!","No returns.","Let me ask first!"],
+    ["Hear yesterday?","What’s that sound?","Seven snoozes.","That’s me crying!"],
+    ["Fun yesterday?","It flew by!","Today’s faster.","Slow down!"],
+    ["Back to yesterday?","Sold out.","Tomorrow?","Fully booked."],
+    ["Any regrets?","Mountains.","Clear them up?","Maybe tomorrow."],
+    ["Where’s lost time?","Inside me.","Give it back?","I’m fading too."],
+    ["You look pale.","Since yesterday.","Worse tomorrow.","Another shift?"],
+    ["A coin for the cat.","I’ll take it.","Costs a second.","I’m broke."],
+    ["Dawn always comes.","Less sleep.","Think positive.","Positively tired."],
+    ["Little things add up.","So do chores.","One at a time.","Avalanche."],
+    ["Plan on day one.","Slept through it.","Start today.","Still sleepy."]
+  ]
+  const englishGuests=[
+    ['Professor Hourglass',['Flip the sand.|Not time.','Ignore a grain,|lose a year.','Waiting for tomorrow|costs you today.','Use time.|Don’t just count it.','A year is built|one now at a time.']],
+    ['Frantic Rabbit',['I can’t outrun|the second hand!','What if I oversleep!?|I can’t sleep!','Tortoise is done!?|I’m still here!','Hurry! Hurry!|Wait, why!?','Every time I look,|there’s less!']],
+    ['Yesterday’s Ghost',['Yesterday I said|tomorrow too.','Regret always|arrives late.','Lost seconds|had dreams too.','I haunt the grave|of “later”.','Today you can save|tomorrow’s you.']],
+    ['Gloomy Cat',['Blank calendar.|Bleak future.','Same excuse|next year, I bet.','Deadlines never|run late.','Asleep or awake,|less time.','Nine lives.|One shot at this year.']]
+  ]
+  const englishLines=[
+    'Already!?','Give it back!','Gone again!','Too fast!','Someone grab','that second hand!',
+    'Your goals?','Still thinking?','Meanwhile…','Another one!','No undo!','Move it!',
+    'Stop ticking!','It won’t stop!','Brakes!','Downhill!','I’m rolling!','Stop me!',
+    'When’s later?','Busy tomorrow!','Still time!','Pick one thing!','Start small!','Go!',
+    'Breathe in!','Breathe out!','Two seconds!','Just breathing!?','Deep breath…','More gone!',
+    'Catch it!','Too fast!','My feet!','Go without me!','Wait!','Take me too!'
+  ]
+  function localize(){
+    document.documentElement.lang=en?'en':'ja'
+    document.title=$('#title').textContent=en?'Seconds Left This Year':'今年、あと何秒？'
+    $('#lang').textContent=en?'日本語':'English'
+    $('#lang').lang=en?'ja':'en'
+    $('#unit').textContent=en?'s':'秒'
+    $('#loss').textContent=en?'−1s':'−1秒'
+    $('h1').lastChild.textContent=en?' ends in':'年、爆発まであと'
+    $('.row span').textContent=en?'Year elapsed':'今年の消化率'
+    $('footer div').firstChild.textContent=en?'Already ':'開いてから、もう '
+    $('footer div').lastChild.textContent=en?' seconds gone since you arrived.':' 秒消えた。'
+    $('#units').setAttribute('aria-label',en?'Time left this year':'年末までの残り時間を単位別に表示')
+    stage.setAttribute('aria-label',en?'Tap the bomb five times to detonate':'爆弾をつつく。5連打で大爆発')
+    units.forEach(({node,label,tag},i)=>{
+      node.firstChild.textContent=en?'': '残り'
+      node.querySelector('strong').nextSibling.textContent=en?['min','hr','days'][i]:label
+      tag.textContent=''
+      node.classList.remove('hit')
+    })
+    hint.textContent=en?'Tap 5× to blow up!':'5連打で爆発！'
+    $('#alarm').textContent=''
+    lastTap=-Infinity
+    guestTurn=-1
+    previous=undefined
+  }
+  let en=false
+  try{en=localStorage.getItem('year-panic-language')==='en'}catch{}
+  $('#lang').onclick=()=>{
+    en=!en
+    try{localStorage.setItem('year-panic-language',en?'en':'ja')}catch{}
+    localize()
+  }
+  localize()
+  frame()
+})()
+</script>
+</html>
