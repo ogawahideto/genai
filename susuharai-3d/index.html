@@ -11,7 +11,7 @@ canvas,main{position:fixed;inset:0;width:100%;height:100%}
 main{pointer-events:none;background:linear-gradient(#100b08bc,transparent 22%,transparent 75%,#100a06d9);text-shadow:0 2px 5px #160e07}
 header,footer,nav,.brand,.stats{display:flex;align-items:center;gap:16px}
 header,footer{position:absolute;width:100%;padding:3vh 4vw;justify-content:space-between}
-footer{bottom:0}
+footer{bottom:0;padding-block:1.3vh}
 h1{font-size:clamp(23px,3vw,44px);font-weight:500;letter-spacing:.17em;margin:0}
 b{background:#a53622;border:1px solid #f9cda688;padding:5px 7px;writing-mode:vertical-rl;font-size:13px;letter-spacing:.15em}
 small{font-size:12px;letter-spacing:.15em}
@@ -24,7 +24,7 @@ nav button{font-size:22px;width:46px;height:46px;padding:0}
 #place{min-width:110px;letter-spacing:.13em}
 #dots{display:flex;gap:5px;margin-top:7px}
 i{height:4px;flex:1;background:#fff4}
-#tip{position:absolute;bottom:14%;width:100%;text-align:center;font-size:14px;letter-spacing:.12em}
+#tip{position:absolute;top:calc(3vh + 66px);width:100%;text-align:center;font-size:14px;letter-spacing:.12em}
 #tip span{padding:9px 18px;background:#1e110cc9;border-radius:20px}
 dialog{background:#231a13f5;color:inherit;text-align:center;border:1px solid #d8b889;padding:36px;line-height:2}
 dialog::backdrop{background:#160c0766}
@@ -38,28 +38,42 @@ dialog::backdrop{background:#160c0766}
 #gate.open span{opacity:0}
 @media(max-width:700px){.stats,.brand,nav{gap:6px}strong{font-size:24px}header small,footer small{display:none}footer{justify-content:center}footer>button{position:absolute;right:3%;padding:8px}nav{position:static;transform:none}#tip{font-size:12px}}
 #stage{font-size:14px;letter-spacing:.08em}
+#plan{position:absolute;top:calc(3vh + 56px);left:4vw}
+#layout{padding:16px;max-width:95vw}
+#layout p{max-width:26em;text-align:left;margin:12px auto}
+#layout canvas[hidden]{display:none}
+#plan{font-size:12px;padding:7px 12px}
+#layout canvas{position:static;width:min(80vw,92vh,780px);height:auto;display:block;margin:8px auto}
 #force{position:absolute;top:calc(3vh + 60px);right:4vw;font:13px sans-serif;background:#160e09aa;padding:7px 12px;border-radius:5px}
-#force i{display:inline-block;width:86px;margin-left:8px;vertical-align:middle;background:linear-gradient(90deg,#bbd5a0 70%,#ff7657 70%)}
+#force i{display:inline-block;width:86px;margin-left:8px;vertical-align:middle;background:linear-gradient(90deg,#bbd5a0 55%,#ffc469 55% 70%,#ff7657 70%)}
 #force em{display:block;width:3px;height:12px;background:white;transform:translateY(-4px)}
+#force.danger{background:#862c20}
+#damage{margin-top:7px;font-size:12px;text-align:right;letter-spacing:.08em}
+#warning{position:absolute;top:38%;left:50%;transform:translateX(-50%);background:#792311ef;border:1px solid #ffc789;padding:10px 16px;text-align:center;border-radius:6px;width:max-content;max-width:90%;font-size:14px}
 #again{background:#933922}
 #restart{margin-left:10px}
 #tip{pointer-events:none}
 #hand:active+main #tip{display:none}
 @media(max-width:380px){.brand b{display:none}#tip span{font-size:10px}}
-@media(max-width:700px){#stage{font-size:12px}#force{top:calc(3vh + 40px)}#tip{letter-spacing:0}#tip span{padding:8px}}
+@media(max-width:700px){#stage{font-size:12px}#force{top:calc(3vh + 40px)}#tip{letter-spacing:0;top:calc(3vh + 104px)}#tip span{padding:8px}}
 </style>
 <canvas id="room"></canvas><canvas id="hand" aria-label="ドラッグで煤を払う"></canvas>
 <main>
 <header><div class="brand"><b>師走</b><h1>煤払い</h1><span id="stage"></span></div>
 <div class="stats"><small>清掃率</small><strong id="rate">0%</strong> ｜ <time>00:00</time></div></header>
-<div id="force" hidden>振りの強さ<i><em></em></i></div>
-<div id="tip"><span>ドラッグで煤を払い、左右の矢印で見回す</span></div>
+<button id="plan" hidden>茶室の間取り</button>
+<div id="force">振りの強さ<i><em></em></i><div id="damage">壁の傷　0 / 3</div></div>
+<div id="warning" role="alert" hidden></div>
+<div id="tip"><span>ゆっくりドラッグ　壁に傷が3か所で失敗</span></div>
 <footer><small>全四面　／　各面 95% で完了</small>
 <nav><button id="prev" aria-label="左を向く">‹</button><div><div id="place"></div><div id="dots"></div></div><button id="next" aria-label="右を向く">›</button></nav>
 <button id="sound">音 入</button></footer>
 </main>
 <button id="gate" hidden><span>蔵の奥に隠し扉を発見<br>月の印を押して開く</span></button>
 <dialog><h1></h1><p></p><button id="again"></button><button id="restart">最初から</button></dialog>
+<dialog id="layout"><small>建物のモチーフ</small><h2></h2><p></p>
+<canvas width="1250" height="600"></canvas>
+<form method="dialog"><button>掃除に戻る</button></form></dialog>
 <script>
 (() => {
   'use strict';
@@ -196,7 +210,7 @@ dialog::backdrop{background:#160c0766}
     precision highp float;
     varying vec2 uv;
     varying vec3 point;
-    uniform sampler2D base,dust;
+    uniform sampler2D base,dust,scuffs;
     uniform vec2 dir;
     uniform float light;
     void main(){
@@ -208,12 +222,15 @@ dialog::backdrop{background:#160c0766}
       float edge=max(abs(point.x),abs(point.z));
       float ao=1.-.44*pow(min(1.,edge*abs(point.y)*1.5),7.);
       col=mix(col,vec3(.045,.039,.036),a)*light*ao;
+      vec4 mark=texture2D(scuffs,v);
+      col=mix(col,mark.rgb,mark.a);
       gl_FragColor=vec4(col,1.);
     }`);
   gl.linkProgram(program);gl.useProgram(program);
   gl.enable(gl.DEPTH_TEST);
   const uniform=name=>gl.getUniformLocation(program,name);
   gl.uniform1i(uniform('dust'),1);
+  gl.uniform1i(uniform('scuffs'),2);
   function upload(t,c){
     gl.bindTexture(gl.TEXTURE_2D,t);
     gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA,gl.RGBA,gl.UNSIGNED_BYTE,c.canvas);
@@ -227,34 +244,139 @@ dialog::backdrop{background:#160c0766}
   }
   const empty=texture(surface(1,1)), plank=texture(wood);
   const rooms=[
-    {name:'広間',limit:Infinity,light:1,goal:95},
-    {name:'茶室',limit:650,light:.9,goal:97,hint:'振りの強さが赤いときに花瓶を叩くと壊れます。'},
-    {name:'奥座敷',limit:460,light:.78,goal:99,hint:'花瓶はさらに割れやすく、両隅にも棚があります。'},
-    {name:'雪見の間',limit:430,light:1,goal:99,hint:'雪明かりの中、段違いの棚の間を縫って払いましょう。'},
-    {name:'蔵',limit:400,light:.87,goal:99,hint:'上下に並ぶ棚の隙間に煤が残ります。短い振りで丁寧に。'},
-    {name:'月影の間',limit:380,light:1,goal:99}
+    {name:'広間',limit:850,light:1,goal:95},
+    {name:'茶室',limit:650,light:1,goal:97,hint:'釜の湯気が上がる点前座です。棚の茶器や畳の上の道具はそっと払いましょう。'},
+    {name:'奥座敷',limit:460,light:.78,goal:99,hint:'文机の水滴や筆筒、盆に載せた茶器のそばではゆっくり払いましょう。'},
+    {name:'雪見の間',limit:430,light:1,goal:99,hint:'窓下の香炉やおりんに気をつけて、雪景色を楽しみましょう。'},
+    {name:'蔵',limit:400,light:.87,goal:99,hint:'荷が天井近くまで積まれています。箱の隙間では短く振り、壺や巻物に注意しましょう。'},
+    {name:'月影の間',limit:380,light:1,goal:99,scratchDistance:22}
   ];
   const secret=rooms.length-1;
-  // Each pair locates a vase at the centre of its shelf.
-  const layouts=[
-    [],[[64,197]],[[64,197],[320,201],[192,167]],
-    [[47,193],[142,115],[242,194],[337,114]],
-    [[52,97],[52,203],[192,165],[332,97],[332,203]],
-    [[45,119],[110,204],[160,101],[224,204],[277,101],[339,203]]
+  const landmarks=[
+    ['二条城・二の丸御殿','大広間の障壁画を手がかりに、金地の襖をまたぐ松を描きました。煤を払うと、枝の先の細い葉まで見えてきます。'],
+    ['表千家・不審菴','横長の平三畳台目の席。点前座の中柱に沿って二重の仕付棚を設け、冬の炉には鉄釜を掛けました。下の棚にある黒い蓋物は薄茶を入れる棗（なつめ）です。'],
+    ['桂離宮・松琴亭','藍と白を交互に並べた石畳模様の襖が特徴です。ここでは、向かい合う二面にこの意匠を取り入れました。'],
+    ['源光庵','丸い「悟りの窓」と四角い「迷いの窓」。同じ雪景色を二つの形で切り取った、冬の座敷に仕立てました。'],
+    ['正倉院・正倉','北倉と南倉は、断面が三角形の材を積み上げた校倉造です。ゲームでは外壁の凹凸を室内に取り入れました。'],
+    ['金閣・究竟頂','金閣の三層に見られる花頭窓と金箔をもとに、夜の山並みと月を望む架空の一室を作りました。']
   ];
-  let level=0,broken=null;
+  // Each item has a horizontal centre and optional baseline. Stack from
+  // the back forward, keeping the path to the storehouse doors clear.
+  const storehouse=[
+    [
+      ['rope',60,73],['mats',264,263],
+      ['chest',66,260],['crate',65,200],['crate',70,160],['scrolls',68,120],
+      ['chest',318,260],['chest',315,200],['bale',316,140],['basket',312,99],
+      ['bale',127,272],['cloth',126,231],['jar',263,274],['jar',43],['basket',342]
+    ],[
+      ['rope',326,108],['ladder',185,261],['chest',67,260],['chest',67,200],['crate',63,140],
+      ['crate',65,100],['cloth',61,60],['chest',315,260],['crate',320,200],
+      ['scrolls',317,160],['bale',211,268],['bale',213,227],['basket',209,186],
+      ['jar',119,272],['crate',49],['scrolls',49,240],['jar',341],['basket',273]
+    ],[
+      ['mats',27,261],['rope',114,86],['chest',69,260],['bale',80,200],['jar',78,159],
+      ['chest',319,260],['crate',313,200],['crate',318,160],['crate',313,120],['scrolls',314,80],
+      ['basket',41,278],['crate',127,275],['cloth',121,235],['jar',250,278],['bale',335]
+    ],[
+      ['rope',47,96],['mats',242,260],['chest',64,260],['chest',63,200],['scrolls',62,140],
+      ['chest',177,260],['crate',174,200],['bale',170,160],['basket',165,119],
+      ['chest',309,260],['chest',310,200],['crate',315,140],['cloth',316,100],
+      ['jar',245,272],['crate',335],['scrolls',334,240],['bale',61,277],['jar',137],['basket',197]
+    ]
+  ];
+  const layouts=[
+    [[['seat',192]],[],[['seat',110]],[]],
+    [[['flower',321,229]],[],[],[
+      ['shelf',103,144],['incenseBox',107,83],['caddy',106,124],
+      ['hearth',195,278],['mizusashi',70,264],['bowl',119,279]
+    ]],
+    [[['desk',120],['lamp',315]],[['lamp',65],['brushes',282]],[['desk',260]],[['teaTray',124]]],
+    [[['incense',191]],[['lamp',26],['bell',280]],[['bell',108]],[['incense',190],['lamp',357]]],
+    storehouse,
+    [[['lotus',54],['altar',192],['lotus',330]],[['lotus',59],['bell',308]],[['altar',190],['lotus',326]],[['bell',71],['lotus',325]]]
+  ];
+  const maxDamage=3;
+  let level=0,broken=null,damage=0,hardDistance=0,warningTimer;
+  function gold(c){
+    const g=c.createLinearGradient(0,0,300,256);
+    ['#875019','#e4b756','#ffe39a','#bc8331','#f9ce70'].forEach((v,i)=>g.addColorStop(i/4,v));
+    rect(c,g,0,0,384,256);
+    for(let y=0;y<256;y+=16)for(let x=0;x<384;x+=16){
+      rect(c,rand()<.5?'#fff4c217':'#60320a11',x,y,15.7,15.7);
+    }
+  }
+  function pine(c,k){
+    gold(c);
+    c.save();
+    if(k){c.translate(384,0);c.scale(-1,1)}
+    const trunk=new Path2D('M34 237 Q91 167 71 116 Q63 84 43 42 L65 42 Q86 101 120 112 C169 123 193 84 235 93 Q202 98 177 117 Q146 138 114 134 Q119 194 92 235 Z');
+    c.fillStyle='#544028';c.fill(trunk);c.strokeStyle='#291d12';c.stroke(trunk);
+    c.save();c.clip(trunk);
+    for(let j=0;j<1700;j++){
+      c.fillStyle=rand()<.5?'#d2a75b55':'#15170988';
+      c.beginPath();c.ellipse(rand()*220+30,rand()*200+40,1+rand()*2,2+rand()*5,rand()-.5,0,tau);c.fill();
+    }
+    c.restore();
+    for(const [x,y,r] of [[46,69,33],[114,79,43],[196,65,36],[264,91,51],[327,118,32],[174,154,39],[226,174,34],[57,140,30]]){
+      c.strokeStyle='#46301b';c.lineWidth=3;c.beginPath();c.moveTo(96,121);
+      c.quadraticCurveTo(x-32,y+28,x,y);c.stroke();
+      for(let j=0;j<25;j++){
+        const a=x+(rand()-rand())*r,b=y+rand()*r*.44;
+        c.fillStyle=['#1e3128','#374831','#4b5836'][j%3];
+        c.beginPath();c.ellipse(a,b,15,8,0,Math.PI,2*Math.PI);c.fill();
+        c.lineWidth=.32;c.strokeStyle='#a3a362';
+        for(let t=0;t<24;t++){
+          c.beginPath();c.moveTo(a,b);c.lineTo(a+16*Math.cos(t*.135),b-9*Math.sin(t*.135));c.stroke();
+        }
+      }
+    }
+    c.restore();
+  }
+  function panels(c,k){
+    if(!level)pine(c,k);
+    else for(let i=0;i<8;i++)for(let j=0;j<6;j++){
+      rect(c,(i+j+k/2)%2?'#284565':'#e8ddbd',48*i,48*j,48,48);
+    }
+    for(let i=0;i<=4;i++){
+      const x=i*96;
+      rect(c,'#231a11',x-1,0,2,256);
+      if(i<4){
+        c.fillStyle='#2b2016';c.beginPath();c.arc(x+(i%2?9:87),166,4,0,tau);c.fill();
+        c.strokeStyle='#a57b44';c.lineWidth=.8;c.stroke();
+      }
+    }
+    for(const y of [0,230])timber(c,0,y,384,26,.55);
+  }
+  function windowOpenings(night){
+    const windows=new Path2D();
+    if(night){
+      windows.moveTo(192,30);
+      windows.bezierCurveTo(160,69,88,39,88,101);
+      windows.lineTo(88,213);windows.lineTo(296,213);windows.lineTo(296,101);
+      windows.bezierCurveTo(296,39,224,69,192,30);windows.closePath();
+    }else{
+      windows.arc(105,130,72,0,tau);
+      windows.rect(203,58,144,144);
+    }
+    return windows;
+  }
   function scenery(k){
     const c=surface(1152,768);
     c.scale(3,3);
     rect(c,'#382214',0,0,384,256);
-    if(level===4){
-      for(let i=0;i<16;i++)timber(c,i*24,0,24,256,.45+rand()*.3);
-      for(const y of [29,78,215]){
-        timber(c,0,y,384,12,.5);
-        for(let x=18;x<384;x+=38){
-          rect(c,'#241f1b',x,y,8,12);
-          rect(c,'#af864c',x+3,y+4,2,2);
-        }
+    if(level===0||level===2){
+      panels(c,k);
+    }else if(level===4){
+      for(let y=0;y<256;y+=16){
+        timber(c,0,y,384,8,.12);
+        timber(c,0,y+8,384,8,.59);
+        rect(c,'#f6cd8655',0,y+7,384,1);
+      }
+      if(k%2===0){
+        for(let i=0;i<8;i++)timber(c,128+i*16,42,16,191,.39);
+        for(const y of [43,131,222])timber(c,123,y,138,10,.62);
+        for(const x of [177,194])rect(c,'#23211a',x,126,13,20);
+        rect(c,'#b98a50',179,134,26,4);
       }
       // A crescent on the storehouse doors foreshadows the hidden room.
       c.fillStyle='#dfb76c';c.font='32px serif';
@@ -269,7 +391,7 @@ dialog::backdrop{background:#160c0766}
         const r=rand()*(night?.75:1.7);
         rect(c,'#ffffffaf',rand()*384,rand()*211,r,r);
       }
-      const mx=[212,93,254,157][k];
+      const mx=night?[212,144,240,157][k]:[105,263,119,245][k];
       haze(c,mx,101,73,night?'#ffcd717a':'#ffffffaa');
       c.fillStyle=night?'#ffdf92':'#fffbec';
       c.beginPath();c.arc(mx,101,night?22:13,0,tau);c.fill();
@@ -283,8 +405,15 @@ dialog::backdrop{background:#160c0766}
         c.fillStyle=(night?['#84643b','#564133','#282138','#141428']:['#dce6eb','#a5bccc','#738da3','#344b5c'])[j];
         c.fill();c.strokeStyle=night?'#ffcf74':'#fff';c.lineWidth=night?.7:3;c.stroke();
       }
-      for(let x=0;x<=384;x+=night?96:32)timber(c,x-2,0,4,256,.62);
-      if(!night)for(const y of [81,151,214])timber(c,0,y,384,4,.58);
+      const windows=windowOpenings(night);
+      c.save();
+      const surround=new Path2D(windows);
+      surround.rect(0,0,384,256);c.clip(surround,'evenodd');
+      if(night)gold(c);else rect(c,'#b7a280',0,0,384,256);
+      c.restore();
+      c.lineWidth=7;c.strokeStyle='#382312';c.stroke(windows);
+      c.lineWidth=1;c.strokeStyle=night?'#ffdc81':'#86572f';c.stroke(windows);
+      if(!night)for(const x of [232,261,290,319])rect(c,'#503321',x,60,2,141);
       for(const y of [0,224])timber(c,0,y,384,32,.58);
       if(night)for(const y of [32,223])rect(c,'#edbd6a',0,y,384,1);
     }
@@ -292,10 +421,112 @@ dialog::backdrop{background:#160c0766}
     grain(c,14);
     return c;
   }
+  // 平三畳台目 https://www.omotesenke.jp/list4/list4-3/list4-3-4/
+  function teaFloor(){
+    const c=surface(1250,600);
+    timber(c,0,0,50,600,.4);
+    timber(c,50,0,300,150,.36);
+    for(const [a,b,w,h] of [[0,.5,1,1.5],[1,0,2,1],[1,1,2,1],[3,0,1,2]]){
+      c.save();c.translate(50+a*300,b*300);
+      if(w<h){c.translate(300,0);c.rotate(Math.PI/2)}
+      const length=300*Math.max(w,h);
+      for(let i=0;i<length;i++)rect(c,i%4?'#bfaa70':'#958252',i,0,1,300);
+      for(const y of [0,290])rect(c,'#33392b',0,y,length,10);
+      c.restore();
+    }
+    c.save();c.translate(50,-140);
+    rect(c,'#291d16',300,300,140,140);
+    rect(c,'#a39075',311,311,118,118);
+    rect(c,'#211f1a',319,319,102,102);
+    haze(c,370,370,49,'#d45a22');
+    for(let i=0;i<5;i++)rect(c,'#28201e',330+i*16,347+rand()*20,12,47);
+    c.restore();
+    grain(c,18);
+    const m=$('#layout canvas').getContext('2d');
+    m.drawImage(c.canvas,0,0);
+    m.font='bold 36px serif';m.textAlign='center';
+    rect(m,'#62432b',335,0,20,300);
+    m.fillStyle='#39200e';m.beginPath();m.arc(345,300,21,0,tau);m.fill();
+    for(const [label,x,y] of [['床の間',950,49],['給仕口',522,49],['点前座',196,432],['炉',420,242],
+      ['茶道口',187,52],['中柱',418,354],['袖壁',345,125],['躙口',1070,562],['客座',995,295],['連子窓',1162,175],['下地窓',551,562]]){
+      const w=m.measureText(label).width+24;
+      rect(m,'#25170bea',x-w/2,y-40,w,56);m.fillStyle='#fff4d1';m.fillText(label,x,y);
+    }
+    return texture(c);
+  }
+  function teaWall(k){
+    const c=surface(1536,1024);
+    c.scale(4,4);
+    const wash=c.createLinearGradient(0,0,0,256);
+    wash.addColorStop(0,'#402f20');wash.addColorStop(.54,'#b3996f');wash.addColorStop(1,'#826346');
+    rect(c,wash,0,0,384,256);
+    for(let i=0;i<750;i++)haze(c,rand()*384,rand()*256,rand()*29,'#3b281110');
+    rect(c,'#544739',0,198,384,58);
+    function frame(x,y,w,h){
+      for(const a of [x-4,x+w])timber(c,a,y-4,4,h+8,.5);
+      for(const b of [y-4,y+h])timber(c,x,b,w,4,.5);
+    }
+    function windowAt(x,y,w,h){
+      haze(c,x+w/2,y+h/2,w,'#ffe5aaab');
+      rect(c,'#fff1cf',x,y,w,h);
+      for(let a=x+9;a<x+w;a+=12)rect(c,'#695437',a,y,1.6,h);
+      for(let b=y+11;b<y+h;b+=17)rect(c,'#473627',x,b,w,1.7);
+      frame(x,y,w,h);
+    }
+    if(k===0){
+      // Recessed alcove, round post, hanging scroll and raised sill.
+      rect(c,'#473626',128,24,246,207);
+      rect(c,'#917451',145,44,212,170);
+      haze(c,266,167,145,'#f8dca0a6');
+      c.fillStyle='#ac8f5e';c.fill(new Path2D('M145 214 H357 L374 231 H128 Z'));
+      timber(c,124,231,252,10,.54);
+      timber(c,122,17,254,17,.43);
+      const post=c.createLinearGradient(116,0,132,0);
+      ['#241a10','#825132','#bb8956','#372017'].forEach((v,i)=>post.addColorStop(i/3,v));
+      rect(c,post,116,0,16,256);
+      c.shadowColor='#190c08aa';c.shadowBlur=16;
+      rect(c,'#44472e',224,58,54,136);c.shadowBlur=0;
+      rect(c,'#d9c799',228,76,46,97);
+      c.fillStyle='#261e18';c.font='29px "Yu Mincho",serif';c.textAlign='center';
+      c.fillText('無',251,118);c.fillText('心',251,151);
+      rect(c,'#952e1e',233,158,5,6);rect(c,'#23150e',220,193,62,3);
+      rect(c,'#c6b693',20,80,84,172);frame(20,80,84,172);
+      rect(c,'#594736',20,205,84,47);
+      rect(c,'#3a2d20',91,158,4,14);
+    }else if(k===1){
+      rect(c,'#ffedc5',71,68,238,96);
+      for(let x=78;x<309;x+=9)timber(c,x,68,3,96,.48);
+      frame(71,68,238,96);
+    }else if(k===2){
+      windowAt(174,50,120,69);
+      for(let j=0;j<6;j++)timber(c,24+j*13,173,13,81,.47);
+      frame(24,173,78,81);
+      for(const y of [181,238])timber(c,24,y,78,6,.55);
+      rect(c,'#21190e',88,206,6,4);
+    }else{
+      // View across the host's mat toward the hinged door and daime partition.
+      timber(c,9,201,366,55,.5);
+      rect(c,'#c9b991',238,60,106,192);frame(238,60,106,192);
+      for(const y of [84,212])rect(c,'#2d2117',338,y,8,15);
+      c.fillStyle='#312518';c.beginPath();c.arc(252,157,4,0,tau);c.fill();
+      rect(c,'#917756',9,0,152,146);
+      timber(c,10,142,152,5,.21);
+      for(const x of [36,77,114,147])rect(c,'#47301c',x,142,2,5);
+      timber(c,155,0,12,256,.47);
+      for(let j=0;j<165;j++)rect(c,'#341d1277',155+rand()*11,rand()*256,.7,rand()*17);
+    }
+    for(const x of [0,375])timber(c,x,0,9,256,.57);
+    timber(c,0,0,384,13,.62);
+    grain(c,27);
+    return texture(c);
+  }
+  const teaNames=['床の間','客座','躙口','点前座'];
+  let tea;
   const names=['南面','西面','北面','東面'];
   const sides=names.map((name,i)=>{
     const mask=surface(384,256);
-    return {name,mask,t:texture(mask),wall:texture(wall(i)),decor:texture(surface(1,1)),pots:[],pct:0};
+    return {name,mask,t:texture(mask),wall:texture(i%2?wall(0):scenery(i)),decor:texture(surface(1,1)),
+      scuffs:surface(768,512),marks:texture(surface(1,1)),targets:[],pct:0};
   });
   const verts=[],faces=[];
   function quad(t,k,light,...points){
@@ -304,11 +535,12 @@ dialog::backdrop{background:#160c0766}
     points.forEach(([x,y,z],i)=>verts.push(b*x+a*z,y,b*z-a*x,i%2,i>>1));
   }
   const h=2/3;
-  quad(texture(floor),-4,.92,[-1,-h,1],[1,-h,1],[-1,-h,-1],[1,-h,-1]);
+  const floorTex=texture(floor);
+  quad(floorTex,-4,.92,[-1,-h,1],[1,-h,1],[-1,-h,-1],[1,-h,-1]);
   quad(texture(ceiling),-4,.68,[-1,h,1],[1,h,1],[-1,h,-1],[1,h,-1]);
   sides.forEach((s,k)=>{
     const z=.83;
-    quad(s.decor,k,1,[-z,h*z,z],[z,h*z,z],[-z,-h*z,z],[z,-h*z,z]);
+    quad(s.decor,k,1,[-z,h*z,z],[z,h*z,z],[-z,-h,z],[z,-h,z]);
     quad(s.wall,k,1,[-1,h,1],[1,h,1],[-1,-h,1],[1,-h,1]);
     for(const [y,d,z] of [[.61,.09,.89],[.39,.13,.91],[-.55,.06,.96]]){
       quad(plank,k,.79,[-1,y,z],[1,y,z],[-1,y-d,z],[1,y-d,z]);
@@ -327,14 +559,19 @@ dialog::backdrop{background:#160c0766}
   }
   let W,H,F,index=0,yaw=0,turn=null,dirty=true;
   function render(){
+    if(level===1&&!tea)tea={floor:teaFloor(),walls:sides.map((_,k)=>teaWall(k))};
     gl.clear(gl.COLOR_BUFFER_BIT|gl.DEPTH_BUFFER_BIT);
     gl.uniform2f(uniform('scale'),2*F/W,2*F/H);
     gl.uniform2f(uniform('rot'),Math.sin(yaw),Math.cos(yaw));
     for(const f of faces){
       const side=sides[f.k], decor=side?.decor===f.t;
-      const base=side?.wall===f.t&&level<3?sides[(f.k+level)%4].wall:f.t;
+      if(f.t===plank&&(level>=3||level===1||f.k%2===0))continue;
+      let base=f.t;
+      if(level===1&&f.t===floorTex)base=tea.floor;
+      if(side?.wall===f.t&&level===1)base=tea.walls[f.k];
       gl.activeTexture(gl.TEXTURE0);gl.bindTexture(gl.TEXTURE_2D,base);
       gl.activeTexture(gl.TEXTURE1);gl.bindTexture(gl.TEXTURE_2D,decor?empty:side?.t||empty);
+      gl.activeTexture(gl.TEXTURE2);gl.bindTexture(gl.TEXTURE_2D,decor?empty:side?.marks||empty);
       gl.uniform2f(uniform('dir'),f.a,f.b);
       gl.uniform1f(uniform('light'),decor?1:f.light*rooms[level].light);
       gl.drawArrays(gl.TRIANGLE_STRIP,f.start,4);
@@ -347,51 +584,382 @@ dialog::backdrop{background:#160c0766}
     for(let i=3;i<px.length;i+=4) sum+=px[i];
     return sum;
   }
-  // Furniture and brush hits share the wall's 384 x 256 coordinate system.
+  // The foreground plane meets the floor at projected y=282. Only the
+  // first 256 rows overlap the wall. Keep breakable silhouettes separately.
   function decorate(s){
-    const c=surface(1152,768);
-    c.scale(3,3);
-    for(const p of s.pots){
-      c.save();c.translate(p.x,p.y);
-      timber(c,-32,0,64,8,.45);
-      timber(c,-29,8,58,38,.32);
-      for(let j=0;j<2;j++){
-        timber(c,-26,10+j*17,52,15,.15);
-        rect(c,'#201710',-6,16+j*17,12,3);
-        rect(c,'#c29554',-5,16+j*17,10,1);
+    const layer=surface(1152,846);
+    layer.scale(3,3);
+    let c=layer;
+    s.targets=[];
+    const black='#201512',brass='#d2a457';
+    function oval(color,x,y,w,h,angle=0){
+      c.fillStyle=color;c.beginPath();c.ellipse(x,y,w,h,angle,0,tau);c.fill();
+    }
+    function glaze(w,colors){
+      const g=c.createLinearGradient(-w,0,w,0);
+      colors.forEach((v,i)=>g.addColorStop(i/(colors.length-1),v));
+      return g;
+    }
+    function bronze(w){
+      return glaze(w,['#301e10','#946534','#ffe29b','#ab7735','#522e15']);
+    }
+    function fragile(name,dy,draw,color=brass){
+      const y=base+dy;
+      if(broken&&broken.x===x&&broken.y===y){
+        for(let i=0;i<15;i++){
+          oval(i%2?color:black,rand()*36-18,dy-rand()*4,rand()*5,1,rand()*3);
+        }
+        return;
       }
-      haze(c,0,0,18,'#120a05dc');
-      const colors=p.blue?['#14283c','#6aa2bd','#e1f5ef','#377199','#132132']:
-        ['#432515','#c2753a','#ffd990','#a74b20','#411b0c'];
-      if(p===broken){
-        for(let j=0;j<18;j++){
-          const a=rand()*52-26;
-          c.fillStyle=colors[j%5];c.beginPath();c.moveTo(a,0);
-          c.lineTo(a+6,-rand()*12);c.lineTo(a+8,0);c.fill();
+      const item=surface(288,360);
+      c=item;c.scale(3,3);c.translate(48,116);
+      draw();
+      c=layer;
+      c.drawImage(item.canvas,-48,dy-116,96,120);
+      const mask=surface(96,120);
+      mask.drawImage(item.canvas,0,0,96,120);
+      s.targets.push({x,y,name,color,pixels:mask.getImageData(0,0,96,120).data});
+    }
+    function table(w,h){
+      for(const a of [-w+6,w-12]){
+        rect(c,black,a,-h,6,h);
+        rect(c,brass,a,-6,6,2);
+        rect(c,black,a-2,-3,10,3);
+      }
+      rect(c,'#42190e',-w+5,-h+3,2*w-10,8);
+      rect(c,black,-w,-h,w*2,6);
+      rect(c,'#9d4929',-w,-h,w*2,1.5);
+      rect(c,brass,-w,-h+4,w*2,.6);
+    }
+    function censer(){
+      for(const a of [-11,0,11])oval(black,a,-4,2,5);
+      oval(bronze(17),0,-15,17,12);
+      for(const a of [-17,17]){
+        c.lineWidth=2;c.strokeStyle='#a27a43';c.beginPath();
+        c.ellipse(a,-20,4,6,0,0,tau);c.stroke();
+      }
+      oval(black,0,-24,15,3);oval(bronze(13),0,-25,13,6);
+      for(let i=-9;i<=9;i+=3)oval(black,i,-26,1,1.4);
+      oval(brass,0,-33,3,3);
+    }
+    function teaTools(kind){
+      const lacquer=glaze(13,['#090706','#443532','#15100f','#080505','#38251b']);
+      if(kind==='shelf'){
+        // Both boards meet the central post. Slender hangers tie them into the wall.
+        for(const a of [-46,43])timber(c,a,-135,3,121,.45);
+        for(const y of [-61,-20]){
+          timber(c,-53,y,106,6,.36);
+          rect(c,'#e2b376',-53,y,106,1);
+          for(const a of [-47,43])rect(c,'#462818',a,y+6,5,5);
         }
+      }else if(kind==='incenseBox'){
+        fragile('香合',0,()=>{
+          rect(c,'#682116',-15,-10,30,9);
+          oval('#40150c',0,-1,15,2);
+          oval('#993d23',0,-10,15,3);
+          rect(c,brass,-15,-7,30,1);
+          for(let a=-10;a<=10;a+=5)oval('#ffd37d',a,-4,1.5,1,-.6);
+        },'#a5452c');
+      }else if(kind==='caddy'){
+        fragile('棗',0,()=>{
+          c.fillStyle=lacquer;
+          c.fill(new Path2D('M-7 0 Q-14 -2 -12 -22 Q-11 -29 0 -29 Q11 -29 12 -22 Q14 -2 7 0 Z'));
+          rect(c,'#bd9857',-12,-18,24,.7);
+          c.strokeStyle=brass;c.lineWidth=.8;
+          c.stroke(new Path2D('M-10 -4 Q-6 -12 10 -14'));
+          for(let j=0;j<6;j++)oval(brass,j*3-7,j%2?-9-j:-6-j,2.3,.85,j%2?.7:-.7);
+        },'#633325');
+      }else if(kind==='mizusashi'){
+        fragile('水指',0,()=>{
+          const clay=glaze(25,['#362316','#a37546','#b88b5b','#765135','#34231a']);
+          c.fillStyle=clay;
+          c.fill(new Path2D('M-20 -1 Q-26 -8 -24 -39 L-22 -46 H22 L24 -39 Q26 -8 20 -1 Q0 2 -20 -1'));
+          for(let j=0;j<110;j++)oval('#51321855',rand()*43-21,-5-rand()*33,.6,.35);
+          for(let j=0;j<3;j++)rect(c,'#4b271d',-24,-39+j*3,48,1);
+          oval(lacquer,0,-46,24,4);
+          rect(c,black,-4,-52,8,6);oval('#594539',0,-52,4,1);
+        },'#b48759');
+      }else if(kind==='bowl'){
+        fragile('黒茶碗',0,()=>{
+          oval(black,0,-2,10,3);
+          c.fillStyle=glaze(18,['#0b0a08','#504d43','#242222','#131111','#393026']);
+          c.fill(new Path2D('M-17 -20 Q-17 -1 0 -3 Q18 -1 17 -20 Z'));
+          oval('#b5aa8c',0,-20,17,4);oval('#1f1915',0,-20,16,3);
+          // The split bamboo whisk rests in the tea bowl.
+          rect(c,'#d5b375',-3,-47,6,16);
+          for(let i=-9;i<=9;i+=1.2){
+            c.strokeStyle='#e5c180';c.lineWidth=.7;c.beginPath();
+            c.moveTo(i*.34,-33);c.quadraticCurveTo(i,-29,i,-19);c.stroke();
+          }
+          rect(c,'#3e2e1b',-4,-34,8,2);
+        },'#484238');
       }else{
-        const glaze=c.createLinearGradient(-18,0,18,0);
-        colors.forEach((v,i)=>glaze.addColorStop(i/4,v));
-        c.fillStyle=glaze;
-        c.fill(new Path2D('M-9 0 C-29 -31 -6 -28 -7 -42 L-9 -46 H9 L7 -42 C6 -28 29 -31 9 0 Z'));
-        for(const y of [-45,-41,-29,-7,-4]) rect(c,'#edc278',-9,y,18,1);
-        c.fillStyle='#211711';c.beginPath();c.ellipse(0,-46,9,2,0,0,tau);c.fill();
-        for(let j=0;j<6;j++){
-          c.fillStyle='#fff4d6c9';c.beginPath();
-          c.ellipse(5+4*Math.cos(j*tau/6),-18+4*Math.sin(j*tau/6),3,1.6,j*tau/6,0,tau);c.fill();
+        // The sunken hearth is foreshortened toward the back of the mat.
+        c.fillStyle='#a77947';c.fill(new Path2D('M-42 0 L-34 -21 H34 L42 0 Z'));
+        c.fillStyle='#211b17';c.fill(new Path2D('M-37 -3 L-31 -19 H31 L37 -3 Z'));
+        oval('#a84e26',0,-10,28,6);
+        const iron=glaze(30,['#151515','#534e48','#312f2d','#161514','#393533']);
+        const body=new Path2D('M-21 -8 Q-43 -40 -13 -49 H13 Q43 -40 21 -8 Z');
+        c.fillStyle=iron;c.fill(body);
+        c.save();c.clip(body);
+        for(let j=0;j<850;j++)rect(c,j%2?'#f3deb520':'#08050155',rand()*62-31,-49+rand()*40,.8,.7);
+        c.restore();
+        for(const a of [-29,29]){
+          c.strokeStyle='#181613';c.lineWidth=2;c.beginPath();c.ellipse(a,-33,5,4,0,0,tau);c.stroke();
         }
+        rect(c,'#181817',-30,-23,60,1);
+        oval('#121310',0,-49,19,4);oval(bronze(19),0,-51,18,3);
+        oval('#402910',0,-55,4,3);oval(brass,0,-57,3,1);
+      }
+    }
+    let x,base;
+    for(const [kind,pos,baseline=280] of s.items){
+      x=pos;base=baseline;
+      c.save();c.translate(x,base);
+      const width={seat:68,desk:68,brushes:38,teaTray:48,chest:56,crate:44,altar:60,flower:15,caddy:13,incenseBox:16}[kind]||26;
+      if(kind!=='shelf'&&kind!=='rope')oval('#140c08a8',0,-1,width,2);
+      if(level===1&&kind!=='flower'){
+        teaTools(kind);
+      }else if(kind==='seat'){
+        oval('#3e1523',0,-5,65,7);
+        oval('#863747',0,-8,62,5);
+        for(let i=-50;i<=50;i+=10)oval('#c29869',i,-8,1.6,1);
+        for(const a of [-26,26]){
+          rect(c,black,a-2,-33,5,23);
+          rect(c,black,a-9,-14,20,4);
+          rect(c,brass,a-2,-19,5,2);
+        }
+        rect(c,black,-37,-40,74,9);
+        rect(c,'#74371b',-37,-39,74,2);
+        for(const a of [-37,37])oval(bronze(38),a,-36,3,5);
+      }else if(kind==='flower'){
+        if(broken){oval('#794631',0,-2,9,2);c.restore();continue;}
+        c.strokeStyle='#38412b';c.lineWidth=1.4;
+        c.stroke(new Path2D('M0 -25 Q-11 -45 4 -69 M-3 -45 Q3 -51 15 -53'));
+        for(const [a,b,r] of [[-8,-55,.6],[5,-50,-.5],[8,-64,.3]])oval('#344429',a,b,8,2.6,r);
+        for(let j=0;j<6;j++)oval('#f4e7cf',4+3*Math.cos(j),-69+3*Math.sin(j),3.2,3.2);
+        oval(brass,4,-69,1.6,1.6);
+        fragile('花入',0,()=>{
+          c.fillStyle=glaze(11,['#21160f','#70422a','#996a45','#462b1a','#1d120d']);
+          c.fill(new Path2D('M-6 0 C-18 -20 -4 -18 -5 -27 L-6 -30 H6 L5 -27 C4 -18 18 -20 6 0 Z'));
+          oval(black,0,-30,6,1);
+        },'#995f38');
+      }else if(kind==='desk'){
+        table(61,38);
+        for(let j=0;j<3;j++){
+          rect(c,['#343e42','#896132','#363f38'][j],-51,-44-j*6,38,6);
+          rect(c,'#e1c9a1',-49,-43-j*6,34,4);
+        }
+        rect(c,black,14,-42,35,4);
+        rect(c,'#976131',18,-45,34,2);
+        fragile('水滴（すいてき）',-38,()=>{
+          oval('#dae1dc',0,-7,11,7);oval('#345268',0,-13,4,2);
+          oval('#354f67',0,-6,3,3);oval('#dce1cf',10,-9,5,2,-.5);
+        },'#cde2e7');
+      }else if(kind==='brushes'){
+        // A small stationery chest with a blue-and-white porcelain brush pot.
+        timber(c,-34,-43,68,43,.5);
+        timber(c,-36,-47,72,5,.25);
+        for(const y of [-40,-21]){
+          timber(c,-31,y,62,17,.28);
+          rect(c,black,-7,y+5,14,5);
+          oval(brass,0,y+8,3,1.5);
+        }
+        fragile('筆筒',-47,()=>{
+          for(let j=-2;j<=2;j++){
+            c.save();c.translate(j*4,-22);c.rotate(j*.16);
+            const top=-35+Math.abs(j)*5;
+            rect(c,j%2?'#6d331c':'#d9a456',-1.5,top,3,-top);
+            rect(c,black,-1.5,top,3,5);
+            oval('#352315',0,top-5,2.5,6);
+            c.restore();
+          }
+          rect(c,glaze(13,['#56728b','#d7e4df','#f5f1dc','#7f9da2']),-13,-28,26,28);
+          for(const y of [-28,-25,-4,-2])rect(c,'#264664',-13,y,26,1);
+          c.strokeStyle='#27496a';c.lineWidth=1;
+          c.stroke(new Path2D('M-10 -5 Q-8 -16 9 -23'));
+          for(let j=0;j<5;j++)oval('#234765',j*4-8,-11-j*2,4,1.6,j%2?.5:-1.2);
+        },'#a7c2d3');
+      }else if(kind==='teaTray'){
+        table(46,23);
+        rect(c,'#762718',-43,-28,86,5);
+        rect(c,brass,-43,-28,86,1);
+        fragile('急須と湯呑',-28,()=>{
+          c.strokeStyle='#68331d';c.lineWidth=3;
+          c.beginPath();c.ellipse(-11,-23,12,15,0,Math.PI,2*Math.PI);c.stroke();
+          c.fillStyle='#a2542e';c.fill(new Path2D('M-24 -15 L-37 -25 L-33 -25 L-21 -22 L-20 -8 Z'));
+          oval(glaze(28,['#5d2719','#d77d4c','#76321e','#361b13']),-11,-12,17,13);
+          oval('#502312',-11,-24,12,2);oval('#c87941',-11,-25,11,2);
+          oval('#602e1b',-11,-28,3,2);
+          for(const a of [17,32]){
+            oval(black,a,-1,8,1.5);
+            rect(c,'#d1ded8',a-5,-15,10,13);
+            oval('#4e4930',a,-15,5,1.5);
+            rect(c,'#36577c',a-5,-6,10,2);
+          }
+        },'#b66539');
+      }else if(kind==='lamp'){
+        rect(c,black,-18,-8,36,8);
+        fragile('行灯',-8,()=>{
+          const light=c.createRadialGradient(0,-40,2,0,-40,41);
+          light.addColorStop(0,'#fff8c4');light.addColorStop(1,'#bd672b');
+          rect(c,light,-15,-77,30,76);
+          for(const a of [-16,12])rect(c,black,a,-81,4,81);
+          for(const b of [-80,-63,-20,-4])rect(c,black,-16,b,32,3);
+          for(let b=-59;b< -20;b+=4)rect(c,'#8a4f2725',-12,b,24,.6);
+        });
+      }else if(kind==='rope'){
+        // Loose coils over a wooden peg.
+        for(let i=0;i<6;i++){
+          c.beginPath();c.ellipse(i-3,-25,14+i*.7,20+i*.8,.15,0,tau);
+          c.strokeStyle='#3d210f';c.lineWidth=3;c.stroke();
+          c.strokeStyle='#c39555';c.lineWidth=2;c.stroke();
+          c.setLineDash([1,2]);c.strokeStyle='#efcf89';c.stroke();c.setLineDash([]);
+        }
+        rect(c,'#906131',-1,-51,11,9);
+        oval('#362012',4,-41,4,3);
+        c.beginPath();c.moveTo(18,-28);c.quadraticCurveTo(28,-17,24,8);
+        c.strokeStyle='#c69b5b';c.stroke();
+      }else if(kind==='mats'){
+        for(let j=0;j<3;j++){
+          c.save();c.translate(j*12-12,0);c.rotate((pos<100?.22:-.15)+j*.065);
+          const top=-142-j*13;
+          rect(c,glaze(8,['#402812','#b89657','#d7ba7e','#78502b']),-8,top,16,-top);
+          for(let i=top;i<0;i+=3)rect(c,'#50321866',-8,i,16,.6);
+          for(const y of [top+15,-56])rect(c,j===1?'#553125':'#3e3c28',-8,y,16,5);
+          oval('#cca76b',0,top,8,2);oval('#382515',0,top,4,1);
+          c.restore();
+        }
+      }else if(kind==='ladder'){
+        c.rotate(-.18);
+        for(let i=0;i<9;i++)timber(c,-18,-201+i*23,36,5,.08);
+        for(const a of [-21,15]){
+          timber(c,a,-220,6,220,.25);
+          for(let i=0;i<9;i++)oval('#301b11',a+3,-199+i*23,1,1);
+        }
+      }else if(kind==='crate'){
+        timber(c,-41,-38,82,38,.06);
+        rect(c,'#fae1a044',-41,-38,82,38);
+        timber(c,-43,-40,86,6,.22);
+        for(const a of [-31,25]){
+          rect(c,'#40291a',a,-40,5,40);
+          for(let j=-39;j<0;j+=3){
+            oval('#c6a05f',a+1,j,1,2,-.5);
+            oval('#a97a45',a+3,j,1,2,-.5);
+          }
+        }
+        rect(c,'#d6bb8a',-6,-32,12,27);
+        c.font='9px serif';c.fillStyle='#402a1c';c.textAlign='center';
+        const tag=['染織','文書','香木','漆器'][pos%4];
+        c.fillText(tag[0],0,-21);c.fillText(tag[1],0,-10);
+        rect(c,'#a03a21',3,-11,4,4);
+      }else if(kind==='basket'||kind==='bale'){
+        const bale=kind==='bale',w=bale?38:29;
+        const outline=new Path2D();
+        if(bale)outline.roundRect(-w,-41,w*2,41,12);
+        else outline.addPath(new Path2D('M-29 -34 L-22 -1 H22 L29 -34 Z'));
+        c.save();c.clip(outline);
+        rect(c,glaze(w,['#563517','#c69650','#ddbb7e','#a8763c','#4e331d']),-w,-41,w*2,41);
+        for(let j=0;j<18;j++){
+          rect(c,'#57341866',-w,-j*2.4,w*2,1);
+          for(let i=-w+(j%2)*3;i<w;i+=6)rect(c,'#51381f88',i,-j*2.4,1,2.5);
+        }
+        c.restore();
+        if(bale){
+          for(const a of [-23,-19,17,21])rect(c,'#674422',a,-41,2.5,41);
+          for(const y of [-32,-10])rect(c,'#603e20',-w,y,w*2,2);
+        }else{
+          oval('#8d6033',0,-34,30,5);oval('#271a0e',0,-34,27,3);
+          for(let i=0;i<7;i++){
+            c.save();c.translate(i*6-18,-34);c.rotate((i-3)*.1);
+            const y=-13-(i*11+pos)%19;
+            rect(c,glaze(4,['#8a6443','#f0d6a0','#ad8558']),-3.8,y,7.6,-y);
+            oval('#4c3925',0,y,3,1.2);
+            c.restore();
+          }
+        }
+      }else if(kind==='cloth'){
+        for(let i=0;i<4;i++){
+          c.save();c.translate(Math.sin(pos+i)*5,-4-i*8);
+          c.fillStyle=['#414959','#9f4a31','#747345','#c79958'][i];
+          c.beginPath();c.roundRect(-35,-4.5,70,9,4);c.fill();
+          for(let a=-29;a<=30;a+=9)oval('#f4dca984',a,0,2,1.5,.7);
+          rect(c,'#25130d77',-31,2,62,2);c.restore();
+        }
+        rect(c,'#523524',-2,-32,4,32);
+      }else if(kind==='chest'){
+        const w=53;
+        timber(c,-w,-50,w*2,50,.35);timber(c,-w-2,-60,w*2+4,10,.21);
+        for(const a of [-w,w-9]){
+          rect(c,black,a,-60,9,60);
+          for(let i=-55;i<0;i+=12)oval(brass,a+4,i,1.2,1.2);
+        }
+        rect(c,black,-8,-55,16,21);oval(brass,0,-43,4,4);
+        for(const a of [-29,29]){
+          rect(c,black,a-7,-34,14,5);
+          c.strokeStyle='#b6854a';c.lineWidth=1.5;c.beginPath();c.arc(a,-31,5,0,Math.PI);c.stroke();
+        }
+      }else if(kind==='scrolls'){
+        fragile('巻物',0,()=>{
+          for(let i=0;i<3;i++){
+            const y=-6-i*12;
+            rect(c,['#d6c199','#6b7856','#a66b40'][i],-34,y-6,68,12);
+            rect(c,'#533220',-4,y-6,6,12);
+            for(const a of [-34,34])oval('#ebd3a2',a,y,3,6);
+          }
+        });
+      }else if(kind==='jar'){
+        fragile('貯蔵壺',0,()=>{
+          c.fillStyle=glaze(27,['#241a13','#825633','#b58352','#593721','#271d17']);
+          c.fill(new Path2D('M-15 0 C-39 -49 -15 -44 -14 -58 L-16 -62 H16 L14 -58 C15 -44 39 -49 15 0Z'));
+          oval('#c3a067',0,-62,18,4);
+          for(let j=0;j<3;j++)rect(c,'#c5a06b',-16,-59+j*2,32,1);
+        },'#a85f31');
+      }else if(kind==='lotus'){
+        fragile('蓮華灯',0,()=>{
+          oval(bronze(20),0,-5,20,5);
+          rect(c,bronze(4),-4,-68,8,64);
+          for(const y of [-12,-48,-62])oval(bronze(10),0,y,10,5);
+          oval('#fff0ab',0,-87,4,12);oval('#ffb344',0,-82,2,5);
+          for(let j=-3;j<=3;j++)oval(bronze(23),j*5,-70,5,12,j*.31);
+          oval(bronze(15),0,-63,15,3);
+        });
+      }else if(kind==='bell'){
+        oval('#592437',0,-7,29,8);oval('#ab6045',0,-11,28,4);
+        fragile('おりん',-12,()=>{
+          oval(bronze(22),0,-16,22,16);
+          rect(c,bronze(22),-22,-24,44,10);
+          oval('#412619',0,-24,22,4);
+          oval('#aa753e',0,-23,19,2);
+        });
+      }else{
+        const h=kind==='altar'?43:18;
+        table(kind==='altar'?54:27,h);
+        fragile('香炉',-h,censer);
       }
       c.restore();
     }
-    upload(s.decor,c);
-    return c.canvas;
+    upload(s.decor,layer);
+    return layer.canvas;
   }
   function soil(s,k){
     const c=s.mask;
-    s.pots=layouts[level].map(([x,y],i)=>({
-      x:k%2?384-x:x,y,blue:(i+k)%2===0
-    }));
+    s.items=layouts[level][k];
     const furniture=decorate(s);
+    // Only exposed surfaces collect soot or receive brush scratches.
+    const cover=surface(384,256);
+    if(level===3||level===secret){
+      const openings=windowOpenings(level===secret);
+      cover.fill(openings);
+      cover.globalCompositeOperation='destination-out';
+      cover.lineWidth=7;cover.stroke(openings);
+      if(level===3)for(const x of [232,261,290,319])cover.clearRect(x,60,2,141);
+      cover.globalCompositeOperation='source-over';
+    }
+    cover.drawImage(furniture,0,0,384,282);
+    s.cover=cover.getImageData(0,0,384,256).data;
+    s.scuffs.clearRect(0,0,768,512);
+    upload(s.marks,s.scuffs);
     s.pct=0;s.last=null;
     c.clearRect(0,0,384,256);
     for(let j=0;j<13;j++){
@@ -402,15 +970,15 @@ dialog::backdrop{background:#160c0766}
         rect(c,'#000a',u,v,rand()*2,rand()*2);
       }
     }
-    for(const p of s.pots){
+    for(const p of s.targets){
       for(const sign of [-1,1]){
         for(let j=0;j<55;j++){
-          haze(c,p.x+sign*(31+rand()*14),p.y-30+rand()*74,12,'#000c');
+          haze(c,p.x+sign*(31+rand()*14),Math.min(251,p.y-74+rand()*55),12,'#000c');
         }
       }
     }
     c.globalCompositeOperation='destination-out';
-    c.drawImage(furniture,0,0,384,256);
+    c.drawImage(cover.canvas,0,0);
     c.globalCompositeOperation='source-over';
     const pixels=c.getImageData(0,0,384,256);
     for(let i=3;i<pixels.data.length;i+=4) pixels.data[i]*=.79+rand()*.27;
@@ -421,7 +989,7 @@ dialog::backdrop{background:#160c0766}
   let x,y,bend=0,held=false,started=0,done=false,muted=false,audio,gain;
   const particles=[];
   function resize(){
-    W=innerWidth;H=innerHeight;F=Math.min(W*.454,H*.62);
+    W=innerWidth;H=innerHeight;F=Math.min(W*.454,H*.51);
     const d=Math.min(devicePixelRatio,2);
     for(const el of [hand,$('#room')]){el.width=W*d;el.height=H*d}
     ctx.setTransform(d,0,0,d,0,0);gl.viewport(0,0,gl.canvas.width,gl.canvas.height);
@@ -432,25 +1000,40 @@ dialog::backdrop{background:#160c0766}
     const s=sides[index];
     $('#stage').textContent=(level===secret?'秘密 ': (level+1)+'/'+secret+' ')+rooms[level].name;
     $('footer small').textContent='全四面　／　各面 '+rooms[level].goal+'% で完了';
-    $('#force').hidden=!level;
-    $('#place').textContent=s.name+' '+s.pct+'%';
+    updateDamage();
+    $('#plan').hidden=false;
+    $('#plan').textContent=level===1?'茶室の間取り':landmarks[level][0]+'  ›';
+    $('#place').textContent=(level===1?teaNames[index]:s.name)+' '+s.pct+'%';
     $('#dots').innerHTML=sides.map((v,i)=>'<i style="background:linear-gradient(90deg,#f5ca80 '+v.pct+'%,#ffffff33 0);opacity:'+(i===index?1:.58)+'"></i>').join('');
     $('#rate').textContent=Math.floor(sides.reduce((n,v)=>n+v.pct,0)/4)+'%';
     if(s.pct===100){
       $('#tip').hidden=false;$('#tip span').textContent='この面は完了　左右の矢印で次の面へ';
     }else{
       $('#tip').hidden=!!started&&!level;
-      $('#tip span').textContent=level?'赤い強さで花瓶に触れると破損　棚の脇は小刻みに':'ドラッグで煤を払い、左右の矢印で見回す';
+      if(level===1){
+        $('#tip').hidden=held;
+        $('#tip span').textContent=['床の間の左は給仕口　花入はそっと払う','連子窓から光が入る客座','躙口の正面に床の間','香合・棗・水指・黒茶碗の近くはゆっくり'][index];
+      }else if(level===secret){
+        $('#tip span').textContent='金箔は傷つきやすいので、ゆっくりひと払い';
+      }else $('#tip span').textContent=level?(s.targets.length?'赤い強さでの接触に注意　'+[...new Set(s.targets.map(t=>t.name))].join('・'):'赤い強さで払い続けると壁に傷がつきます'):'ゆっくりドラッグ　壁を3回傷つけると失敗';
     }
   }
   hud();
   function rotate(n){
-    if(turn||done)return;
+    if(turn||done||$('#layout').open)return;
     held=false;
     turn={from:yaw,delta:n*Math.PI/2,time:performance.now()};
     index=(index+n+4)%4;hud();
   }
   $('#prev').onclick=()=>rotate(-1);
+  $('#plan').onclick=()=>{
+    if(done||turn)return;
+    held=false;
+    $('#layout h2').textContent=landmarks[level][0];
+    $('#layout p').textContent=landmarks[level][1];
+    $('#layout canvas').hidden=level!==1;
+    $('#layout').showModal();
+  };
   $('#next').onclick=()=>rotate(1);
   addEventListener('keydown',e=>{
     if(e.key==='ArrowLeft') rotate(-1);
@@ -475,23 +1058,56 @@ dialog::backdrop{background:#160c0766}
     gain.gain.setTargetAtTime(0,audio.currentTime+.035,.045);
   }
   let lastMove=0,force=0,pausedAt=0;
+  function setForce(value){
+    force=value;
+    $('#force em').style.marginLeft=Math.min(98,value*70)+'%';
+    $('#force').classList.toggle('danger',value>=1);
+  }
+  function updateDamage(){
+    $('#damage').textContent=(level===secret?'金箔の傷':'壁の傷')+'　'+damage+' / '+maxDamage;
+  }
+  function scratch(s,a,b,angle){
+    const c=s.scuffs;
+    c.save();c.scale(2,2);c.translate(a,b);c.rotate(angle);
+    for(let j=-2;j<=2;j++){
+      const end=5+rand()*7;
+      c.beginPath();c.moveTo(-end,j*1.6);
+      c.lineTo(-2,j*1.6+rand());c.lineTo(end,j*1.6-.5);
+      c.strokeStyle='#311508da';c.lineWidth=1.2;c.stroke();
+      c.strokeStyle='#f2c389';c.lineWidth=.5;c.stroke();
+    }
+    c.restore();
+    upload(s.marks,c);dirty=true;
+    damage++;hardDistance=0;held=false;
+    updateDamage();
+    $('main').animate([{boxShadow:'inset 0 0 80px #de4019'},{boxShadow:'none'}],{duration:620});
+    if(damage>=maxDamage){
+      finish({wall:true});return;
+    }
+    $('#warning').textContent='壁に傷がつきました（'+damage+' / '+maxDamage+'）　ゆっくりドラッグし直してください';
+    $('#warning').hidden=false;
+    clearTimeout(warningTimer);
+    warningTimer=setTimeout(()=>$('#warning').hidden=true,2100);
+  }
   function finish(pot=null){
     done=true;held=false;broken=pot;pausedAt=performance.now();
+    $('#warning').hidden=true;
     const final=level===rooms.length-1;
     if(!pot&&level===secret-1){
       $('#gate').hidden=false;
       $('#gate').focus();
       return;
     }
-    if(pot){
+    if(pot&&!pot.wall){
       decorate(sides[index]);dirty=true;
       for(let j=0;j<55;j++){
         particles.push({x:W/2+(pot.x-192)*F/192,y:H/2+(pot.y-145)*F/192,
-          vx:rand()*10-5,vy:-rand()*6,r:2+rand()*5,life:1,color:pot.blue?'#8ac7dd':'#e9aa72'});
+          vx:rand()*10-5,vy:-rand()*6,r:2+rand()*5,life:1,color:pot.color});
       }
     }
     $('dialog h1').textContent=pot?'ゲームオーバー':final?'全室の煤払い完了':rooms[level].name+' 清掃完了';
-    $('dialog p').textContent=pot?'花瓶が割れました。近くではゆっくり振りましょう。':
+    $('dialog p').textContent=pot?.wall?'この部屋で壁を3回傷つけました。振りの強さを緑に保ってください。':
+      pot?pot.name+'が壊れました。近くではゆっくり振りましょう。':
       final?'秘密の月影の間を含む全'+rooms.length+'室を清めました。　記録 '+clock():
       '次は'+rooms[level+1].name+'。'+rooms[level+1].hint;
     $('#again').textContent=pot?'この部屋をやり直す':final?'もう一度':'隣の'+rooms[level+1].name+'へ';
@@ -503,26 +1119,34 @@ dialog::backdrop{background:#160c0766}
     const q=192/F,u=(x-W/2)*q+192,v=(y-H/2)*q+128;
     const dist=Math.hypot(x-px,y-py)*q;
     if(!dist)return;
-    force=dist*1000/Math.max(4,elapsed)/rooms[level].limit;
-    $('#force em').style.marginLeft=Math.min(98,force*70)+'%';
+    setForce(dist*1000/Math.max(4,elapsed)/rooms[level].limit);
     if(!started)started=performance.now();
     const steps=Math.ceil(dist/4);
-    // Test the entire stroke so fast movements cannot skip a vase.
-    for(let i=0;i<=steps;i++){
-      const a=u+(px-x)*q*i/steps,b=v+(py-y)*q*i/steps;
-      for(const p of s.pots){
-        const dx=Math.abs(a-p.x),dy=b-p.y;
-        if(force>=1 && ((dx/21)**2+((dy+18)/22)**2<=1 || (dx<12&&dy>=-50&&dy<=-28))){
-          finish(p);return;
+    // Ignore brief speed spikes. Count travel on visible wall, not event count.
+    if(elapsed>120)hardDistance=0;
+    if(force>=1){
+      const samples=Math.ceil(dist);
+      for(let i=samples;i>=0;i--){
+        const a=u+(px-x)*q*i/samples,b=v+(py-y)*q*i/samples;
+        for(const p of s.targets){
+          const col=Math.floor(a-p.x+48),row=Math.floor(b-p.y+116);
+          if(col>=0&&col<96&&row>=0&&row<120&&p.pixels[4*(row*96+col)+3]>=128){
+            finish(p);return;
+          }
+        }
+        if(i<samples&&a>=0&&a<384&&b>=0&&b<256&&s.cover[4*(Math.floor(b)*384+Math.floor(a))+3]<128){
+          hardDistance+=dist/samples;
+          if(hardDistance>=(rooms[level].scratchDistance??44)){
+            scratch(s,a,b,Math.atan2(y-py,x-px));return;
+          }
         }
       }
-    }
+    }else hardDistance=Math.max(0,hardDistance-dist*2);
     if(s.pct===100)return;
     c.globalCompositeOperation='destination-out';
     for(let i=0;i<steps;i++){
       const a=u+(px-x)*q*i/steps,b=v+(py-y)*q*i/steps;
-      const near=s.pots.some(p=>Math.abs(a-p.x)<54&&Math.abs(b-p.y)<60);
-      if(s.pots.some(p=>Math.abs(a-p.x)<32&&b>=p.y&&b<p.y+46))continue;
+      const near=s.targets.some(p=>Math.abs(a-p.x)<54&&Math.abs(b-p.y+37)<65);
       c.globalAlpha=Math.min(.64,dist/steps*.17);
       haze(c,a,b,near?14:29,'black');
     }
@@ -554,8 +1178,11 @@ dialog::backdrop{background:#160c0766}
     await fade.finished;
     $('#gate').hidden=true;
     if(!broken)level++;
-    broken=null;index=0;yaw=0;particles.length=0;
-    if(level>=3)sides.forEach((side,k)=>upload(side.wall,scenery(k)));
+    broken=null;index=level===1?3:0;yaw=index*Math.PI/2;particles.length=0;
+    damage=0;hardDistance=0;setForce(0);
+    if(level>=2)sides.forEach((side,k)=>{
+      if(level!==2||k%2===0)upload(side.wall,scenery(k));
+    });
     sides.forEach(soil);
     dirty=true;hud();render();
     fade.reverse();
@@ -567,6 +1194,7 @@ dialog::backdrop{background:#160c0766}
   $('dialog').oncancel=e=>e.preventDefault();
   hand.onpointerdown=e=>{
     if(turn||done||!e.isPrimary)return;
+    hardDistance=0;$('#warning').hidden=true;
     hand.setPointerCapture(e.pointerId);held=true;x=e.clientX;y=e.clientY;lastMove=e.timeStamp;
   };
   hand.onlostpointercapture=()=>held=false;
@@ -624,6 +1252,18 @@ dialog::backdrop{background:#160c0766}
     }
     if(dirty)render();
     ctx.clearRect(0,0,W,H);
+    if(level===1&&index===3&&!turn){
+      ctx.save();
+      ctx.translate(W/2+3*F/192,H/2+95*F/192);
+      ctx.scale(F/192,F/192);
+      for(let i=0;i<14;i++){
+        const progress=(now/2600+i/14)%1;
+        const drift=Math.sin(i*1.4+now/850)*5+progress*8;
+        ctx.globalAlpha=.18*Math.sin(Math.PI*progress);
+        haze(ctx,drift,-progress*70,6+progress*15,'#fffce8');
+      }
+      ctx.restore();
+    }
     for(let i=particles.length-1;i>=0;i--){
       const p=particles[i];
       p.x+=p.vx;p.vx*=.96;p.y+=p.vy;p.vy+=.09;p.life-=.019;
@@ -633,7 +1273,7 @@ dialog::backdrop{background:#160c0766}
     }
     ctx.globalAlpha=1;
     if(force&&now-lastMove>120){
-      force=0;$('#force em').style.marginLeft='0';
+      setForce(0);
     }
     bend*=.83;
     if(!broken)broom();
