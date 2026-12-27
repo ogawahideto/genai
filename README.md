@@ -66,6 +66,9 @@ This repository contains a collection of small, self-contained web applications 
 #### [オチナイゲー](ochinai/) (2025-09-05)
 ゲームアプリケーション
 
+#### [おくのほそ道 3D ― 芭蕉と曾良、156日の旅](okunohosomichi-3d/) (2026-12-26)
+ゲームアプリケーション
+
 #### [ピカソの本名パズル - Picasso Name Puzzle](picasso-name-game/) (2025-10-25)
 ゲームアプリケーション
 
