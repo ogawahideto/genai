@@ -117,8 +117,8 @@ const BY={};UNITS.forEach((u,i)=>{BY[u.id]=u;u.i=i;u.V={};for(const th of 'ab'){
 function along(v,s){const S=v.S,P=v.P;let i=1;while(i<S.length-1&&S[i]<s)i++;if(P.length<2)return [P[0][1],P[0][2]];const k=S[i]>S[i-1]?clamp((s-S[i-1])/(S[i]-S[i-1]),0,1):1;return [lerp(P[i-1][1],P[i][1],k),lerp(P[i-1][2],P[i][2],k)];}
 function arcAt(v,t){const P=v.P;if(P.length<2||t<=P[0][0])return 0;for(let i=1;i<P.length;i++)if(t<=P[i][0]){let k=(t-P[i-1][0])/(P[i][0]-P[i-1][0]);if(!P[i][3])k=k*k*(3-2*k);return lerp(v.S[i-1],v.S[i],k);}return v.S[v.S.length-1];}
 function state(u,t){const v=u.V[st.th],s=arcAt(v,t),p=along(v,s),q=along(v,Math.min(s+.05,v.S[v.S.length-1])),r=along(v,Math.max(0,s-.05));let c=0;for(const m of v.M)c=Math.max(c,sstep(m[0]-.08,m[0]+.04,t)*(1-sstep(m[1],m[1]+.3,t)));
-  const e=(v.eng||[]).find(e=>t>=e[0]&&t<e[1]),ro=v.rout?sstep(v.rout,v.rout+.35,t):0,moving=(arcAt(v,t+.02)-arcAt(v,t-.02))/.04,th=v.thin;
-  let fr=1;for(const g of v.eng||[])fr-=.10*sstep(g[0],g[1]+.01,t);if(v.rout)fr*=lerp(1,v.dead?0:.35,sstep(v.rout+.05,v.rout+(v.dead?.7:1.3),t));if(th)fr*=lerp(1,th[2],sstep(th[0],th[1],t));if(v.grow){let g=v.grow[0][1];for(let i=1;i<v.grow.length;i++)g=lerp(g,v.grow[i][1],sstep(v.grow[i-1][0],v.grow[i][0],t));fr*=g;}
+  const e=(v.eng||[]).find(e=>t>=e[0]&&t<e[1]),ro=v.rout?sstep(v.rout,v.rout+.35,t)*(v.rally?1-sstep(v.rally,v.rally+.4,t):1):0,moving=(arcAt(v,t+.02)-arcAt(v,t-.02))/.04,th=v.thin;
+  let fr=1;for(const g of v.eng||[])fr-=.10*sstep(g[0],g[1]+.01,t);if(v.rout)fr*=lerp(1,v.dead?0:v.keep||.35,sstep(v.rout+.05,v.rout+(v.dead?.7:1.3),t));if(th)fr*=lerp(1,th[2],sstep(th[0],th[1],t));if(v.grow){let g=v.grow[0][1];for(let i=1;i<v.grow.length;i++)g=lerp(g,v.grow[i][1],sstep(v.grow[i-1][0],v.grow[i][0],t));fr*=g;}
   let en=0;for(const g of v.eng||[])en=Math.max(en,sstep(g[0]-.03,g[0]+.05,t)*(1-sstep(g[1]-.02,g[1]+.07,t)));en*=1-ro;c*=1-en;
   return {u,v,s,en,x:p[0],z:p[1],dx:q[0]-r[0],dz:q[1]-r[1],col:c,eng:e&&!ro?e:null,ro,fr,moving,side:v.turn!=null&&t>=v.turn?EAST:u.side,turned:v.turn!=null&&t>=v.turn,here:t>=v.P[0][0]||v.P[0][0]<=T0+.01,gone:fr<.05&&!v.grow};}
 const guns=()=>DAY.guns?DAY.guns(st.t):1;
@@ -149,7 +149,7 @@ function fillMen(){const D=MEN.d,eye=eyePos(),ES=st.eye,close=ES?1:sstep(1.9,1.2
   for(const u of UNITS)(u.V[st.th].eng||[]).forEach((e,i)=>{if(st.t<=e[0])return;const F=fallen(u,i),m=F.n*clamp((st.t-e[0])/Math.min(e[1]-e[0],2.5),0,1),c=Math.cos(F.hd),q=Math.sin(F.hd),w=GEO[u.id].hw;for(let k=0;k<m&&n<MAXM;k++){const a=rnd(k,u.i*7+i+300),b=rnd(k,u.i*7+i+340),lx=(a-.5)*2*w,lz=-F.fr+(b-.4)*.10,x=F.x+c*lx+q*lz,z=F.z-q*lx+c*lz;if(ES&&Math.hypot(x-eye[0],z-eye[2])<.03)continue;D.set([x,heightAt(x,z)+sz*.07,z,(a*37%1-.5)*6.2+180,F.col[0]*.5,F.col[1]*.5,F.col[2]*.5,sz*.9],n*8);n++;}});
   MEN.n=n;HRS.n=hn;}
 (function plant(){const D=WOOD.d,cap=D.length/8,keep=UNITS.filter(u=>!u.path[0][3]).map(u=>[...W(u.path[0][1],u.path[0][2]),DAY.clearR||.26]).concat((DAY.clear||[]).map(c=>[...W(c[0],c[1]),c[2]]));let n=0;for(let k=0;k<cap*6&&n<cap;k++){const x=lerp(CORE.x0,CORE.x1,rnd(k,1)),z=lerp(CORE.z0,CORE.z1,rnd(k,2)),h=heightAt(x,z),e=.03,g=Math.hypot(heightAt(x+e,z)-heightAt(x-e,z),heightAt(x,z+e)-heightAt(x,z-e))/(2*e);if(DAY.tree?!DAY.tree(h*1000/VX,g/VX,rnd(k,5),x,z):g<.2)continue;if(keep.some(p=>Math.hypot(p[0]-x,p[1]-z)<p[2]))continue;
-  const a=rnd(k,3),r=rnd(k,4),au=!DAY.tide&&r>.86;D.set([x,h-.001,z,0,au?.50:.15+.10*a,au?.30+.1*a:.25+.10*a,au?.12:.12,.014+.013*a],n*8);n++;}
+  const a=rnd(k,3),r=rnd(k,4),au=!DAY.tide&&!(DAY.ground||[])[2]&&r>.86;D.set([x,h-.001,z,0,au?.50:.15+.10*a,au?.30+.1*a:.25+.10*a,au?.12:.12,.014+.013*a],n*8);n++;}
   WOOD.n=n;gl.bindBuffer(gl.ARRAY_BUFFER,WOOD.b);gl.bufferSubData(gl.ARRAY_BUFFER,0,D);})();
 // 鉄砲の一斉撃ち。隊ごとに間をおいて、横へ走るように火を吹く
 const VOL=s=>4.6+2.6*rnd(s.u.i,71),volley=s=>{const c=st.rt/VOL(s)+rnd(s.u.i,72);return [Math.floor(c),(c-Math.floor(c))*VOL(s)];};
@@ -232,7 +232,8 @@ const fogHide=s=>fogT(s.x,s.y+.006,s.z)<.12;
 
 /* ---- 画面の文字 ---- */
 const SC=()=>SCENES[st.th],num=n=>n.toLocaleString();
-function clock(t){const h=Math.floor(t),m=Math.floor((t-h)*60+1e-6);return [h<12?'午前':'午後',`${h>12?h-12:h}:${String(m).padStart(2,'0')}`];}
+// 負の時刻は前の日
+function clock(t){const d=t<0?'前日 ':'';if(t<0)t+=24;const h=Math.floor(t),m=Math.floor((t-h)*60+1e-6);return [d+(h<12?'午前':'午後'),`${h>12?h-12:h}:${String(m).padStart(2,'0')}`];}
 let _hud='';
 function hud(){const [a,b]=clock(st.t),H=DAY.hud(NOW,NM,st.t,E),key=[a,b,JSON.stringify(H),st.th].join();if(key===_hud)return;_hud=key;const tot=H.bar.reduce((a,q)=>a+q[1],0)||1;
   $('#ck').innerHTML=`<small>${a}</small>${b}`;$('#wx').textContent=H.wx;$('#bar').innerHTML=H.bar.map(q=>`<i style="width:${q[1]/tot*100}%;background:${q[0]}"></i>`).join('');

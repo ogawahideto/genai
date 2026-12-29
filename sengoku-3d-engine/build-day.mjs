@@ -1,4 +1,4 @@
-// 「一日もの」を組み立てる： node build-day.mjs [sekigahara|okehazama] [--check]    名前を省くとすべて
+// 「一日もの」を組み立てる： node build-day.mjs [sekigahara|okehazama|nagakute] [--check]    名前を省くとすべて
 import fs from 'node:fs';import path from 'node:path';import vm from 'node:vm';import {yomi} from './yomi.mjs';import {fileURLToPath} from 'node:url';
 const H=path.dirname(fileURLToPath(import.meta.url)),rd=f=>fs.readFileSync(path.join(H,f),'utf8').replace(/\r\n/g,'\n').trim();
 const GSI='地形の出典: 国土地理院ウェブサイト「地理院タイル（標高タイル（基盤地図情報数値標高モデル））」 https://maps.gsi.go.jp/development/ichiran.html （PDL1.0 https://www.digital.go.jp/resources/open_data/public_data_license_v1.0 ）を加工して作成';
@@ -6,7 +6,9 @@ const APPS={
 sekigahara:{title:'関ヶ原の一日 3D ― 慶長5年9月15日',name:'関ヶ原の一日',date:'慶長5年9月15日（1600年）',cap:'西軍 約8万の内わけ（諸説あり）',hours:[4,6,8,10,12,14,16],
  prompt:'関ケ原の一日を作ってみよう',how:'外部ライブラリなしの WebGL2。国土地理院の標高タイルを加工した地形の上で、35隊の動きを時刻から計算する。霧と日ざしも時刻で変わる。標高データから見通しを計算し、武将の陣からの眺めを再現する',why:'関ヶ原の戦いを一日の時間の流れとして見せる。「だれに何が見えていたか」と、通説・新説の違いを、同じ地図の上で確かめられるようにする'},
 okehazama:{title:'桶狭間の一日 3D ― 永禄3年5月19日',name:'桶狭間の一日',date:'永禄3年5月19日（1560年）',cap:'信長と義元、それぞれのまわりの兵',hours:[4,6,8,10,12,14,16,18],
- prompt:'桶狭間お願いします（関ヶ原の一日に続く「桶狭間の一日」）',how:'外部ライブラリなしの WebGL2。国土地理院の標高タイルを加工し、今の埋め立て地を推定した当時の海と干潟に置き換えた地形の上で、各隊の動き、潮の満ち引き、雨を時刻から計算する。標高データから見通しを計算し、だれから何が見えたかを確かめられる',why:'桶狭間の戦いを、清洲の夜明けから夕方の凱旋までの一日として見せる。『信長公記』をもとにした「正面から」と、長く信じられた「迂回奇襲」を同じ地図の上で見くらべられるようにする'}};
+ prompt:'桶狭間お願いします（関ヶ原の一日に続く「桶狭間の一日」）',how:'外部ライブラリなしの WebGL2。国土地理院の標高タイルを加工し、今の埋め立て地を推定した当時の海と干潟に置き換えた地形の上で、各隊の動き、潮の満ち引き、雨を時刻から計算する。標高データから見通しを計算し、だれから何が見えたかを確かめられる',why:'桶狭間の戦いを、清洲の夜明けから夕方の凱旋までの一日として見せる。『信長公記』をもとにした「正面から」と、長く信じられた「迂回奇襲」を同じ地図の上で見くらべられるようにする'},
+nagakute:{title:'小牧・長久手の一日 3D ― 天正12年4月9日',name:'小牧・長久手の一日',date:'1584年4月8〜9日',cap:'隊として動ける兵の目安',hours:[-4,0,4,8,12,16,20],
+ prompt:'次は小牧・長久手の戦いを作って',how:'外部ライブラリなしの WebGL2。国土地理院の標高タイルを加工した地形の上で、18隊の夜の行軍と四つの戦いを、前日の夕方から一昼夜の時刻で計算する。標高データから見通しを計算し、だれから何が見えたかを確かめられる',why:'離れた場所で同時に進んだ小牧・長久手の戦いを、一つの時計の上でつなげて見せる。同じ動きを、追う徳川の側と追われる羽柴の側の両方からたどれるようにする'}};
 const names=process.argv.slice(2).filter(a=>!a.startsWith('--')),CHECK=process.argv.includes('--check');let bad=0;
 for(const n of names)if(!APPS[n]){console.error('知らない名前 '+n);process.exit(1);}
 for(const app of names.length?names:Object.keys(APPS))build(app,APPS[app]);process.exit(bad);
@@ -35,7 +37,7 @@ Implementation Intent: ${A.why}
 ${GSI}
 -->
 `;
-const hours=A.hours.map(h=>`<span style="left:${(h-DAY.T0)/(DAY.T1-DAY.T0)*100}%">${h}時</span>`).join('');
+const hours=A.hours.map(h=>`<span style="left:${(h-DAY.T0)/(DAY.T1-DAY.T0)*100}%">${h<0?'前日'+(h+24):h}時</span>`).join('');
 const rep={HOURS:hours,CARD:rd(app+'/card.html'),TITLE:A.title,NAME:A.name,DATE:A.date,CAP:A.cap,THA:DAY.th[0],THB:DAY.th[1],T0:DAY.T0,T1:DAY.T1};
 const html=doc+rd('day/page.html').replace(/<!--([A-Z0-9]+)-->/g,(m,k)=>k in rep?rep[k]:m).replace('/*SCRIPT*/',()=>["'use strict';",terr,flags,data,rd('src/narration.js'),rd('day/app.js')].join('\n\n'))+'\n';
 const old=fs.existsSync(out)?fs.readFileSync(out,'utf8').replace(/\r\n/g,'\n'):null;
