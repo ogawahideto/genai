@@ -32,10 +32,23 @@ h2:before,h2:after{content:"❀";font-size:16px;color:#bf422a;margin:0 12px}
 :root{--brush:"HideFude Gyosho","HG行書体","HGP行書体","YuKyokasho","UD デジタル 教科書体 N-R","Yu Mincho",serif}
 main{container-type:inline-size;position:relative;overflow:hidden;display:grid;align-items:center;padding:0}
 #game{padding:24px 0}
+#puzzle{padding:24px 0}
+#puzzle h2{color:#a33021;font-size:clamp(19px,5.6cqw,26px)}
+#count{color:#95631a;letter-spacing:.12em}
+#tiles{display:grid;grid-template-columns:repeat(4,1fr);gap:8px;width:min(88%,57svh,400px);margin:18px auto}
+#tiles button{aspect-ratio:1;min-width:0;border:1px solid #d7b472;border-radius:12px;background:#fffcf3;box-shadow:0 3px #ead7b1;padding:5%;font:clamp(24px,min(11cqw,7svh),50px)/1 "Yu Gothic","Hiragino Sans","Meiryo",sans-serif}
+#tiles .found{background:#fff1c9;border-color:#cd9137;opacity:1;cursor:default}
+#tiles svg{height:100%}
+#hint{font:15px/1.7 sans-serif;min-height:3.4em;color:#69461e}
+@media(prefers-reduced-motion:no-preference){
+  #tiles svg{animation:pop .35s ease-out}
+  @keyframes pop{from{scale:.45}65%{scale:1.12}}
+}
 #card{padding:28px 0;background:radial-gradient(circle at 82% 16%,#f5b39a77 0 11%,transparent 11.2%),linear-gradient(155deg,transparent 75%,#e5bc6555);min-height:100svh;align-content:center}
-.letter{writing-mode:vertical-rl;text-align:start;margin:auto;font:min(5.5vw,5.5cqw,3.3svh,28px)/1.65 var(--brush);letter-spacing:.09em}
-.letter h1{font:normal 2.55em/1.25 var(--brush);letter-spacing:.15em;color:#af2d20;margin:0 0 0 .35em}
+.letter{position:relative;writing-mode:vertical-rl;text-align:start;margin:auto;font:min(5.5vw,5.5cqw,3.3svh,28px)/1.65 var(--brush);letter-spacing:.09em}
+.letter h1{font:normal 2.55em/1.25 var(--brush);letter-spacing:0;color:#af2d20;margin:0 0 0 .35em;position:relative;top:-.2em}
 .letter p{font:inherit;margin:2em 0 0 .45em}
+.wish{position:absolute;bottom:0;right:.1em;width:5.35em;height:29%;object-fit:contain;filter:url(#white-key)}
 .date{font-size:.85em;align-self:end;text-align:end;margin-top:11em;color:#845322}
 .stamp{display:inline-flex;writing-mode:horizontal-tb;align-items:center;vertical-align:middle;border:2px solid;border-radius:5px;color:#b53925;width:2.45em;height:2.45em;justify-content:center;letter-spacing:0;line-height:1;rotate:3deg}
 .stamp span{white-space:nowrap;transform:scaleY(2)}
@@ -81,10 +94,28 @@ main{container-type:inline-size;position:relative;overflow:hidden;display:grid;a
 <p id="msg" role="status">金の鈴を持つひつじを覚えてね。<br>入れ替わったら、その子をタップ！</p>
 <button id="go">福さがしを始める</button>
 </section>
+<section id="puzzle" hidden>
+  <p id="count" aria-live="polite"></p>
+  <h2>ひつじを全部見つけてね</h2>
+  <p>「ひつじ」と読む漢字をタップ！</p>
+  <div id="tiles"></div>
+  <p id="hint" role="status"></p>
+</section>
 <section id="card" hidden>
+  <svg width="0" height="0" aria-hidden="true" style="position:absolute">
+    <defs>
+      <filter id="white-key" color-interpolation-filters="sRGB">
+        <feColorMatrix values="1 0 0 0 0
+                               0 1 0 0 0
+                               0 0 1 0 0
+                              -6 -6 -12 24 0"/>
+      </filter>
+    </defs>
+  </svg>
   <div class="letter">
     <div>二〇二七</div>
     <h1>謹賀新年</h1>
+    <img class="wish" src="wish.png" alt="羊の絵馬に「みんながたのしく くらせますように」">
     <p>笑顔がふわりと<br>広がる一年になりますように</p>
     <p>今年もよろしく<br>お願いいたします</p>
     <div class="date">令和九年　元旦　<span class="stamp"><span>人秀</span></span></div>
@@ -193,7 +224,7 @@ main{container-type:inline-size;position:relative;overflow:hidden;display:grid;a
       msg.textContent = b === target ? '大当たり！ 今年もたくさんの福が訪れますように。' : 'おしい！ 鈴は' + labels[order.indexOf(target)] + 'の子でした。';
       if (b === target) {
         go.textContent = '大当たり！';
-        celebrate();
+        startPuzzle();
         return;
       }
       go.textContent = 'もう一度遊ぶ';
@@ -212,6 +243,64 @@ main{container-type:inline-size;position:relative;overflow:hidden;display:grid;a
   place();
   target.classList.add('show');
   const wait = ms => new Promise(resolve => setTimeout(resolve,ms));
+  const puzzle = document.querySelector('#puzzle');
+  const tiles = document.querySelector('#tiles');
+  const count = document.querySelector('#count');
+  const hint = document.querySelector('#hint');
+  function reward(char) {
+    const icon = sheep[0].querySelector('svg').cloneNode(true);
+    const bell = icon.querySelector('.bell');
+    if (char === '羊') {
+      bell.remove();
+    } else {
+      icon.replaceChildren(bell);
+      bell.removeAttribute('class');
+      icon.setAttribute('viewBox','39 65 42 39');
+    }
+    return icon;
+  }
+  async function startPuzzle() {
+    await wait(1300);
+    const letters = [...'羊美未半来末羊米未牛幸朱木羊大未'];
+    const total = letters.filter(c => c === '羊' || c === '未').length;
+    let found = 0;
+    let helped = false;
+    const update = () => count.textContent = '第二問　' + found + ' / ' + total;
+    update();
+    game.hidden = true;
+    puzzle.hidden = false;
+    tiles.replaceChildren();
+    hint.textContent = '';
+    const timer = setTimeout(() => {
+      helped = true;
+      hint.textContent = '動物の「羊」と、今年の干支の「未」を探してね';
+    }, 9000);
+    for (const char of letters) {
+      const tile = document.createElement('button');
+      tile.textContent = char;
+      tiles.append(tile);
+      tile.onclick = () => {
+        if (char !== '羊' && char !== '未') {
+          hint.textContent = helped ? '「羊」と「未」を探してね' : 'おしい！ ほかの字も見てみよう';
+          return;
+        }
+        tile.disabled = true;
+        tile.className = 'found';
+        tile.replaceChildren(reward(char));
+        tile.setAttribute('aria-label', char === '羊' ? '羊を発見' : '未を発見、金の鈴');
+        found++;
+        update();
+        if (found === total) {
+          clearTimeout(timer);
+          for (const button of tiles.children) button.disabled = true;
+          hint.textContent = '大正解！ 「羊」も「未」も、ひつじ！';
+          celebrate();
+        } else if (!helped) {
+          hint.textContent = found === 3 ? 'まだ、ひつじが隠れていますよ' : 'あと' + (total-found) + 'つ！';
+        }
+      };
+    }
+  }
   const stamp = card.querySelector('.stamp');
   const strokes = [];
   let delay = 0;
@@ -246,13 +335,13 @@ main{container-type:inline-size;position:relative;overflow:hidden;display:grid;a
     for (const animation of [...ink, impression]) animation.cancel();
   }
   async function celebrate() {
-    await wait(650);
+    await wait(1400);
     const motion = !matchMedia('(prefers-reduced-motion: reduce)').matches;
     if (motion) {
       stage.classList.add('play');
       await closeCurtains();
     }
-    game.hidden = true;
+    puzzle.hidden = true;
     card.classList.toggle('writing', motion);
     card.hidden = false;
     again.disabled = true;
