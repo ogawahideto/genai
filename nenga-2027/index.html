@@ -320,7 +320,13 @@ main{container-type:inline-size;position:relative;overflow:hidden;display:grid;a
     return b;
   });
   const labels = ['左','真ん中','右'];
-  let order = [...sheep], target = sheep[1];
+  const order = [...sheep];
+  let target;
+  function chooseBellHolder() {
+    target?.classList.remove('show','joy');
+    target = order[Math.floor(Math.random() * order.length)];
+    target.classList.add('show');
+  }
   const reduced = matchMedia('(prefers-reduced-motion: reduce)');
   // Two arcs around the same midpoint, with a separate vertical stride.
   function runArc(b, from, to, near) {
@@ -354,7 +360,7 @@ main{container-type:inline-size;position:relative;overflow:hidden;display:grid;a
     });
   }
   place();
-  target.classList.add('show');
+  chooseBellHolder();
   const wait = ms => new Promise(resolve => setTimeout(resolve,ms));
   const puzzle = document.querySelector('#puzzle');
   const tiles = document.querySelector('#tiles');
@@ -490,6 +496,7 @@ main{container-type:inline-size;position:relative;overflow:hidden;display:grid;a
   }
   again.onclick = () => {
     card.hidden = true;
+    chooseBellHolder();
     game.hidden = false;
     go.disabled = false;
     go.focus({preventScroll:true});
@@ -497,9 +504,6 @@ main{container-type:inline-size;position:relative;overflow:hidden;display:grid;a
   };
   go.onclick = async () => {
     go.disabled = true;
-    target.classList.remove('show','joy');
-    target = order[Math.floor(Math.random()*3)];
-    target.classList.add('show');
     msg.textContent = 'この子を目で追ってね！';
     go.textContent = 'よく見てね';
     await wait(1700);
