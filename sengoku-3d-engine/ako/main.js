@@ -1,11 +1,9 @@
 /* ---- 進行 ---- */
 const SPEEDS=[1,2,4],st={i:0,t:0,R:0,play:false,sp:1,mode:'x',guide:true,rt:0,busy:false,lead:null,kira:[0,0],sel:-1,names:false},SC=()=>SCENES[st.i];
 const NARH={key:()=>st.i+st.mode,text:k=>{const s=SCENES[parseInt(k,10)];return s?s[k.endsWith('y')?'vb':'va']:'';},playing:()=>st.play&&!st.busy,sp:()=>st.sp,ui:()=>ui()};
-// 声は早口に。場面と動きの長さは、語りの長さに合わせて詰める（1字およそ0.19秒）
-NAR.rate=1.45;
-// 一文ごとに声を呼び直すと間があくので、二つ三つの文をまとめて渡す
-const load1=NAR.load;NAR.load=function(){load1.call(this);const o=[];for(const s of this.L){const e=o.length-1;if(e>=0&&o[e].length+s.length<=66)o[e]+=s;else o.push(s);}this.L=o;};
-const pace=()=>clamp(dwell()/(NARH.text(NARH.key()).length*.19/NAR.rate+.3),1.15,2.1);
+// 場面と動きの長さは、録音した声の長さに合わせる
+// 語りがあるときは、残りの声の長さに合わせ、声が終わるまで絵が動き続ける速さにする。語りを消すと、×2・×4はそのまま早送りになる
+const pace=()=>{const n=dwell()+.4,d=n/(vsec(NARH.key())/NAR.spd()+.3);return !NAR.on?clamp(d,1.15,2.1):(NAR.busy&&NAR.key===NARH.key()?clamp((n-st.t)/(NAR.left()+.3),d*.4,d*2.5):d*1.6)/st.sp;};
 const dwell=()=>{const s=SC();return s.R?s.R[1]-s.R[0]:s.w==='roka'?19:s.who==='haka'?26:20;};
 
 /* ---- カメラと光 ---- */

@@ -8,6 +8,10 @@ SCENES.forEach((s,i)=>{const n=`${i+1}「${s.ti}」`;for(const k of ['x','y','va
   if(s.nm)for(const q of s.nm)if(q!=='吉良上野介'&&![...RONIN,...KIRA].some(r=>r[0]===q))err.push(`${n}: 名簿にない人 ${q}`);const p=SCENES[i-1];if(s.R&&p&&p.R&&p.R[1]!==s.R[0])err.push(`${n}: 討ち入りの時計が前の場面とつながらない`);});
 const cnt=k=>RONIN.filter(k).length;for(const [n,v,w] of [['四十七士',RONIN.length,47],['表門',cnt(r=>r[2]==='o'),23],['裏門',cnt(r=>r[2]==='u'),24],['細川',cnt(r=>r[5]==='細川'),17],['松平',cnt(r=>r[5]==='松平'),10],['毛利',cnt(r=>r[5]==='毛利'),10],['水野',cnt(r=>r[5]==='水野'),9]])if(v!==w)err.push(`${n} が ${v} 人（${w} 人のはず）`);
 if(err.length){err.forEach(e=>console.error('  誤り '+e));process.exit(1);}
+// 録音した声。ako/voice/ の mp3 を埋め込む。文を変えたら録り直す（list.json に、録ったときの文を残してある）
+const VL=JSON.parse(rd('ako/voice/list.json')),VO={};for(const [k,L] of Object.entries(VL)){const s=SCENES[parseInt(k,10)]?.[k.endsWith('y')?'vb':'va'];if(!s||s!==L.t)err.push(`声 ${k}: 語りの文が、録ったときと違う`);VO[k]=L.c.map(([f,d])=>[fs.readFileSync(path.join(H,'ako/voice',f)).toString('base64'),d]);}
+SCENES.forEach((s,i)=>{for(const m of 'xy')if(!VO[i+m])err.push(`声 ${i+m} がない`);});if(err.length){err.forEach(e=>console.error('  誤り '+e));process.exit(1);}
+const voice='const VOICE='+JSON.stringify(VO)+';';
 const doc=`<!DOCTYPE html>
 <!--
 このファイルは sengoku-3d-engine/build-ako.mjs で自動で組み立てたもの。直接編集せず sengoku-3d-engine/ako/ を直す
@@ -19,6 +23,6 @@ Implementation Intent: 記録に残る赤穂事件と、芝居・講談・映画
 地形の出典: 国土地理院ウェブサイト「地理院タイル（標高タイル（基盤地図情報数値標高モデル））」 https://maps.gsi.go.jp/development/ichiran.html （PDL1.0 https://www.digital.go.jp/resources/open_data/public_data_license_v1.0 ）を加工して作成
 -->
 `;
-const html=doc+rd('ako/page.html').replace('/*SCRIPT*/',()=>["'use strict';",rd('ako/terrain.js'),data,rd('ako/core.js'),rd('ako/man.js'),rd('ako/sets.js'),rd('ako/raid.js'),rd('src/narration.js'),rd('ako/main.js')].join('\n\n'))+'\n',old=fs.existsSync(out)?fs.readFileSync(out,'utf8').replace(/\r\n/g,'\n'):null;
+const html=doc+rd('ako/page.html').replace('/*SCRIPT*/',()=>["'use strict';",rd('ako/terrain.js'),data,rd('ako/core.js'),rd('ako/man.js'),rd('ako/sets.js'),rd('ako/raid.js'),rd('src/narration.js'),voice,rd('ako/voice.js'),rd('ako/main.js')].join('\n\n'))+'\n',old=fs.existsSync(out)?fs.readFileSync(out,'utf8').replace(/\r\n/g,'\n'):null;
 if(process.argv.includes('--check')){console.log('ako',old===html?'OK':'古い');process.exit(old===html?0:1);}
 fs.mkdirSync(path.dirname(out),{recursive:true});fs.writeFileSync(out,html);console.log('書き出し',out,Math.round(html.length/1024)+'KB','場面',SCENES.length);
