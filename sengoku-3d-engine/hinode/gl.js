@@ -7,17 +7,19 @@ function prog(vs,fs){const p=gl.createProgram();for(const [t,s] of [[gl.VERTEX_S
   ['aP','iA','iB','iC'].forEach((n,i)=>gl.bindAttribLocation(p,i,n));gl.linkProgram(p);if(!gl.getProgramParameter(p,gl.LINK_STATUS))throw new Error(gl.getProgramInfoLog(p));const U={},n=gl.getProgramParameter(p,gl.ACTIVE_UNIFORMS);for(let i=0;i<n;i++){const k=gl.getActiveUniform(p,i).name.replace('[0]','');U[k]=gl.getUniformLocation(p,k);}return {p,U};}
 
 /* ---- 高さ ---- 1 = 10m。海は 0 */
-const [B0,B1,B2,B3]=TERRAIN.b,[GW,GH]=TERRAIN.n,DLO=(B1-B0)/(GW-1),DLA=(B3-B2)/(GH-1),KA=111.0,KO=111.32,EXW=3,ER=6371;let EX=EXW;   // 山の高さの強調。引きの画は3倍、寄りの画は1倍（本当の高さ）
-let HQ=null;
+// 地形は2枚。日本列島と、平戸から与那国島まで。格子の間隔は同じで、飛び立つときに入れかえる
+const DLO=(TERRAIN.b[1]-TERRAIN.b[0])/(TERRAIN.n[0]-1),DLA=(TERRAIN.b[3]-TERRAIN.b[2])/(TERRAIN.n[1]-1),KA=111.0,KO=111.32,EXW=3,ER=6371;let EX=EXW;   // 山の高さの強調。引きの画は3倍、寄りの画は1倍（本当の高さ）
+let B0,B1,B2,B3,GW,GH,HQ=null,texH,texL,REG=-1;const REGS=[];
+function region(i){if(i===REG||!REGS[i])return;REG=i;({q:HQ,tex:texH,lamp:texL}=REGS[i]);[B0,B1,B2,B3]=REGS[i].b;[GW,GH]=REGS[i].n;}
 const hAt=(lo,la)=>{const x=(lo-B0)/DLO,y=(B3-la)/DLA,i=Math.floor(x),j=Math.floor(y);if(i<0||j<0||i>=GW-1||j>=GH-1)return 0;const u=x-i,v=y-j,k=j*GW+i;return ((HQ[k]*(1-u)+HQ[k+1]*u)*(1-v)+(HQ[k+GW]*(1-u)+HQ[k+GW+1]*u)*v)*.01;};   // km
-async function loadTerrain(){const b=Uint8Array.from(atob(TERRAIN.d),c=>c.charCodeAt(0)),z=new Uint8Array(await new Response(new Blob([b]).stream().pipeThrough(new DecompressionStream('deflate-raw'))).arrayBuffer()),n=GW*GH,q=HQ=new Uint16Array(n);let e=n;
+async function loadTerrain(D){const [GW,GH]=D.n,b=Uint8Array.from(atob(D.d),c=>c.charCodeAt(0)),z=new Uint8Array(await new Response(new Blob([b]).stream().pipeThrough(new DecompressionStream('deflate-raw'))).arrayBuffer()),n=GW*GH,q=new Uint16Array(n);let e=n;
   for(let j=0,k=0;j<GH;j++)for(let i=0;i<GW;i++,k++){let v=z[k];if(v===255){v+=z[e]|z[e+1]<<8;e+=2;}const d=v&1?-(v+1>>1):v>>1,a=j?q[k-GW]:0,l=i?q[k-1]:0;q[k]=d+(a||l?a+l-(i&&j?q[k-GW-1]:0):0);}
   // 半精度の小数にして送る。縮めた絵も自分で作る
   const hf=new Uint16Array(4096);for(let v=1;v<4096;v++){const x=Math.floor(Math.log2(v));hf[v]=(x+15)<<10|(v/2**x-1)*1024;}
   const t=gl.createTexture();gl.bindTexture(gl.TEXTURE_2D,t);gl.pixelStorei(gl.UNPACK_ALIGNMENT,1);let w=GW,h=GH,s=q;gl.texStorage2D(gl.TEXTURE_2D,6,gl.R16F,w,h);
   for(let l=0;l<6;l++){const o=new Uint16Array(w*h);for(let i=0;i<o.length;i++)o[i]=hf[s[i]];gl.texSubImage2D(gl.TEXTURE_2D,l,0,0,w,h,gl.RED,gl.HALF_FLOAT,o);const W=w>>1,H=h>>1,r=new Uint16Array(W*H);for(let j=0;j<H;j++)for(let i=0;i<W;i++){const k=2*j*w+2*i;r[j*W+i]=(s[k]+s[k+1]+s[k+w]+s[k+w+1]+2)>>2;}s=r;w=W;h=H;}
-  for(const [k,v] of [[gl.TEXTURE_MIN_FILTER,gl.LINEAR_MIPMAP_LINEAR],[gl.TEXTURE_MAG_FILTER,gl.LINEAR],[gl.TEXTURE_WRAP_S,gl.CLAMP_TO_EDGE],[gl.TEXTURE_WRAP_T,gl.CLAMP_TO_EDGE]])gl.texParameteri(gl.TEXTURE_2D,k,v);return t;}
-function lampTex(){const c=document.createElement('canvas');c.width=1024;c.height=1024;const g=c.getContext('2d');g.fillStyle='#000';g.fillRect(0,0,1024,1024);g.globalCompositeOperation='lighter';for(const [lo,la,w] of LAMPS){const x=(lo-B0)/(B1-B0)*1024,y=(B3-la)/(B3-B2)*1024,r=2.5+Math.sqrt(w)*2.3,q=g.createRadialGradient(x,y,0,x,y,r);q.addColorStop(0,`rgba(255,255,255,${Math.min(1,.45+w/24)})`);q.addColorStop(.4,`rgba(255,255,255,${.2+w/60})`);q.addColorStop(1,'rgba(255,255,255,0)');g.fillStyle=q;g.fillRect(x-r,y-r,2*r,2*r);}
+  for(const [k,v] of [[gl.TEXTURE_MIN_FILTER,gl.LINEAR_MIPMAP_LINEAR],[gl.TEXTURE_MAG_FILTER,gl.LINEAR],[gl.TEXTURE_WRAP_S,gl.CLAMP_TO_EDGE],[gl.TEXTURE_WRAP_T,gl.CLAMP_TO_EDGE]])gl.texParameteri(gl.TEXTURE_2D,k,v);REGS.push({q,tex:t,lamp:lampTex(D.b),b:D.b,n:D.n});}
+function lampTex([B0,B1,B2,B3]){const c=document.createElement('canvas');c.width=1024;c.height=1024;const g=c.getContext('2d');g.fillStyle='#000';g.fillRect(0,0,1024,1024);g.globalCompositeOperation='lighter';for(const [lo,la,w] of LAMPS){const x=(lo-B0)/(B1-B0)*1024,y=(B3-la)/(B3-B2)*1024,r=2.5+Math.sqrt(w)*2.3,q=g.createRadialGradient(x,y,0,x,y,r);q.addColorStop(0,`rgba(255,255,255,${Math.min(1,.45+w/24)})`);q.addColorStop(.4,`rgba(255,255,255,${.2+w/60})`);q.addColorStop(1,'rgba(255,255,255,0)');g.fillStyle=q;g.fillRect(x-r,y-r,2*r,2*r);}
   const t=gl.createTexture();gl.bindTexture(gl.TEXTURE_2D,t);gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA,gl.RGBA,gl.UNSIGNED_BYTE,c);gl.generateMipmap(gl.TEXTURE_2D);return t;}
 
 /* ---- 空 ---- uK：x 太陽のふちの高さ（度、水平線で0）、y 時、z 水平線の下がり（ラジアン）、w 太陽の円の半径 */
@@ -36,8 +38,8 @@ void main(){ vec3 d=normalize(uF+uR*vQ.x*uTn.x+uU*vQ.y*uTn.y); float a=asin(d.y)
 
 /* ---- 地面と海 ---- 歩く人のまわりほど細かい、入れ子の格子 */
 const NG=SMALL?176:256;
-const PT=prog(`in vec2 aP; uniform sampler2D uH; uniform mat4 uVP; uniform vec2 uC,uW; uniform float uS; uniform vec4 uG; uniform vec3 uCam; uniform float uEx,uZ; out vec3 vP; out vec2 vT;
-void main(){ vec2 T=uC+aP*uS; vT=T; vec2 u=(T+0.5)/uG.xy; float h=(u.x<0.0||u.y<0.0||u.x>1.0||u.y>1.0)?0.0:textureLod(uH,u,log2(uS)).r*0.01; float la=${B3.toFixed(4)}-T.y*uG.w; vec2 p=vec2((T.x-uW.x)*uG.z*${KO}*cos(radians(la)),(T.y-uW.y)*uG.w*${KA.toFixed(1)}); h*=mix(1.0,smoothstep(0.7,1.9,length(p)),uZ); vP=vec3(p.x,(h-(dot(p,p)-2.0*dot(p,uCam.xz))/${(2*ER).toFixed(1)})*uEx,p.y); gl_Position=uVP*vec4(vP,1.0); }`,`in vec3 vP; in vec2 vT; out vec4 o; uniform sampler2D uH,uLm; uniform vec4 uG,uIn; uniform vec4 uE; uniform vec2 uKm; uniform float uZ,uKs; ${SKY}
+const PT=prog(`in vec2 aP; uniform sampler2D uH; uniform mat4 uVP; uniform vec2 uC,uW; uniform float uS; uniform vec4 uG; uniform vec3 uCam; uniform float uEx,uZ; uniform vec2 uB; out vec3 vP; out vec2 vT;
+void main(){ vec2 T=uC+aP*uS; vT=T; vec2 u=(T+0.5)/uG.xy; float h=(u.x<0.0||u.y<0.0||u.x>1.0||u.y>1.0)?0.0:textureLod(uH,u,log2(uS)).r*0.01; float la=uB.y-T.y*uG.w; vec2 p=vec2((T.x-uW.x)*uG.z*${KO}*cos(radians(la)),(T.y-uW.y)*uG.w*${KA.toFixed(1)}); h*=mix(1.0,smoothstep(0.7,1.9,length(p)),uZ); vP=vec3(p.x,(h-(dot(p,p)-2.0*dot(p,uCam.xz))/${(2*ER).toFixed(1)})*uEx,p.y); gl_Position=uVP*vec4(vP,1.0); }`,`in vec3 vP; in vec2 vT; out vec4 o; uniform sampler2D uH,uLm; uniform vec4 uG,uIn; uniform vec4 uE; uniform vec2 uKm; uniform float uZ,uKs; uniform vec2 uB; ${SKY}
 float H(vec2 T){return texture(uH,(T+0.5)/uG.xy).r;} float HL(vec2 T,float l){return textureLod(uH,(T+0.5)/uG.xy,l).r;}
 void main(){ if(abs(vT.x-uIn.x)<uIn.z&&abs(vT.y-uIn.y)<uIn.z)discard;
  vec3 e=vP-uCam; float D=length(e); vec3 v=e/D; float z=daz(v),px=length(fwidth(vT)); float l=max(0.0,log2(px)); bool in_=vT.x>1.0&&vT.y>1.0&&vT.x<uG.x-2.0&&vT.y<uG.y-2.0;
@@ -49,7 +51,7 @@ void main(){ if(abs(vT.x-uIn.x)<uIn.z&&abs(vT.y-uIn.y)<uIn.z)discard;
   float n1=ns(vT*0.9),n2=mix(0.5,ns(vT*3.1+9.0),smoothstep(0.42,0.16,px)),n3=mix(0.5,ns(vT*9.0+5.0),smoothstep(0.15,0.05,px)); vec2 g=vec2(hx/k.x,hy/k.y)*0.01*mix(4.05,2.2,uZ); float st=length(g); g+=(vec2(n2,mix(0.5,ns(vT*3.1+50.0),smoothstep(0.42,0.16,px)))-0.5)*min(st,0.6)*0.9; vec3 n=normalize(vec3(-g.x,1.0,-g.y));
   // 山のかげ：太陽のほうへ地形をたどる
   float sh=1.0; if(lit>0.0){ vec2 dT=uE.zw; float tn=tan(radians(max(el*0.9+0.32,0.12))); float q=1.0; for(int i=0;i<${SMALL?9:16};i++){ float t=0.7*q; q*=1.33; float hh=HL(vT+dT*t,max(l,log2(t*0.12+1.0)))*0.01-t*t/12742.0; float r=hm*0.001+tn*t; sh=min(sh,1.0-smoothstep(-0.02,0.10+t*0.002,hh-r)); } }
-  float la=${B3.toFixed(2)}-vT.y*uG.w,lo=${B0.toFixed(2)}+vT.x*uG.z; float js=smoothstep(-0.4,0.9,(la-35.4)*0.75-(lo-135.5)*0.62+ (lo>140.0&&la>41.2?0.7:0.0)); float sl=mix(mix(1500.0,880.0,smoothstep(33.0,36.5,la)),mix(560.0,60.0,smoothstep(40.2,42.6,la)),smoothstep(37.0,40.5,la)); sl=mix(sl,sl*0.22,js*smoothstep(34.0,36.0,la)); float sn=smoothstep(sl*0.75,sl*1.25+60.0,hm+(n1-0.5)*sl*0.5+(n3-0.5)*80.0);
+  float la=uB.y-vT.y*uG.w,lo=uB.x+vT.x*uG.z; float js=smoothstep(-0.4,0.9,(la-35.4)*0.75-(lo-135.5)*0.62+ (lo>140.0&&la>41.2?0.7:0.0)); float sl=mix(mix(1500.0,880.0,smoothstep(33.0,36.5,la)),mix(560.0,60.0,smoothstep(40.2,42.6,la)),smoothstep(37.0,40.5,la)); sl=mix(sl,sl*0.22,js*smoothstep(34.0,36.0,la)); float sn=smoothstep(sl*0.75,sl*1.25+60.0,hm+(n1-0.5)*sl*0.5+(n3-0.5)*80.0);
   vec3 plain=mix(vec3(0.33,0.30,0.20),vec3(0.24,0.27,0.17),n2),wood=mix(vec3(0.085,0.15,0.095),vec3(0.17,0.20,0.11),n1*0.6+n3*0.4); vec3 al=mix(plain,wood,smoothstep(0.03,0.16,st+(n2-0.5)*0.05)*0.95); al=mix(al,vec3(0.30,0.28,0.25),smoothstep(1900.0,2400.0,hm)); al=mix(al,mix(vec3(0.80,0.84,0.92),vec3(1.05,0.72,0.66),lit*smoothstep(6.0,2.0,el)),sn*(0.92-0.35*smoothstep(0.35,0.9,st)));
   float w=max(dot(n,normalize(uSD+vec3(0,0.05,0))),0.0),w2=max(dot(n,normalize(uSD*vec3(1,0,1)+vec3(0,0.5,0))),0.0); vec3 L=uAmb*(0.62+0.38*n.y+0.35*w2)+uGlo*w2*w2*0.22+uSun*lit*sh*(w*2.3+0.10); c=al*L;
   float lm=texture(uLm,vT/uG.xy).r; float tw=mix(0.55,pow(ns(vT*2.3),3.0)*2.6+pow(ns(vT*4.7+7.0),4.0)*3.0,smoothstep(0.30,0.10,px)); c+=vec3(1.0,0.66,0.30)*lm*(0.10+tw*0.75)*smoothstep(260.0,40.0,hm)*smoothstep(1.0,-1.0,el)*0.95;
