@@ -1,0 +1,101 @@
+<!DOCTYPE html>
+<!--
+AI Model: Claude Opus 5.6
+User Prompt: イケメンキャラクタを表示してナレーションをしているように見せる仕組みを作って
+AI Approach: 画像を使わず Canvas の曲線だけでオリジナルの男性キャラクターを描き、声から母音を見分けて口の形を決める。
+  見本の声は音声合成の時刻表どおりに、読み込んだ音声・動画・マイクはその場の音の共鳴(フォルマント)を調べて動かす。
+  まばたき、視線、うなずき、息づかい、髪の揺れ、眉の動きを声の強弱に重ねる。
+Implementation Intent: 動画の解説役として重ねて使う。単独の録画、動画への合成、ほかのページへの埋め込み(?embed=1)の三通りに対応する。
+声: VOICEVOX:青山龍星
+-->
+<html lang="ja"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><title>語り部 — 声に合わせて話すキャラクター</title>
+<style>
+*{box-sizing:border-box}html,body{margin:0;height:100%}body{background:#12161f;color:#e9e4d8;font:15px/1.6 "Hiragino Sans","Yu Gothic UI","Noto Sans JP",sans-serif;display:flex;height:100dvh}
+#st{flex:1;min-width:0;min-height:0;display:flex;align-items:center;justify-content:center;padding:14px;position:relative}
+#c{max-width:100%;max-height:100%;border-radius:8px;box-shadow:0 8px 40px #0008;background:repeating-conic-gradient(#555 0 25%,#666 0 50%) 0 0/24px 24px}
+#pn{width:330px;overflow:auto;padding:16px 18px 24px;background:#1a202c;border-left:1px solid #2c3546}
+h1{font-size:19px;margin:0 0 2px;letter-spacing:.08em}h2{font-size:13px;margin:18px 0 7px;color:#d8c08a;font-weight:600}.sm{font-size:12px;color:#a3abba;margin:6px 0 0}
+.r{display:flex;flex-wrap:wrap;gap:6px}button,.f{font:inherit;font-size:14px;color:inherit;background:#2a3344;border:1px solid #3c4860;border-radius:6px;padding:8px 11px;min-height:40px;cursor:pointer}
+button:hover,.f:hover{background:#35415a}button.on{background:#d8c08a;color:#1b1710;border-color:#d8c08a}button:focus-visible,.f:focus-within,textarea:focus-visible,input:focus-visible{outline:2px solid #8fc0ff;outline-offset:2px}
+.f input{position:absolute;opacity:0;width:1px;height:1px}textarea{width:100%;height:62px;font:inherit;color:inherit;background:#12161f;border:1px solid #3c4860;border-radius:6px;padding:8px;resize:vertical}input[type=range]{width:100%;accent-color:#d8c08a}
+#rec.on{background:#c23b3b;color:#fff;border-color:#c23b3b}#ms{min-height:1.6em;color:#ffd9a0}
+@media(max-width:760px){body{flex-direction:column}#st{flex:0 0 46dvh;padding:8px}#pn{width:auto;flex:1;border-left:0;border-top:1px solid #2c3546}}
+body.embed{background:transparent}.embed #pn{display:none}.embed #st{padding:0;flex:1 1 100%}.embed #c{background:none;box-shadow:none;border-radius:0}
+</style></head><body>
+<div id="st"><canvas id="c" aria-label="話すキャラクター"></canvas></div>
+<div id="pn"><h1>語り部</h1><p class="sm" style="margin:0">声に合わせて、口と表情が動きます。</p>
+<h2>話させる</h2><div class="r" id="vs"></div>
+<div class="r" style="margin-top:6px"><label class="f">音声・動画を開く<input type="file" id="fa" accept="audio/*,video/*"></label><button id="mi">マイク</button><button id="sp">止める</button></div>
+<textarea id="tx" style="margin-top:8px" aria-label="話す文章">こんばんは。今夜は、どの時代へ参りましょうか。</textarea><div class="r"><button id="ty">この文章を話す</button></div>
+<p class="sm" id="ms" role="status"></p>
+<h2>見た目</h2><div class="r" data-k="wear"><button data-v="haori">羽織</button><button data-v="suit">スーツ</button></div>
+<div class="r" data-k="hair" style="margin-top:6px"><button data-v="kuro">黒髪</button><button data-v="kuri">栗色</button><button data-v="gin">銀髪</button></div>
+<h2>表情</h2><div class="r" data-k="mood"><button data-v="auto">おまかせ</button><button data-v="calm">穏やか</button><button data-v="smile">微笑み</button><button data-v="serious">真剣</button><button data-v="surprise">驚き</button><button data-v="sad">憂い</button></div>
+<h2>画面</h2><div class="r" data-k="shape"><button data-v="wide">横長</button><button data-v="tall">縦長</button></div>
+<div class="r" data-k="bg" style="margin-top:6px"><button data-v="room">座敷</button><button data-v="night">夜の街</button><button data-v="green">緑一色</button><button data-v="none">透明</button></div>
+<div class="r" data-k="pos" style="margin-top:6px"><button data-v="left">左</button><button data-v="center">中央</button><button data-v="right">右</button></div>
+<label class="sm" style="display:block">大きさ<input type="range" id="sz" min="25" max="120"></label>
+<div class="r"><button id="cp" aria-pressed="true">字幕</button></div>
+<h2>動画にする</h2><div class="r"><button id="rec">録画を始める</button></div><p class="sm">録画を始めてから話させ、終わったら止めると保存されます。「この文章を話す」の声は、ブラウザーの都合で録音されません。</p>
+<p class="sm">見本の声：VOICEVOX:青山龍星<br>キャラクターは、このページのために描いたオリジナルです。</p></div>
+<script>
+/*PARTS*/
+const VO=/*VOICES*/;
+const $=i=>document.getElementById(i),Q=new URLSearchParams(location.search),EMB=Q.has('embed'),cv=$('c'),g=cv.getContext('2d'),N=new Narrator(),A=new Actor(),ear=new Ear();
+const S={wear:'haori',hair:'kuro',mood:'auto',shape:innerWidth<760?'wide':'wide',bg:'room',pos:'center',size:96,cap:true};for(const k in S)if(Q.has(k))S[k]=typeof S[k]==='number'?+Q.get(k)||S[k]:Q.get(k);
+if(EMB){document.body.classList.add('embed');S.bg='none';S.size=+Q.get('size')||100;S.cap=false;}
+if(!Narrator.HAIR[S.hair])S.hair='kuro';if(S.wear!=='suit')S.wear='haori';
+let ac,an,dest,buf,src=null,tl=null,t0=0,cap='',auto='calm',media=null,pic=null,say=null,mic=null,recd=null,ext=null,live=false;
+const msg=s=>$('ms').textContent=s;
+function audio(){if(!ac){ac=new(window.AudioContext||window.webkitAudioContext)();an=ac.createAnalyser();an.fftSize=2048;buf=new Float32Array(2048);dest=ac.createMediaStreamDestination();}ac.resume();return ac;}
+function stop(){if(src){src.onended=null;try{src.stop()}catch{}src=null;}if(media){media.pause();URL.revokeObjectURL(media.src);media=null;}if(mic){mic.getTracks().forEach(t=>t.stop());mic=null;}window.speechSynthesis?.cancel();if(an)an.disconnect();tl=say=ext=null;live=false;cap='';auto='calm';$('mi').classList.remove('on');}
+const parse=s=>s.split(' ').map(x=>{const m=/^(\d+)(.+)$/.exec(x);return[+m[1]/100,m[2]];});
+const at=mouthAt;
+async function sample(i){stop();const a=audio(),v=VO[i];msg('');const id=sample.id=(sample.id||0)+1;v.b??=await a.decodeAudioData(Uint8Array.from(atob(v.mp3),c=>c.charCodeAt(0)).buffer);if(id!==sample.id)return;
+ src=a.createBufferSource();src.buffer=v.b;src.connect(a.destination);src.connect(dest);src.connect(an);t0=a.currentTime+.06;src.start(t0);tl=parse(v.tl);live=true;cap=v.text;auto=v.mood;src.onended=()=>stop();}
+function open_(f){stop();const a=audio(),vd=f.type.startsWith('video');media=document.createElement(vd?'video':'audio');media.playsInline=true;media.src=URL.createObjectURL(f);const m=media,n=a.createMediaElementSource(m);n.connect(an);
+ const d=a.createDelay(.2);d.delayTime.value=vd?0:.045;n.connect(d);d.connect(a.destination);d.connect(dest);live=true;m.onended=()=>{if(media===m)stop();};m.onerror=()=>{msg('このファイルは再生できませんでした。MP4、WebM、MP3、WAV でお試しください。');if(media===m)stop();};
+ if(vd){m.onloadedmetadata=()=>{set('shape',m.videoHeight>m.videoWidth?'tall':'wide');if(S.size>70)size(m.videoHeight>m.videoWidth?24:34);if(S.pos==='center')set('pos','right');};msg('動画の音に合わせて話します。音楽や効果音にも口が動くことがあります。');}else msg('');m.play().catch(()=>{});}
+function speak(x){x=x.trim();if(!x)return msg('文章を入れてください。');if(!window.speechSynthesis)return msg('このブラウザーは読み上げに対応していません。');stop();audio();const u=new SpeechSynthesisUtterance(x);u.lang='ja-JP';const V=speechSynthesis.getVoices().filter(v=>/^ja/i.test(v.lang));u.voice=V.find(v=>/keita|ichiro|otoya|hattori|daichi|naoki|male/i.test(v.name)&&!/female/i.test(v.name))||V[0]||null;u.pitch=.9;
+ // 読み上げの音は取り出せないため、文字から口の動きを作る
+ const L=textTL(x),me={L,len:L.at(-1)[0]+.1,t:0,on:false};say=me;cap=x;auto='smile';u.onstart=()=>{if(say===me){me.on=true;me.t=0;}};u.onend=()=>{if(say===me)stop();};u.onerror=e=>{if(say===me){stop();if(e.error!=='interrupted'&&e.error!=='canceled')msg('読み上げを始められませんでした。');}};msg(V.length?'':'日本語の声が見つからないため、読み上げられないことがあります。');speechSynthesis.speak(u);}
+async function micOn(){if(mic)return stop();stop();audio();try{mic=await navigator.mediaDevices.getUserMedia({audio:{echoCancellation:true}});}catch{return msg('マイクを使えませんでした。ブラウザーの許可を確かめてください。');}const n=ac.createMediaStreamSource(mic);n.connect(an);n.connect(dest);live=true;$('mi').classList.add('on');msg('話しかけてください。音はどこにも送られません。');}
+function rec(){if(recd){recd.stop();return;}if(!cv.captureStream||!window.MediaRecorder)return msg('このブラウザーは録画に対応していません。');audio();const st=cv.captureStream(30);dest.stream.getAudioTracks().forEach(t=>st.addTrack(t));
+ const ty=(S.bg==='none'&&!vid()?[]:['video/mp4;codecs=avc1.640028,mp4a.40.2','video/mp4']).concat('video/webm;codecs=vp9,opus','video/webm;codecs=vp8,opus','video/webm','video/mp4').find(t=>MediaRecorder.isTypeSupported(t)),ch=[];
+ recd=new MediaRecorder(st,{mimeType:ty,videoBitsPerSecond:1e7});recd.ondataavailable=e=>e.data.size&&ch.push(e.data);recd.onstop=()=>{const b=new Blob(ch,{type:ty.split(';')[0]}),a=document.createElement('a');a.href=URL.createObjectURL(b);a.download='語り部.'+(ty.includes('mp4')?'mp4':'webm');window.lastRec=b;a.click();setTimeout(()=>URL.revokeObjectURL(a.href),6e4);recd=null;st.getVideoTracks().forEach(t=>t.stop());$('rec').classList.remove('on');$('rec').textContent='録画を始める';msg('動画を保存しました（'+(b.size/1e6).toFixed(1)+' MB）。');};
+ recd.start(500);$('rec').classList.add('on');$('rec').textContent='録画を止めて保存';msg('録画中です。');}
+// 背景
+const vid=()=>media&&media.videoWidth?media:null,BG={};
+function back(k,W,H){const id=k+W;if(BG[id])return BG[id];const b=document.createElement('canvas');b.width=W;b.height=H;const x=b.getContext('2d'),rc=(c,a,d,w,h)=>{x.fillStyle=c;x.fillRect(a,d,w,h);};
+ if(k==='room'){const q=x.createLinearGradient(0,0,0,H);q.addColorStop(0,'#5b4630');q.addColorStop(1,'#2c2118');rc(q,0,0,W,H);const pw=H*.44,n=Math.ceil(W/pw)+1,o=(W-n*pw)/2,y0=H*.1,y1=H*.86;rc('#35281b',0,y0-H*.03,W,H*.03);
+  for(let i=0;i<n;i++){const a=o+i*pw;rc('#2b1f15',a,y0,pw,y1-y0);const p=x.createLinearGradient(0,y0,0,y1);p.addColorStop(0,'#f3dfb4');p.addColorStop(1,'#d9b47c');rc(p,a+8,y0+8,pw-16,(y1-y0)*.8);rc('#46341f',a+8,y0+(y1-y0)*.82,pw-16,(y1-y0)*.16);x.fillStyle='#5b432b';for(let j=1;j<4;j++)x.fillRect(a+pw*j/4-2,y0+8,4,(y1-y0)*.8);for(let j=1;j<7;j++)x.fillRect(a+8,y0+(y1-y0)*.8*j/7,pw-16,4);}
+  const t=x.createLinearGradient(0,y1,0,H);t.addColorStop(0,'#7d7446');t.addColorStop(1,'#4b4529');rc(t,0,y1,W,H-y1);}
+ else{const q=x.createLinearGradient(0,0,0,H);q.addColorStop(0,'#0b1230');q.addColorStop(.7,'#31305e');q.addColorStop(1,'#6a4a6c');rc(q,0,0,W,H);let s=7;const R=()=>(s=s*16807%2147483647)/2147483647;for(let L=0;L<2;L++)for(let a=-20;a<W;){const w=H*(.06+R()*.09),h=H*(.25+R()*.35)*(L?.75:1);rc(L?'#0d1228':'#1a2147',a,H-h,w,h);for(let yy=H-h+14;yy<H;yy+=H*.026)for(let xx=a+9;xx<a+w-9;xx+=H*.017)if(R()<.3)rc(R()<.7?'#ffd98ccc':'#bcd8ffaa',xx,yy,H*.007,H*.011);a+=w+3;}}
+ const v=x.createRadialGradient(W/2,H*.45,H*.2,W/2,H*.5,Math.max(W,H)*.7);v.addColorStop(0,'#0000');v.addColorStop(1,'#000a');rc(v,0,0,W,H);
+ const z=document.createElement('canvas');z.width=W;z.height=H;const y=z.getContext('2d');y.filter=`blur(${H*.006|0}px)`;y.drawImage(b,0,0);return BG[id]=z;}
+function wrap(x,t,w){const o=[];for(const p of t.match(/[^。！？]+[。！？」』]*|[。！？]+/g)||[t]){const n=Math.ceil(x.measureText(p).width/w),m=n>1?Math.ceil(p.length/n)+1:1e9;let l='';for(const ch of p){if((l.length>=m||x.measureText(l+ch).width>w)&&!'、。！？」』ーっゃゅょ'.includes(ch)){o.push(l);l='';}l+=ch;}if(l)o.push(l);}return o.slice(-4);}
+function paint(s){const E=EMB,W=E?cv.clientWidth*dpr()||800:S.shape==='tall'?1080:1920,H=E?cv.clientHeight*dpr()||920:S.shape==='tall'?1920:1080;if(cv.width!==(W|0)||cv.height!==(H|0)){cv.width=W;cv.height=H;}
+ g.clearRect(0,0,W,H);const v=vid();if(v){g.fillStyle='#000';g.fillRect(0,0,W,H);const k=Math.min(W/v.videoWidth,H/v.videoHeight);g.drawImage(v,(W-v.videoWidth*k)/2,(H-v.videoHeight*k)/2,v.videoWidth*k,v.videoHeight*k);}else if(S.bg==='green'){g.fillStyle='#00b140';g.fillRect(0,0,W,H);}else if(S.bg!=='none')g.drawImage(back(S.bg==='night'?'night':'room',W,H),0,0);
+ const h=Math.min(H,W*1.15)*S.size/100,w=h/1.15,X=E?(W-w)/2:S.pos==='left'?-w*.06:S.pos==='right'?W-w*.94:(W-w)/2;N.wear=S.wear;N.hair=S.hair;N.draw(g,X,H-h,h,s);
+ if(S.cap&&cap&&!v){const f=S.shape==='tall'?50:46;g.font=`600 ${f}px "Hiragino Sans","Yu Gothic UI","Noto Sans JP",sans-serif`;g.textAlign='center';const L=wrap(g,cap,W*.84),y=H-(S.shape==='tall'?H*.1:54)-L.length*f*1.45;g.fillStyle='rgba(10,13,20,.72)';const bw=Math.max(...L.map(l=>g.measureText(l).width))+70;g.beginPath();g.roundRect(W/2-bw/2,y-20,bw,L.length*f*1.45+30,12);g.fill();g.fillStyle='#fff';L.forEach((l,i)=>g.fillText(l,W/2,y+f+i*f*1.45));}}
+const dpr=()=>Math.min(2,devicePixelRatio||1);if(EMB){cv.style.width=cv.style.height='100%';}
+let last=0;
+function frame(now){const dt=last?(now-last)/1000:.016;last=now;let v='-',e=0;
+ if(ext){const t=(now-ext.t0)/1000;v=at(ext.L,t);e=v==='-'?0:.6;if(t>ext.len)ext=null;}
+ else if(say){if(say.on){say.t+=dt;v=at(say.L,say.t%say.len);e=v==='-'?0:.55+.3*Math.sin(say.t*5);}}
+ else if(live){an.getFloatTimeDomainData(buf);v=ear.hear(buf,ac.sampleRate,dt);e=ear.e;if(tl)v=at(tl,ac.currentTime-t0-(ac.outputLatency||0)+.06);}
+ A.mood=S.mood==='auto'?auto:S.mood;window.dbg={v,e};paint(window.last=A.step(dt,v,e));requestAnimationFrame(frame);}
+function set(k,v){S[k]=v;document.querySelectorAll(`[data-k=${k}] button`).forEach(b=>{const o=b.dataset.v===v;b.classList.toggle('on',o);b.setAttribute('aria-pressed',o);});}
+function size(v){S.size=v;$('sz').value=v;}
+document.querySelectorAll('[data-k]').forEach(d=>{const k=d.dataset.k;d.onclick=e=>{const v=e.target.dataset.v;if(v)set(k,v);};set(k,S[k]);});size(S.size);$('sz').oninput=e=>S.size=+e.target.value;
+const capb=()=>{$('cp').classList.toggle('on',S.cap);$('cp').setAttribute('aria-pressed',S.cap);};$('cp').onclick=()=>{S.cap=!S.cap;capb();};capb();
+VO.forEach((v,i)=>{const b=document.createElement('button');b.textContent=v.name;b.onclick=()=>sample(i);$('vs').append(b);});
+$('fa').onchange=e=>{const f=e.target.files[0];if(f)open_(f);e.target.value='';};$('mi').onclick=micOn;$('sp').onclick=()=>{stop();msg('');};$('ty').onclick=()=>speak($('tx').value);$('rec').onclick=rec;
+/* 埋め込み用。親ページから postMessage で指示する
+   {katari:'talk', tl:'12a 24i …'(百分の一秒＋口の形), mood}／{katari:'text', sec:秒数, mood}／{katari:'stop'}／{katari:'set', wear, hair, mood} */
+addEventListener('message',e=>{const m=e.data;if(!m||typeof m.katari!=='string')return;if(m.katari==='stop'){ext=null;auto='calm';}
+ else if(m.katari==='set'){if(['haori','suit'].includes(m.wear))set('wear',m.wear);if(Narrator.HAIR[m.hair])set('hair',m.hair);if(MOOD[m.mood]||m.mood==='auto')set('mood',m.mood);}
+ else{let L;if(m.katari==='talk'&&/^\d+\S+( \d+\S+)*$/.test(m.tl||''))L=parse(m.tl);else if(m.katari==='text'&&m.sec>0){L=[];for(let t=.05;t<Math.min(600,m.sec)-.2;){L.push([t,'aaiueoon'[Math.random()*8|0]]);t+=.1+Math.random()*.06;if(Math.random()<.05){L.push([t,'-']);t+=.25;}}L.push([m.sec-.2,'-']);}else return;
+  ext={L,len:L.at(-1)[0]+.3,t0:performance.now()};if(MOOD[m.mood])auto=m.mood;}});
+requestAnimationFrame(frame);
+</script></body></html>

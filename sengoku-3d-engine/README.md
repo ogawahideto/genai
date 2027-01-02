@@ -271,3 +271,14 @@ node build-day.mjs --check             検査だけ
 - `hinode/voice/` 語りの音声（VOICEVOX:青山龍星）。`list.json` の文と `scenes.js` の文が違うと組み立てが誤りになるので、文を変えたら声も作り直す
 - `hinode/terrain.js` は `make-terrain.py` と `make-route.py` で、`terrain2.js` は `make-terrain.py タイルのフォルダ nansei` で、地理院タイルから作る
 - 寄りの足もとの草地は想像。まわり約1kmの陸は、画面をさえぎらないように省いている。林と建物は計算に入れていない
+
+## 江戸・東京四百年 3D（`edo/` → `edo-tokyo-3d/`）
+
+川と海岸のうつりかわりを主役にした、1457年から今までと、その前後に今の路線図を1590年の地形へ重ねる場面を足した26場面。`node build-edo.mjs` で組み立て、`--check` で古くないかを確かめる。
+
+- `edo/water.js` — 水面の年表。明治の低湿地図（M）と今の淡色地図（T）の水面を、「掘る・埋める」工事の表 `WATER` でつなぐ。1590年の形（日比谷入江・江戸前島・平川・旧石神井川）は、文献をもとに描いた復元
+- `edo/city.js` — 町の広がり、城・橋・塔、火事の範囲。その年に水面だった所に家は建てない
+- `edo/scenes.js` — 場面の文・語り・視点。`edo/main.js` は京都二千年の画面を水面の年表に合わせたもの
+- `edo/terrain.js` — `edo/make-terrain.py` が地理院タイルから作る。手で直さない
+- `edo/rail.js` — 今の路線図。`edo/make-rail.py` が地理院地図Vector（提供実験）の線路番号と駅名から作る。直接直さない。`edo/railmap.js` が描き、「路線図」ボタンでどの場面にも重なる
+- 利根川東遷と荒川西遷は地図の外で起きるので、文と語りだけで触れる
